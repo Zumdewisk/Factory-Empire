@@ -1,0 +1,1389 @@
+import { BUILDINGS } from '../data/buildings';
+import { CAMPAIGN_MISSIONS, CHALLENGES } from '../data/campaigns';
+import { EXPANSION_SAVE_VERSION } from '../data/expansions';
+import { CONSUMER_ITEMS, FOOD_ITEMS, ITEM_LIST, ITEMS } from '../data/items';
+import { RECIPE_MAP } from '../data/recipes';
+import { TECH_MAP, TECHNOLOGIES } from '../data/technologies';
+import {
+  AlertEntry,
+  BuildingInstance,
+  GameState,
+  ItemId,
+  MarketItemState,
+  NewGameConfig,
+  QuestObjective,
+} from '../types/game';
+import { stepCouriers } from './courier';
+import { discoverMineral, isExpansionDeposit } from './landExpansion';
+import { stepBeltsMotion, stepBuildingTransfers, stepLogistics } from './logistics';
+import {
+  detectExpansionDepositUnderFootprint,
+  getMachineSpeedMultiplier,
+  getRotatedFootprint,
+  getTile,
+  getWaterWheelTiles,
+} from './placement';
+import { getTilePollution, updatePollutionGrid } from './pollution';
+import { updateUtilityGrids } from './powerWater';
+import { stepRailways } from './railway';
+import { generateWorld } from './worldGen';
+
+export const SAVE_FORMAT_VERSION = EXPANSION_SAVE_VERSION;
+const FIXED_TICK_SEC = 0.2;
+
+function cloneObjectives(objs: QuestObjective[]): QuestObjective[] {
+  return objs.map((o) => ({ ...o }));
+}
+
+export function createNewGameState(config: NewGameConfig): GameState {
+  const world = generateWorld(config.seed, config.mapSize, config.abundance);
+
+  const market = {} as Record<ItemId, MarketItemState>;
+  for (const item of ITEM_LIST) {
+    market[item.id] = {
+      itemId: item.id,
+      currentPrice: item.basePrice,
+      supply: 0,
+      demand: 10,
+      autoSell: false,
+      reserveQty: 20,
+      soldTotal: 0,
+      revenueTotal: 0,
+    };
+  }
+
+  const unlockedTechs: string[] = [];
+  const startEra =
+    config.mode === 'challenge' && config.challengeId === 'chal_steel_rush'
+      ? 3
+      : config.mode === 'challenge' && config.challengeId === 'chal_freight_baron'
+      ? 3
+      : config.startingEra;
+
+  if (config.sandboxOptions.unlockAllTech || startEra > 1) {
+    for (const tech of TECHNOLOGIES) {
+      if (config.sandboxOptions.unlockAllTech || tech.era < startEra) {
+        unlockedTechs.push(tech.id);
+      }
+    }
+  }
+
+  const diffMult =
+    config.difficulty === 'casual' ? 1.3 : config.difficulty === 'hardcore' ? 0.75 : 1.0;
+
+  let challengeState: GameState['activeChallenge'] = null;
+  let startingMoney = config.startingMoney;
+  if (config.mode === 'challenge' && config.challengeId) {
+    const cDef = CHALLENGES.find((c) => c.id === config.challengeId) || CHALLENGES[0];
+    startingMoney = cDef.startingMoney;
+    challengeState = {
+      def: { ...cDef, objectives: cloneObjectives(cDef.objectives) },
+      elapsedSec: 0,
+      completed: false,
+      failed: false,
+      score: 0,
+    };
+  }
+
+  const missions = CAMPAIGN_MISSIONS.map((m) => ({
+    ...m,
+    objectives: cloneObjectives(m.objectives),
+    completed: false,
+  }));
+
+  const state: GameState = {
+    version: SAVE_FORMAT_VERSION,
+    saveId: `save_${Date.now()}`,
+    saveName:
+      config.mode === 'sandbox'
+        ? `Sandbox (${config.seed})`
+        : config.mode === 'challenge'
+        ? challengeState?.def.title || 'Challenge'
+        : `Empire (${config.seed})`,
+    mode: config.mode,
+    difficulty: config.difficulty,
+    seed: config.seed,
+    mapSize: config.mapSize,
+    abundance: config.abundance,
+    width: world.width,
+    height: world.height,
+    simTimeSec: 0,
+    simSpeed: config.initialSpeed || 1,
+    sandboxOptions: { ...config.sandboxOptions },
+    tiles: world.tiles,
+    buildings: {},
+    trains: {},
+    couriers: [],
+    pollutionAvg: 0,
+    terrainRevision: 1,
+    economy: {
+      money: Math.round(startingMoney * diffMult),
+      incomePerMin: 0,
+      expensesPerMin: 0,
+      salesRevenuePerMin: 0,
+      taxIncomePerMin: 0,
+      maintenancePerMin: 0,
+      wagesPerMin: 0,
+      netProfitPerMin: 0,
+      totalEarned: 0,
+      totalSpent: 0,
+    },
+    population: {
+      total: 4,
+      housingCapacity: 4,
+      employed: 1,
+      jobsAvailable: 1,
+      unemployed: 3,
+      happiness: 75,
+      health: 80,
+      foodSatisfaction: 70,
+      waterSatisfaction: 80,
+      goodsSatisfaction: 50,
+      taxRate: 0.1,
+      growthRatePerMin: 0,
+    },
+    utilities: {
+      powerProducedMW: 0,
+      powerConsumedMW: 0,
+      powerEfficiency: 1,
+      waterProducedL: 0,
+      waterConsumedL: 0,
+      waterEfficiency: 1,
+    },
+    logistics: {
+      itemsMovedPerMin: 0,
+      activeBelts: 0,
+      blockedBelts: 0,
+      unconnectedBuildings: 0,
+      avgTransitSec: 0,
+    },
+    market,
+    unlockedTechs,
+    activeTechId: null,
+    researchPoints: 0,
+    researchRatePerMin: 0,
+    currentEra: Math.max(1, startEra),
+    missions,
+    activeMissionIndex: 0,
+    activeChallenge: challengeState,
+    tutorialStep: 0,
+    tutorialDismissed: !config.enableTutorial || config.mode !== 'campaign',
+    tutorialRewardedSteps: [],
+    alerts: [
+      {
+        id: 'alert_welcome',
+        type: 'info',
+        message: 'Welcome to Factory Empire. Start by harvesting timber and stone.',
+        simTimeSec: 0,
+      },
+    ],
+    history: [
+      {
+        simTimeSec: 0,
+        money: Math.round(startingMoney * diffMult),
+        incomePerMin: 0,
+        expensesPerMin: 0,
+        netProfitPerMin: 0,
+        population: 4,
+        happiness: 75,
+        itemsProducedPerMin: 0,
+        itemsMovedPerMin: 0,
+        powerProducedMW: 0,
+        powerConsumedMW: 0,
+      },
+    ],
+    globalStock: {},
+    producedLifetime: {},
+    expansion: world.expansion,
+    discoveredMinerals: [],
+    itemProdRates: {},
+    itemConsRates: {},
+    nextEntityNum: 1,
+  };
+
+  // Seed initial starter Small Warehouse near center with a few starting supplies
+  const starterX = Math.max(2, world.startX - 1);
+  const starterY = Math.max(2, world.startY - 1);
+  const swId = `b_${state.nextEntityNum++}`;
+  state.buildings[swId] = {
+    id: swId,
+    defId: 'small_warehouse',
+    x: starterX,
+    y: starterY,
+    rotation: 0,
+    level: 1,
+    constructionProgress: 1,
+    recipeId: null,
+    craftProgress: 0,
+    inputInventory: {},
+    outputInventory: {},
+    storageInventory: { logs: 6, planks: 4, bread: 6 },
+    storageLimit: config.sandboxOptions.unlimitedStorage ? 999999 : 120,
+    status: 'idle',
+    efficiency: 1,
+    hasPower: true,
+    hasWater: true,
+    assignedWorkers: 1,
+    producedTotal: 0,
+    producedLastMin: 0,
+    consumedLastMin: 0,
+    idleTicks: 0,
+    activeTicks: 0,
+    beltItems: [],
+  };
+  for (let dy = 0; dy < 2; dy++) {
+    for (let dx = 0; dx < 2; dx++) {
+      const t = getTile(state, starterX + dx, starterY + dy);
+      if (t) {
+        t.buildingId = swId;
+        if (t.biome === 'water') t.biome = 'grassland';
+      }
+    }
+  }
+
+  // Seed initial starter Small Cottage right next to the Small Warehouse so all 4 starting workers have a home
+  const homeX = Math.min(world.width - 2, starterX + 2);
+  const homeY = starterY;
+  const homeId = `b_${state.nextEntityNum++}`;
+  state.buildings[homeId] = {
+    id: homeId,
+    defId: 'small_house',
+    x: homeX,
+    y: homeY,
+    rotation: 0,
+    level: 1,
+    constructionProgress: 1,
+    recipeId: null,
+    craftProgress: 0,
+    inputInventory: {},
+    outputInventory: {},
+    storageInventory: {},
+    storageLimit: 0,
+    status: 'running',
+    efficiency: 1,
+    hasPower: true,
+    hasWater: false,
+    assignedWorkers: 0,
+    assignedResidents: 4,
+    effectiveHousingCapacity: 4,
+    producedTotal: 0,
+    producedLastMin: 0,
+    consumedLastMin: 0,
+    idleTicks: 0,
+    activeTicks: 0,
+    beltItems: [],
+  };
+  const homeTile = getTile(state, homeX, homeY);
+  if (homeTile) {
+    homeTile.buildingId = homeId;
+    if (homeTile.biome === 'water') homeTile.biome = 'grassland';
+    homeTile.deposit = undefined;
+    homeTile.depositAmount = 0;
+  }
+
+  recomputeGlobalStock(state);
+  syncBuildingStaffAndHousing(state);
+  return state;
+}
+
+export function pushAlert(
+  state: GameState,
+  type: AlertEntry['type'],
+  message: string,
+  extra?: { buildingId?: string; x?: number; y?: number }
+): void {
+  // Avoid spamming identical alert within 15s
+  const recent = state.alerts.find(
+    (a) => a.message === message && state.simTimeSec - a.simTimeSec < 15
+  );
+  if (recent) return;
+
+  state.alerts.unshift({
+    id: `al_${Math.floor(state.simTimeSec * 10)}_${Math.random().toString(36).slice(2, 5)}`,
+    type,
+    message,
+    simTimeSec: state.simTimeSec,
+    ...extra,
+  });
+  if (state.alerts.length > 25) state.alerts.length = 25;
+}
+
+export function recomputeGlobalStock(state: GameState): void {
+  const stock: Partial<Record<ItemId, number>> = {};
+  for (const b of Object.values(state.buildings)) {
+    const addMap = (m: Partial<Record<ItemId, number>>) => {
+      for (const k of Object.keys(m) as ItemId[]) {
+        const v = m[k] || 0;
+        if (v > 0) stock[k] = (stock[k] || 0) + v;
+      }
+    };
+    addMap(b.storageInventory);
+    addMap(b.outputInventory);
+  }
+  state.globalStock = stock;
+}
+
+export function sellItemFromMarket(
+  state: GameState,
+  itemId: ItemId,
+  qtyToSell: number
+): { sold: number; revenue: number } {
+  if (itemId === 'bread' || qtyToSell <= 0) return { sold: 0, revenue: 0 };
+  let remaining = qtyToSell;
+  let sold = 0;
+
+  for (const b of Object.values(state.buildings)) {
+    if (remaining <= 0) break;
+    const def = BUILDINGS[b.defId];
+    if (!def || def.isBelt) continue;
+
+    // Pull from storageInventory first, then outputInventory
+    for (const inv of [b.storageInventory, b.outputInventory]) {
+      if (remaining <= 0) break;
+      const avail = inv[itemId] || 0;
+      if (avail > 0) {
+        const take = Math.min(avail, remaining);
+        inv[itemId] = avail - take;
+        if (inv[itemId]! <= 0) delete inv[itemId];
+        sold += take;
+        remaining -= take;
+      }
+    }
+  }
+
+  if (sold > 0) {
+    const m = state.market[itemId];
+    const price = m ? m.currentPrice : ITEMS[itemId].basePrice;
+    const revenue = Math.round(sold * price * 100) / 100;
+    state.economy.money += revenue;
+    state.economy.totalEarned += revenue;
+    if (m) {
+      m.supply += sold;
+      m.soldTotal += sold;
+      m.revenueTotal += revenue;
+    }
+    recomputeGlobalStock(state);
+    return { sold, revenue };
+  }
+
+  return { sold: 0, revenue: 0 };
+}
+
+function getInventoryCount(inv: Partial<Record<ItemId, number>>): number {
+  let total = 0;
+  for (const k of Object.keys(inv) as ItemId[]) {
+    total += inv[k] || 0;
+  }
+  return total;
+}
+
+function findNearestDepositTile(state: GameState, b: BuildingInstance, allowedTypes: string[]) {
+  const def = BUILDINGS[b.defId];
+  const { w, h } = getRotatedFootprint(def, b.rotation);
+  for (let dy = -1; dy <= h; dy++) {
+    for (let dx = -1; dx <= w; dx++) {
+      const t = getTile(state, b.x + dx, b.y + dy);
+      if (t && t.deposit && allowedTypes.includes(t.deposit) && t.depositAmount > 0) {
+        return t;
+      }
+    }
+  }
+  return null;
+}
+
+function findFootprintExpansionDepositTile(state: GameState, b: BuildingInstance) {
+  const def = BUILDINGS[b.defId];
+  const { w, h } = getRotatedFootprint(def, b.rotation);
+  const preferred = b.boundDeposit || detectExpansionDepositUnderFootprint(state, b.x, b.y, w, h);
+  let fallback = null;
+  for (let dy = 0; dy < h; dy++) {
+    for (let dx = 0; dx < w; dx++) {
+      const t = getTile(state, b.x + dx, b.y + dy);
+      if (t && isExpansionDeposit(t.deposit) && t.depositAmount > 0) {
+        if (!preferred || t.deposit === preferred) {
+          return t;
+        }
+        if (!fallback) fallback = t;
+      }
+    }
+  }
+  return fallback;
+}
+
+const BASE_PIONEER_CAMP_CAPACITY = 4;
+
+function getBuildingNumericId(id: string): number {
+  const num = Number(id.split('_')[1]);
+  return Number.isFinite(num) ? num : 0;
+}
+
+function getWorkplacePriority(def: (typeof BUILDINGS)[string]): number {
+  if ((def.powerOutputMW && def.powerOutputMW > 0) || (def.waterOutputL && def.waterOutputL > 0)) {
+    return 0; // Utilities first
+  }
+  if (def.category === 'extraction' || def.category === 'agriculture') {
+    return 1; // Raw resources & food
+  }
+  if (def.category === 'processing' || def.category === 'manufacturing' || def.category === 'commercial') {
+    return 2; // Factories & retail
+  }
+  return 3; // Storage, transport, research, civic
+}
+
+export function syncBuildingStaffAndHousing(state: GameState): void {
+  const allBuildings = Object.values(state.buildings);
+  const houses: { b: BuildingInstance; cap: number }[] = [];
+  const workplaces: { b: BuildingInstance; req: number; priority: number }[] = [];
+
+  let builtHousingCapacity = 0;
+  let jobsAvailable = 0;
+
+  for (const b of allBuildings) {
+    const def = BUILDINGS[b.defId];
+    if (!def || b.constructionProgress < 1) {
+      b.assignedWorkers = 0;
+      b.assignedResidents = 0;
+      b.effectiveHousingCapacity = 0;
+      continue;
+    }
+
+    if (def.housingCapacity && def.housingCapacity > 0) {
+      const effCap = def.housingCapacity;
+      b.effectiveHousingCapacity = effCap;
+      b.assignedResidents = 0;
+      builtHousingCapacity += effCap;
+      houses.push({ b, cap: effCap });
+    } else {
+      b.assignedResidents = 0;
+      b.effectiveHousingCapacity = 0;
+    }
+
+    if (def.workersRequired > 0) {
+      jobsAvailable += def.workersRequired;
+      workplaces.push({
+        b,
+        req: def.workersRequired,
+        priority: getWorkplacePriority(def),
+      });
+    } else {
+      b.assignedWorkers = 0;
+    }
+  }
+
+  // Only use starter camp fallback when 0 houses exist; once houses are built, all residents live in actual houses
+  const housingCapacity =
+    houses.length > 0 ? builtHousingCapacity : BASE_PIONEER_CAMP_CAPACITY;
+
+  const pop = state.population;
+  pop.housingCapacity = housingCapacity;
+  const residents = Math.min(housingCapacity, Math.floor(pop.total));
+
+  // Fill houses strictly step-by-step in build order: no new house starts filling until the previous one is full
+  if (houses.length > 0) {
+    houses.sort((a, b) => getBuildingNumericId(a.b.id) - getBuildingNumericId(b.b.id));
+    let remainingResidents = residents;
+    for (const h of houses) {
+      const fill = Math.min(h.cap, remainingResidents);
+      h.b.assignedResidents = fill;
+      remainingResidents -= fill;
+    }
+  }
+
+  // Distribute exact integer workers across workplaces (sum(assignedWorkers) === employed <= residents)
+  const totalEmployed = Math.min(residents, jobsAvailable);
+  pop.jobsAvailable = jobsAvailable;
+  pop.employed = totalEmployed;
+  pop.unemployed = Math.max(0, residents - totalEmployed);
+
+  if (jobsAvailable > 0 && workplaces.length > 0) {
+    if (jobsAvailable <= totalEmployed) {
+      for (const w of workplaces) {
+        w.b.assignedWorkers = w.req;
+      }
+    } else {
+      let allocatedWorkers = 0;
+      const allocations = workplaces.map((w) => {
+        const base = Math.min(w.req, Math.floor((w.req * totalEmployed) / jobsAvailable));
+        allocatedWorkers += base;
+        return { ...w, assigned: base };
+      });
+
+      let remWorkers = totalEmployed - allocatedWorkers;
+      if (remWorkers > 0) {
+        allocations.sort((a, b) => {
+          if (a.priority !== b.priority) return a.priority - b.priority;
+          return getBuildingNumericId(a.b.id) - getBuildingNumericId(b.b.id);
+        });
+        for (const w of allocations) {
+          if (remWorkers <= 0) break;
+          if (w.assigned < w.req) {
+            w.assigned++;
+            remWorkers--;
+          }
+        }
+      }
+
+      for (const w of allocations) {
+        w.b.assignedWorkers = w.assigned;
+      }
+    }
+  }
+}
+
+function updatePopulationAndServices(state: GameState, dtSec: number): {
+  retailSales: number;
+  taxIncome: number;
+} {
+  const all = Object.values(state.buildings).filter((b) => b.constructionProgress >= 1);
+  let builtHousingCapacity = 0;
+  let houseCount = 0;
+  let jobsAvailable = 0;
+
+  const serviceCovered = {
+    health: 0,
+    fire: 0,
+    admin: 0,
+  };
+
+  for (const b of all) {
+    const def = BUILDINGS[b.defId];
+    if (!def) continue;
+    if (def.housingCapacity && def.housingCapacity > 0) {
+      builtHousingCapacity += def.housingCapacity;
+      houseCount++;
+    }
+    if (def.workersRequired > 0) {
+      jobsAvailable += def.workersRequired;
+    }
+    if (def.serviceType === 'health') serviceCovered.health++;
+    if (def.serviceType === 'fire') serviceCovered.fire++;
+    if (def.serviceType === 'admin') serviceCovered.admin++;
+  }
+
+  const housingCapacity =
+    houseCount > 0 ? builtHousingCapacity : BASE_PIONEER_CAMP_CAPACITY;
+
+  // Feed population from commercial stores + warehouses at realistic rate (not 1 unit every 0.1s tick)
+  const pop = state.population;
+  const foodNeedPerSec = Math.max(0.02, pop.total * 0.015);
+  const prevMealStep = Math.floor(Math.max(0, state.simTimeSec - dtSec) * foodNeedPerSec);
+  const currMealStep = Math.floor(state.simTimeSec * foodNeedPerSec);
+  let mealsDue = Math.max(0, currMealStep - prevMealStep);
+  let foodSupplied = 0;
+  let hasAnyFood = false;
+  let retailSales = 0;
+
+  for (const b of all) {
+    const def = BUILDINGS[b.defId];
+    if (!def) continue;
+    if (def.category === 'commercial' || def.category === 'storage') {
+      for (const food of FOOD_ITEMS) {
+        if (def.category === 'commercial' && food === 'bread' && b.defId !== 'bakery_shop') {
+          continue;
+        }
+        const avail = b.storageInventory[food] || 0;
+        if (avail > 0) {
+          hasAnyFood = true;
+          if (mealsDue > 0) {
+            const take = Math.min(avail, mealsDue);
+            b.storageInventory[food] = avail - take;
+            if (b.storageInventory[food]! <= 0) delete b.storageInventory[food];
+            foodSupplied += take;
+            mealsDue -= take;
+            if (def.category === 'commercial') {
+              retailSales += take * (state.market[food]?.currentPrice || 20) * 1.1;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Commercial retail of non-food consumer goods (furniture, clothing, electronics)
+  let goodsDemandMet = 0;
+  const nonFoodGoods: ItemId[] = ['furniture', 'clothing', 'electronics'];
+  for (const b of all) {
+    const def = BUILDINGS[b.defId];
+    if (!def || def.category !== 'commercial') continue;
+    for (const g of nonFoodGoods) {
+      const avail = b.storageInventory[g] || 0;
+      if (avail > 0 && Math.random() < 0.08 * dtSec * Math.max(1, pop.total / 15)) {
+        b.storageInventory[g] = avail - 1;
+        if (b.storageInventory[g]! <= 0) delete b.storageInventory[g];
+        retailSales += (state.market[g]?.currentPrice || 45) * 1.15;
+        goodsDemandMet++;
+      }
+    }
+  }
+
+  const targetFoodSat =
+    hasAnyFood || foodSupplied > 0 ? 95 : Math.max(15, pop.foodSatisfaction - dtSec * 3);
+  pop.foodSatisfaction = Math.min(
+    100,
+    pop.foodSatisfaction + (targetFoodSat - pop.foodSatisfaction) * 0.15
+  );
+
+  const housesWithWater = all.filter(
+    (b) => BUILDINGS[b.defId]?.housingCapacity && (BUILDINGS[b.defId].waterDemandL === 0 || b.hasWater)
+  ).length;
+  const totalHouses = all.filter((b) => BUILDINGS[b.defId]?.housingCapacity).length;
+  const targetWaterSat =
+    totalHouses === 0 ? 85 : Math.round((housesWithWater / totalHouses) * 100 * state.utilities.waterEfficiency);
+  pop.waterSatisfaction = Math.min(100, pop.waterSatisfaction + (targetWaterSat - pop.waterSatisfaction) * 0.2);
+
+  const targetGoodsSat = Math.min(
+    100,
+    40 + goodsDemandMet * 12 + (all.some((b) => BUILDINGS[b.defId]?.category === 'commercial') ? 20 : 0)
+  );
+  pop.goodsSatisfaction = Math.min(100, pop.goodsSatisfaction + (targetGoodsSat - pop.goodsSatisfaction) * 0.05);
+
+  const employmentRatio = jobsAvailable === 0 ? 1 : Math.min(1, pop.total / jobsAvailable);
+  const serviceBonus = Math.min(20, serviceCovered.health * 7 + serviceCovered.fire * 5 + serviceCovered.admin * 6);
+  const taxPenalty = Math.max(0, (pop.taxRate - 0.1) * 120);
+
+  let housePollutionTotal = 0;
+  let housePollutionCount = 0;
+  for (const b of all) {
+    if (BUILDINGS[b.defId]?.housingCapacity) {
+      housePollutionTotal += getTilePollution(state, b.x, b.y);
+      housePollutionCount++;
+    }
+  }
+  const avgHousePollution =
+    housePollutionCount > 0 ? housePollutionTotal / housePollutionCount : state.pollutionAvg || 0;
+  const pollutionHealthPenalty = Math.round(avgHousePollution * 0.35);
+  const pollutionHappinessPenalty = avgHousePollution * 0.18;
+
+  pop.health = Math.max(
+    15,
+    Math.min(
+      100,
+      Math.round(55 + pop.waterSatisfaction * 0.25 + serviceCovered.health * 12 - pollutionHealthPenalty)
+    )
+  );
+
+  const targetHappiness = Math.max(
+    10,
+    Math.min(
+      100,
+      pop.foodSatisfaction * 0.35 +
+        pop.waterSatisfaction * 0.25 +
+        pop.goodsSatisfaction * 0.15 +
+        employmentRatio * 15 +
+        serviceBonus -
+        taxPenalty -
+        pollutionHappinessPenalty
+    )
+  );
+  pop.happiness = Math.round((pop.happiness + (targetHappiness - pop.happiness) * 0.1) * 10) / 10;
+
+  // Population growth (immigration into available housing) or decline
+  let growthPerMin = 0;
+  if (pop.total < housingCapacity) {
+    if (pop.happiness >= 50 && pop.foodSatisfaction >= 40) {
+      growthPerMin =
+        Math.min(9, Math.max(2.5, (housingCapacity - pop.total) * 0.65)) *
+        (0.6 + 0.4 * (pop.happiness / 100));
+    } else if (pop.happiness >= 25) {
+      growthPerMin = Math.min(3, Math.max(1.2, (housingCapacity - pop.total) * 0.3));
+    }
+  } else if (pop.foodSatisfaction < 20 && pop.happiness < 20) {
+    growthPerMin = -1.5;
+  }
+
+  pop.growthRatePerMin = Math.round(growthPerMin * 10) / 10;
+  const exactPop = Math.max(2, Math.min(housingCapacity, pop.total + (growthPerMin / 60) * dtSec));
+  pop.total = Math.round(exactPop * 100) / 100;
+
+  syncBuildingStaffAndHousing(state);
+
+  const adminMult = 1 + Math.min(0.35, serviceCovered.admin * 0.12);
+  const taxIncome = Math.floor(pop.total) * pop.taxRate * 1.8 * adminMult * (dtSec / 60);
+
+  return { retailSales, taxIncome };
+}
+
+function evaluateQuestsAndChallenges(state: GameState): void {
+  const countBuildings = (defId: string) =>
+    Object.values(state.buildings).filter(
+      (b) => b.defId === defId && b.constructionProgress >= 1
+    ).length;
+
+  const updateObj = (obj: QuestObjective) => {
+    switch (obj.type) {
+      case 'collect': {
+        const id = obj.targetId as ItemId;
+        obj.currentQty = Math.max(obj.currentQty, state.globalStock[id] || 0, state.producedLifetime[id] || 0);
+        break;
+      }
+      case 'produce': {
+        const id = obj.targetId as ItemId;
+        obj.currentQty = state.producedLifetime[id] || 0;
+        break;
+      }
+      case 'build': {
+        if (obj.targetId) obj.currentQty = countBuildings(obj.targetId);
+        break;
+      }
+      case 'population': {
+        obj.currentQty = Math.floor(state.population.total);
+        break;
+      }
+      case 'money': {
+        obj.currentQty = Math.floor(state.economy.money);
+        break;
+      }
+      case 'research': {
+        obj.currentQty = obj.targetId && state.unlockedTechs.includes(obj.targetId) ? 1 : 0;
+        break;
+      }
+      case 'power': {
+        obj.currentQty = Math.floor(state.utilities.powerProducedMW);
+        break;
+      }
+      case 'rail': {
+        obj.currentQty = Object.keys(state.trains).length;
+        break;
+      }
+      case 'era': {
+        obj.currentQty = state.currentEra;
+        break;
+      }
+    }
+    obj.completed = obj.currentQty >= obj.targetQty;
+  };
+
+  if (state.mode === 'campaign' && state.activeMissionIndex < state.missions.length) {
+    const mission = state.missions[state.activeMissionIndex];
+    if (!mission.completed) {
+      for (const o of mission.objectives) updateObj(o);
+      if (mission.objectives.every((o) => o.completed)) {
+        mission.completed = true;
+        state.economy.money += mission.rewardMoney;
+        state.economy.totalEarned += mission.rewardMoney;
+        state.researchPoints += mission.rewardRP;
+        pushAlert(
+          state,
+          'success',
+          `Mission ${mission.number} Complete: ${mission.title}! +$${mission.rewardMoney} & +${mission.rewardRP} RP`
+        );
+        if (state.activeMissionIndex < state.missions.length - 1) {
+          state.activeMissionIndex++;
+        }
+      }
+    }
+  }
+
+  if (state.mode === 'challenge' && state.activeChallenge && !state.activeChallenge.completed && !state.activeChallenge.failed) {
+    const ch = state.activeChallenge;
+    for (const o of ch.def.objectives) updateObj(o);
+    if (ch.def.objectives.every((o) => o.completed)) {
+      ch.completed = true;
+      const timeBonus = ch.def.timeLimitSec > 0 ? Math.max(0, ch.def.timeLimitSec - ch.elapsedSec) * 5 : 500;
+      ch.score = Math.round(1000 + timeBonus + state.economy.money * 0.1);
+      pushAlert(state, 'success', `Challenge Completed: ${ch.def.title} (Score: ${ch.score})`);
+    } else if (ch.def.timeLimitSec > 0 && ch.elapsedSec >= ch.def.timeLimitSec) {
+      ch.failed = true;
+      pushAlert(state, 'error', `Challenge Time Expired: ${ch.def.title}`);
+    }
+  }
+}
+
+interface SimRuntimeAcc {
+  macroAccumSimSec: number;
+  lastPollTime: number;
+  lastPollBuildingCount: number;
+  lastUtilTime: number;
+  lastUtilSig: string;
+  lastMarketSec: number;
+  pendingMovedCount: number;
+  pendingTransitSamples: number[];
+  lastActiveBelts: number;
+  lastBlockedCount: number;
+}
+
+const runtimeAccMap = new WeakMap<GameState, SimRuntimeAcc>();
+
+function getRuntimeAcc(state: GameState): SimRuntimeAcc {
+  let acc = runtimeAccMap.get(state);
+  if (!acc) {
+    acc = {
+      macroAccumSimSec: 0,
+      lastPollTime: -10,
+      lastPollBuildingCount: -1,
+      lastUtilTime: -10,
+      lastUtilSig: '',
+      lastMarketSec: Math.floor(state.simTimeSec),
+      pendingMovedCount: 0,
+      pendingTransitSamples: [],
+      lastActiveBelts: state.logistics?.activeBelts || 0,
+      lastBlockedCount: state.logistics?.blockedBelts || 0,
+    };
+    runtimeAccMap.set(state, acc);
+  }
+  return acc;
+}
+
+function advanceConstructionProgress(allBuildings: BuildingInstance[], dtSec: number): number {
+  let completedCount = 0;
+  for (const b of allBuildings) {
+    if (b.constructionProgress < 1) {
+      const def = BUILDINGS[b.defId];
+      const buildTime = Math.max(0.5, def?.buildTimeSec || 2);
+      b.constructionProgress = Math.min(1, b.constructionProgress + dtSec / buildTime);
+      b.status = b.constructionProgress >= 1 ? 'idle' : 'constructing';
+    }
+    if (b.constructionProgress >= 1) {
+      completedCount++;
+    }
+  }
+  return completedCount;
+}
+
+export function stepSimulation(state: GameState, dtSec: number): void {
+  if (state.simSpeed <= 0 || dtSec <= 0) return;
+
+  const totalSimDt = dtSec * state.simSpeed;
+  const subSteps = Math.max(1, Math.min(40, Math.ceil(totalSimDt / FIXED_TICK_SEC)));
+  const stepDt = totalSimDt / subSteps;
+
+  for (let s = 0; s < subSteps; s++) {
+    stepEconomyAndProductionTick(state, stepDt, false);
+  }
+}
+
+export function stepRealtimeSimulation(state: GameState, realDtSec: number): void {
+  if (state.simSpeed <= 0 || realDtSec <= 0) return;
+
+  const acc = getRuntimeAcc(state);
+  const clampedRealDt = Math.min(0.08, realDtSec);
+  const totalSimDt = clampedRealDt * state.simSpeed;
+
+  state.simTimeSec += totalSimDt;
+  if (state.activeChallenge && !state.activeChallenge.completed && !state.activeChallenge.failed) {
+    state.activeChallenge.elapsedSec += totalSimDt;
+  }
+
+  const allBuildings = Object.values(state.buildings);
+  advanceConstructionProgress(allBuildings, totalSimDt);
+
+  const currentTick = Math.floor(state.simTimeSec * 10);
+  const motionSubSteps = Math.max(1, Math.min(8, Math.ceil(totalSimDt / 0.04)));
+  const motionDt = totalSimDt / motionSubSteps;
+
+  for (let s = 0; s < motionSubSteps; s++) {
+    const beltRes = stepBeltsMotion(state, motionDt, currentTick);
+    const courierRes = stepCouriers(state, motionDt, currentTick, false);
+    stepRailways(state, motionDt);
+
+    acc.pendingMovedCount += beltRes.movedCount + courierRes.movedCount;
+    acc.lastActiveBelts = beltRes.activeBelts;
+    acc.lastBlockedCount = beltRes.blockedCount;
+    if (beltRes.transitSamples.length > 0 && acc.pendingTransitSamples.length < 64) {
+      for (const sample of beltRes.transitSamples) {
+        acc.pendingTransitSamples.push(sample);
+        if (acc.pendingTransitSamples.length >= 64) break;
+      }
+    }
+  }
+
+  acc.macroAccumSimSec = Math.min(FIXED_TICK_SEC * 4, acc.macroAccumSimSec + totalSimDt);
+  let macroRan = 0;
+  while (acc.macroAccumSimSec >= FIXED_TICK_SEC && macroRan < 3) {
+    acc.macroAccumSimSec -= FIXED_TICK_SEC;
+    stepEconomyAndProductionTick(state, FIXED_TICK_SEC, true, acc);
+    macroRan++;
+  }
+}
+
+function stepEconomyAndProductionTick(
+  state: GameState,
+  dtSec: number,
+  realtimeMode: boolean,
+  existingAcc?: SimRuntimeAcc
+): void {
+  const acc = existingAcc || getRuntimeAcc(state);
+
+  if (!realtimeMode) {
+    state.simTimeSec += dtSec;
+    if (state.activeChallenge && !state.activeChallenge.completed && !state.activeChallenge.failed) {
+      state.activeChallenge.elapsedSec += dtSec;
+    }
+  }
+
+  const currentTick = Math.floor(state.simTimeSec * 10);
+  const allBuildings = Object.values(state.buildings);
+
+  // 1. Construction progress
+  let completedCount = 0;
+  if (!realtimeMode) {
+    completedCount = advanceConstructionProgress(allBuildings, dtSec);
+  } else {
+    for (const b of allBuildings) {
+      if (b.constructionProgress >= 1) completedCount++;
+    }
+  }
+
+  // 2. Utility Grids (Power & Water) & Pollution Grid (throttled unless layout/levels change)
+  let levelSum = 0;
+  for (const b of allBuildings) levelSum += b.level || 1;
+  const utilSig = `${allBuildings.length}:${completedCount}:${levelSum}`;
+  if (utilSig !== acc.lastUtilSig || Math.abs(state.simTimeSec - acc.lastUtilTime) >= 0.4) {
+    updateUtilityGrids(state);
+    acc.lastUtilSig = utilSig;
+    acc.lastUtilTime = state.simTimeSec;
+  }
+  if (
+    allBuildings.length !== acc.lastPollBuildingCount ||
+    Math.abs(state.simTimeSec - acc.lastPollTime) >= 1.0
+  ) {
+    updatePollutionGrid(state);
+    acc.lastPollBuildingCount = allBuildings.length;
+    acc.lastPollTime = state.simTimeSec;
+  }
+
+  // 3. Population & Services (also syncs exact assignedWorkers & assignedResidents)
+  const { retailSales, taxIncome } = updatePopulationAndServices(state, dtSec);
+
+  // Global tech efficiency bonus
+  let techBonus = 0;
+  for (const tid of state.unlockedTechs) {
+    const t = TECH_MAP[tid];
+    if (t?.efficiencyBonus) techBonus += t.efficiencyBonus;
+  }
+
+  const maintenanceShops = allBuildings.filter(
+    (b) => b.defId === 'maintenance_facility' && b.constructionProgress >= 1
+  );
+
+  // 4. Production & Extraction
+  let totalUpkeep = 0;
+  let totalWages = 0;
+  let researchPerMin = 0;
+  let itemsProducedTick = 0;
+  const producedItemsTick: Partial<Record<ItemId, number>> = {};
+  const consumedItemsTick: Partial<Record<ItemId, number>> = {};
+
+  for (const b of allBuildings) {
+    if (b.constructionProgress < 1) continue;
+    const def = BUILDINGS[b.defId];
+    if (!def) continue;
+
+    const levelUpkeepMult = b.level >= 3 ? 0.8 : 1;
+    totalUpkeep += def.upkeepPerMin * levelUpkeepMult * (dtSec / 60);
+
+    // Worker wages based on actual assigned workers
+    const workerRatio = def.workersRequired > 0 ? Math.min(1, b.assignedWorkers / def.workersRequired) : 1;
+    totalWages += b.assignedWorkers * 1.8 * (dtSec / 60);
+
+    // Coal power plant consumes coal gently
+    if (b.defId === 'coal_power_plant') {
+      if (def.workersRequired > 0 && b.assignedWorkers === 0) {
+        b.status = 'no_workers';
+        b.efficiency = 0;
+        b.idleTicks++;
+        continue;
+      }
+      const coalQty = b.inputInventory.coal || 0;
+      if (coalQty > 0 && Math.random() < 0.08 * dtSec) {
+        b.inputInventory.coal = coalQty - 1;
+        if (b.inputInventory.coal <= 0) delete b.inputInventory.coal;
+      }
+      b.efficiency = workerRatio;
+      b.status = b.hasWater ? 'running' : 'no_water';
+      continue;
+    }
+
+    // Research generation
+    if (def.researchPerMin && def.researchPerMin > 0) {
+      if (!b.hasPower && def.powerDemandMW > 0) {
+        b.status = 'no_power';
+        b.efficiency = 0;
+      } else if (def.workersRequired > 0 && b.assignedWorkers === 0) {
+        b.status = 'no_workers';
+        b.efficiency = 0;
+        b.idleTicks++;
+      } else {
+        const eff =
+          (def.powerDemandMW > 0 ? state.utilities.powerEfficiency : 1) *
+          workerRatio *
+          (1 + (b.level - 1) * 0.2);
+        b.efficiency = eff;
+        b.status = 'running';
+        const rpRate = def.researchPerMin * eff;
+        researchPerMin += rpRate;
+        state.researchPoints += rpRate * (dtSec / 60);
+      }
+      continue;
+    }
+
+    if (def.isBelt || def.isRoad || def.isRail || def.isPowerLine || def.isWaterPipe) continue;
+    if (def.category === 'storage' || def.category === 'residential' || def.category === 'commercial' || def.category === 'infrastructure') {
+      if (b.defId === 'water_wheel') {
+        const { house, wheel } = getWaterWheelTiles(b.x, b.y, b.rotation);
+        const hTile = getTile(state, house.x, house.y);
+        const wTile = getTile(state, wheel.x, wheel.y);
+        if (!wTile || wTile.biome !== 'water' || !hTile || hTile.biome === 'water') {
+          b.status = 'no_water';
+          b.efficiency = 0;
+        } else if (def.workersRequired > 0 && b.assignedWorkers === 0) {
+          b.status = 'no_workers';
+          b.efficiency = 0;
+        } else {
+          b.status = 'running';
+          b.efficiency = def.workersRequired > 0 ? workerRatio : 1;
+        }
+        continue;
+      }
+      if (def.powerDemandMW > 0 && !b.hasPower) {
+        b.status = 'no_power';
+        b.efficiency = 0;
+      } else if (def.waterDemandL > 0 && !b.hasWater) {
+        b.status = 'no_water';
+        b.efficiency = 0;
+      } else if (def.workersRequired > 0 && b.assignedWorkers === 0) {
+        b.status = 'no_workers';
+        b.efficiency = 0;
+      } else {
+        b.status = 'running';
+        b.efficiency = def.workersRequired > 0 ? workerRatio : 1;
+      }
+      continue;
+    }
+
+    // Active recipe check (and strict deposit binding for Advanced Ore Extractor)
+    let depositTile = null;
+    if (b.defId === 'advanced_ore_extractor') {
+      depositTile = findFootprintExpansionDepositTile(state, b);
+      if (!depositTile || !isExpansionDeposit(depositTile.deposit)) {
+        b.status = 'no_deposit';
+        b.efficiency = 0;
+        b.idleTicks++;
+        continue;
+      }
+      if (b.boundDeposit !== depositTile.deposit) {
+        b.boundDeposit = depositTile.deposit;
+      }
+      const lockedRecipeId = `extract_${depositTile.deposit}`;
+      if (b.recipeId !== lockedRecipeId) {
+        b.recipeId = lockedRecipeId;
+      }
+      discoverMineral(state, depositTile.deposit);
+    }
+
+    if (!b.recipeId) {
+      b.status = 'idle';
+      b.efficiency = 0;
+      b.idleTicks++;
+      continue;
+    }
+    const recipe = RECIPE_MAP[b.recipeId];
+    if (!recipe) {
+      b.status = 'idle';
+      continue;
+    }
+    if (
+      !state.sandboxOptions.unlockAllTech &&
+      ((recipe.techRequired && !state.unlockedTechs.includes(recipe.techRequired)) ||
+        (def.techRequired && !state.unlockedTechs.includes(def.techRequired)))
+    ) {
+      b.status = 'idle';
+      b.efficiency = 0;
+      b.idleTicks++;
+      continue;
+    }
+
+    // Utility & worker checks
+    if (def.powerDemandMW > 0 && !b.hasPower) {
+      b.status = 'no_power';
+      b.efficiency = 0;
+      b.idleTicks++;
+      continue;
+    }
+    if ((def.waterDemandL > 0 || recipe.requiresWater) && !b.hasWater) {
+      b.status = 'no_water';
+      b.efficiency = 0;
+      b.idleTicks++;
+      continue;
+    }
+    if (def.workersRequired > 0 && b.assignedWorkers === 0) {
+      b.status = 'no_workers';
+      b.efficiency = 0;
+      b.idleTicks++;
+      continue;
+    }
+
+    // Deposit check for standard extractors
+    if (b.defId !== 'advanced_ore_extractor' && def.requiredDeposit && def.requiredDeposit.length > 0) {
+      depositTile = findNearestDepositTile(state, b, def.requiredDeposit);
+      if (!depositTile) {
+        b.status = 'no_deposit';
+        b.efficiency = 0;
+        b.idleTicks++;
+        continue;
+      }
+    }
+
+    // Output storage space check
+    const outCap = b.storageLimit || def.storageCapacity || 30;
+    const outTotal = getInventoryCount(b.outputInventory);
+    const neededOutSpace = recipe.outputs.reduce((acc, o) => acc + o.qty, 0);
+    if (outTotal + neededOutSpace > outCap) {
+      b.status = 'output_full';
+      b.efficiency = 0;
+      b.idleTicks++;
+      continue;
+    }
+
+    // Input ingredient verification (strict: never produce without required inputs)
+    let missing: ItemId | undefined;
+    for (const inp of recipe.inputs) {
+      if ((b.inputInventory[inp.itemId] || 0) < inp.qty) {
+        missing = inp.itemId;
+        break;
+      }
+    }
+    if (missing) {
+      b.status = 'missing_input';
+      b.missingItem = missing;
+      b.efficiency = 0;
+      b.idleTicks++;
+      continue;
+    }
+    b.missingItem = undefined;
+
+    // Calculate speed & efficiency
+    let speedMult = getMachineSpeedMultiplier(def, b.level) + techBonus;
+
+    if (def.requiresFertile) {
+      const tile = getTile(state, b.x, b.y);
+      const localPoll = getTilePollution(state, b.x, b.y);
+      const pollutionMult = Math.max(0.55, 1 - localPoll * 0.0045);
+      speedMult *= (tile ? tile.fertileQuality : 1) * pollutionMult;
+    }
+
+    for (const ms of maintenanceShops) {
+      if (Math.hypot(ms.x - b.x, ms.y - b.y) <= 10.5) {
+        speedMult += 0.12;
+        break;
+      }
+    }
+
+    const powerFactor = def.powerDemandMW > 0 ? Math.max(0.25, state.utilities.powerEfficiency) : 1;
+    const waterFactor = def.waterDemandL > 0 ? Math.max(0.3, state.utilities.waterEfficiency) : 1;
+    const workerFactor = def.workersRequired > 0 ? workerRatio : 1;
+
+    const maxSpeedCap = Math.max(2.5, speedMult);
+    const eff = Math.min(maxSpeedCap, speedMult * powerFactor * waterFactor * workerFactor);
+    b.efficiency = Math.min(1, eff / speedMult);
+    b.status = 'running';
+    b.activeTicks++;
+
+    b.craftProgress += (dtSec * eff) / recipe.durationSec;
+
+    if (b.craftProgress >= 1) {
+      b.craftProgress -= 1;
+      // Double-check inputs before consuming
+      let canConsume = true;
+      for (const inp of recipe.inputs) {
+        if ((b.inputInventory[inp.itemId] || 0) < inp.qty) {
+          canConsume = false;
+          break;
+        }
+      }
+
+      if (canConsume) {
+        for (const inp of recipe.inputs) {
+          b.inputInventory[inp.itemId] = (b.inputInventory[inp.itemId] || 0) - inp.qty;
+          if (b.inputInventory[inp.itemId]! <= 0) delete b.inputInventory[inp.itemId];
+          b.consumedLastMin += inp.qty;
+          consumedItemsTick[inp.itemId] = (consumedItemsTick[inp.itemId] || 0) + inp.qty;
+        }
+        for (const out of recipe.outputs) {
+          b.outputInventory[out.itemId] = (b.outputInventory[out.itemId] || 0) + out.qty;
+          b.producedTotal += out.qty;
+          b.producedLastMin += out.qty;
+          state.producedLifetime[out.itemId] = (state.producedLifetime[out.itemId] || 0) + out.qty;
+          itemsProducedTick += out.qty;
+          producedItemsTick[out.itemId] = (producedItemsTick[out.itemId] || 0) + out.qty;
+        }
+        if (depositTile && depositTile.deposit !== 'wood') {
+          const prevAmt = depositTile.depositAmount;
+          depositTile.depositAmount = Math.max(0, prevAmt - 1);
+          if (prevAmt > 0 && depositTile.depositAmount === 0) {
+            state.terrainRevision = (state.terrainRevision || 1) + 1;
+          }
+        }
+      }
+    }
+  }
+
+  // Passive research contribution from thriving population
+  const popRP = state.population.total * 0.08;
+  researchPerMin += popRP;
+  state.researchPoints += popRP * (dtSec / 60);
+  state.researchRatePerMin = Math.round(researchPerMin * 10) / 10;
+
+  // Auto-complete active research
+  if (state.activeTechId && !state.unlockedTechs.includes(state.activeTechId)) {
+    const tech = TECH_MAP[state.activeTechId];
+    if (tech && state.researchPoints >= tech.costRP) {
+      state.researchPoints -= tech.costRP;
+      state.unlockedTechs.push(tech.id);
+      if (tech.era > state.currentEra) state.currentEra = tech.era;
+      pushAlert(state, 'success', `Technology Researched: ${tech.name} (Era ${tech.era})`);
+      state.activeTechId = null;
+    }
+  }
+
+  // 5 & 6. Conveyor, Warehouse, Citizen Courier Logistics & Railways
+  let movedTotalThisTick = 0;
+  let activeBelts = acc.lastActiveBelts;
+  let blockedCount = acc.lastBlockedCount;
+  let transitSamples: number[] = [];
+
+  if (realtimeMode) {
+    const transferMoved = stepBuildingTransfers(state, currentTick);
+    const spawnStats = stepCouriers(state, 0, currentTick, true);
+    movedTotalThisTick = acc.pendingMovedCount + transferMoved.movedCount + spawnStats.movedCount;
+    acc.pendingMovedCount = 0;
+    transitSamples = acc.pendingTransitSamples.splice(0);
+  } else {
+    const logi = stepLogistics(state, dtSec, currentTick);
+    const courierStats = stepCouriers(state, dtSec, currentTick, true);
+    stepRailways(state, dtSec);
+    movedTotalThisTick = logi.movedCount + courierStats.movedCount;
+    activeBelts = logi.activeBelts;
+    blockedCount = logi.blockedCount;
+    transitSamples = logi.transitSamples;
+  }
+
+  // 7. Economy, Market & Auto-Sell
+  recomputeGlobalStock(state);
+
+  let autoSellRev = 0;
+  for (const item of ITEM_LIST) {
+    const m = state.market[item.id];
+    if (!m) continue;
+    if (m.autoSell && item.id !== 'bread') {
+      const stock = state.globalStock[item.id] || 0;
+      if (stock > m.reserveQty) {
+        const excess = Math.floor(stock - m.reserveQty);
+        if (excess > 0) {
+          const res = sellItemFromMarket(state, item.id, excess);
+          autoSellRev += res.revenue;
+        }
+      }
+    }
+  }
+
+  // Dynamic market price drift toward supply/demand equilibrium (once per simulated second)
+  const currentSecFloor = Math.floor(state.simTimeSec);
+  if (currentSecFloor > acc.lastMarketSec) {
+    acc.lastMarketSec = currentSecFloor;
+    for (const item of ITEM_LIST) {
+      const m = state.market[item.id];
+      if (!m) continue;
+      const baseDemand = CONSUMER_ITEMS.includes(item.id)
+        ? 12 + state.population.total * 0.45
+        : 14;
+      m.demand = Math.round(baseDemand);
+      m.supply = Math.max(0, m.supply * 0.92);
+      const ratio = (m.demand + 8) / (m.supply + 8);
+      const targetPrice = Math.max(
+        item.basePrice * 0.65,
+        Math.min(item.basePrice * 1.65, item.basePrice * Math.pow(ratio, 0.35))
+      );
+      m.currentPrice = Math.round((m.currentPrice * 0.9 + targetPrice * 0.1) * 100) / 100;
+    }
+  }
+
+  const totalSalesThisTick = retailSales + autoSellRev;
+  if (!state.sandboxOptions.unlimitedMoney) {
+    state.economy.money += retailSales + taxIncome - totalUpkeep - totalWages;
+    state.economy.totalEarned += retailSales + taxIncome;
+    state.economy.totalSpent += totalUpkeep + totalWages;
+  }
+
+  // Smooth per-minute financial & logistics indicators
+  const scaleToMin = 60 / Math.max(0.05, dtSec);
+  const alpha = Math.min(1, dtSec * 0.45);
+  const instSalesMin = totalSalesThisTick * scaleToMin;
+  const instTaxMin = taxIncome * scaleToMin;
+  const instMaintMin = totalUpkeep * scaleToMin;
+  const instWagesMin = totalWages * scaleToMin;
+
+  state.economy.salesRevenuePerMin = state.economy.salesRevenuePerMin * (1 - alpha) + instSalesMin * alpha;
+  state.economy.taxIncomePerMin = state.economy.taxIncomePerMin * (1 - alpha) + instTaxMin * alpha;
+  state.economy.maintenancePerMin = state.economy.maintenancePerMin * (1 - alpha) + instMaintMin * alpha;
+  state.economy.wagesPerMin = state.economy.wagesPerMin * (1 - alpha) + instWagesMin * alpha;
+  state.economy.incomePerMin = state.economy.salesRevenuePerMin + state.economy.taxIncomePerMin;
+  state.economy.expensesPerMin = state.economy.maintenancePerMin + state.economy.wagesPerMin;
+  state.economy.netProfitPerMin = state.economy.incomePerMin - state.economy.expensesPerMin;
+
+  // Smooth per-item production and consumption rates (units/min)
+  if (!state.itemProdRates) state.itemProdRates = {};
+  if (!state.itemConsRates) state.itemConsRates = {};
+  const rateAlpha = Math.min(1, dtSec * 0.25);
+  const prodKeys = new Set([
+    ...(Object.keys(state.itemProdRates) as ItemId[]),
+    ...(Object.keys(producedItemsTick) as ItemId[]),
+  ]);
+  for (const k of prodKeys) {
+    const inst = (producedItemsTick[k] || 0) * scaleToMin;
+    const next = (state.itemProdRates[k] || 0) * (1 - rateAlpha) + inst * rateAlpha;
+    if (next < 0.02) delete state.itemProdRates[k];
+    else state.itemProdRates[k] = Math.round(next * 10) / 10;
+  }
+  const consKeys = new Set([
+    ...(Object.keys(state.itemConsRates) as ItemId[]),
+    ...(Object.keys(consumedItemsTick) as ItemId[]),
+  ]);
+  for (const k of consKeys) {
+    const inst = (consumedItemsTick[k] || 0) * scaleToMin;
+    const next = (state.itemConsRates[k] || 0) * (1 - rateAlpha) + inst * rateAlpha;
+    if (next < 0.02) delete state.itemConsRates[k];
+    else state.itemConsRates[k] = Math.round(next * 10) / 10;
+  }
+
+  const avgTransit =
+    transitSamples.length > 0
+      ? transitSamples.reduce((a, b) => a + b, 0) / transitSamples.length
+      : state.logistics.avgTransitSec;
+
+  state.logistics = {
+    itemsMovedPerMin: Math.round(
+      state.logistics.itemsMovedPerMin * (1 - alpha) + movedTotalThisTick * scaleToMin * alpha
+    ),
+    activeBelts,
+    blockedBelts: blockedCount,
+    unconnectedBuildings: allBuildings.filter(
+      (b) => b.status === 'missing_input' || b.status === 'no_power' || b.status === 'no_water'
+    ).length,
+    avgTransitSec: Math.round(avgTransit * 10) / 10,
+  };
+
+  // 8. Quests & Challenges
+  evaluateQuestsAndChallenges(state);
+
+  // 9. Real-data Time-Series History (every 5 simulated seconds)
+  const lastHist = state.history[state.history.length - 1];
+  if (!lastHist || state.simTimeSec - lastHist.simTimeSec >= 5) {
+    state.history.push({
+      simTimeSec: Math.round(state.simTimeSec),
+      money: Math.round(state.economy.money),
+      incomePerMin: Math.round(state.economy.incomePerMin),
+      expensesPerMin: Math.round(state.economy.expensesPerMin),
+      netProfitPerMin: Math.round(state.economy.netProfitPerMin),
+      population: Math.floor(state.population.total),
+      happiness: Math.round(state.population.happiness),
+      itemsProducedPerMin: Math.round(itemsProducedTick * scaleToMin),
+      itemsMovedPerMin: state.logistics.itemsMovedPerMin,
+      powerProducedMW: state.utilities.powerProducedMW,
+      powerConsumedMW: state.utilities.powerConsumedMW,
+    });
+    if (state.history.length > 720) {
+      state.history.shift();
+    }
+  }
+}

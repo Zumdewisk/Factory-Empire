@@ -1,0 +1,676 @@
+import { BUILDINGS } from '../data/buildings';
+import { getRecipesForBuilding } from '../data/recipes';
+import {
+  BuildingDef,
+  BuildingInstance,
+  Direction,
+  ExpansionDepositType,
+  GameState,
+  Tile,
+} from '../types/game';
+import { discoverMineral, isExpansionDeposit, isTileOwned } from './landExpansion';
+
+export interface PlacementResult {
+  valid: boolean;
+  reason?: string;
+}
+
+export function getRotatedFootprint(
+  def: BuildingDef,
+  rotation: Direction
+): { w: number; h: number } {
+  if (rotation === 1 || rotation === 3) {
+    return { w: def.height, h: def.width };
+  }
+  return { w: def.width, h: def.height };
+}
+
+export function getTile(state: GameState, x: number, y: number): Tile | null {
+  if (x < 0 || y < 0 || x >= state.width || y >= state.height) return null;
+  return state.tiles[y * state.width + x] || null;
+}
+
+export function isAdjacentToWater(state: GameState, x: number, y: number, w: number, h: number): boolean {
+  for (let dy = -1; dy <= h; dy++) {
+    for (let dx = -1; dx <= w; dx++) {
+      if (dx >= 0 && dx < w && dy >= 0 && dy < h) continue;
+      const t = getTile(state, x + dx, y + dy);
+      if (t && t.biome === 'water') return true;
+    }
+  }
+  return false;
+}
+
+export function getWaterWheelTiles(
+  x: number,
+  y: number,
+  rotation: Direction
+): { house: { x: number; y: number }; wheel: { x: number; y: number } } {
+  switch (rotation) {
+    case 0:
+      return { house: { x, y }, wheel: { x: x + 1, y } };
+    case 1:
+      return { house: { x, y }, wheel: { x, y: y + 1 } };
+    case 2:
+      return { house: { x: x + 1, y }, wheel: { x, y } };
+    case 3:
+      return { house: { x, y: y + 1 }, wheel: { x, y } };
+  }
+}
+
+export function validatePlacement(
+  state: GameState,
+  defId: string,
+  x: number,
+  y: number,
+  rotation: Direction,
+  ignoreBuildingId?: string
+): PlacementResult {
+  const def = BUILDINGS[defId];
+  if (!def) return { valid: false, reason: 'Unknown building type' };
+
+  // Tech requirement check (unless sandbox unlockAllTech)
+  if (!state.sandboxOptions.unlockAllTech) {
+    if (def.techRequired && !state.unlockedTechs.includes(def.techRequired)) {
+      return { valid: false, reason: `Requires technology: ${def.techRequired.replace(/_/g, ' ')}` };
+    }
+  }
+
+  // Cost check (only when not relocating & not unlimited money)
+  if (!ignoreBuildingId && !state.sandboxOptions.unlimitedMoney) {
+    if (state.economy.money < def.cost) {
+      return {
+        valid: false,
+        reason: `Insufficient funds: need $${def.cost}, have $${Math.floor(state.economy.money)}`,
+      };
+    }
+  }
+
+  const { w, h } = getRotatedFootprint(def, rotation);
+  if (x < 0 || y < 0 || x + w > state.width || y + h > state.height) {
+    return { valid: false, reason: 'Out of map bounds' };
+  }
+
+  // Special 2x1 shoreline rule for Water Wheel: house tile on land, wheel tile in water
+  if (defId === 'water_wheel') {
+    const { house, wheel } = getWaterWheelTiles(x, y, rotation);
+    const houseTile = getTile(state, house.x, house.y);
+    const wheelTile = getTile(state, wheel.x, wheel.y);
+    if (!houseTile || !wheelTile) return { valid: false, reason: 'Out of map bounds' };
+    if (!isTileOwned(state, house.x, house.y) || !isTileOwned(state, wheel.x, wheel.y)) {
+      return { valid: false, reason: 'Unpurchased expansion sector — acquire this land plot first' };
+    }
+    if (houseTile.buildingId && houseTile.buildingId !== ignoreBuildingId) {
+      return { valid: false, reason: 'Tile occupied by another structure' };
+    }
+    if (wheelTile.buildingId && wheelTile.buildingId !== ignoreBuildingId) {
+      return { valid: false, reason: 'Water tile occupied by another structure' };
+    }
+    if (houseTile.biome === 'water') {
+      return {
+        valid: false,
+        reason: 'Generator house must be on dry land (rotate so wheel enters water)',
+      };
+    }
+    if (houseTile.biome === 'mountain') {
+      return { valid: false, reason: 'Mountain terrain too steep for generator house' };
+    }
+    if (wheelTile.biome !== 'water') {
+      return {
+        valid: false,
+        reason: 'Water wheel must sit in river or lake water (rotate to face water)',
+      };
+    }
+    return { valid: true };
+  }
+
+  let hasRequiredDeposit = !def.requiredDeposit || def.requiredDeposit.length === 0;
+  let hasFertile = !def.requiresFertile;
+  let minElev = 99;
+  let maxElev = -99;
+
+  for (let dy = 0; dy < h; dy++) {
+    for (let dx = 0; dx < w; dx++) {
+      const tile = getTile(state, x + dx, y + dy);
+      if (!tile) return { valid: false, reason: 'Invalid coordinates' };
+      if (!isTileOwned(state, x + dx, y + dy)) {
+        return { valid: false, reason: 'Unpurchased expansion sector — acquire this land plot first' };
+      }
+
+      if (tile.biome === 'water' && !def.allowsWater) {
+        return { valid: false, reason: 'Cannot build on water (use Bridges for rail crossings)' };
+      }
+
+      if (tile.biome === 'mountain' && !def.allowsMountain) {
+        return { valid: false, reason: 'Mountain terrain too steep (requires Tunnel or Mountain extractor)' };
+      }
+
+      if (def.isPowerLine) {
+        if (tile.powerLineId && tile.powerLineId !== ignoreBuildingId) {
+          return { valid: false, reason: 'Power cable already placed here' };
+        }
+        // Underground power cables run beneath buildings, roads, and open terrain
+        continue;
+      }
+
+      if (def.isWaterPipe) {
+        if (tile.waterPipeId && tile.waterPipeId !== ignoreBuildingId) {
+          return { valid: false, reason: 'Water pipe already placed here' };
+        }
+        // Underground water pipes run beneath buildings, roads, and open terrain
+        continue;
+      }
+
+      if (def.isBridge) {
+        if (tile.bridgeBeltId && tile.bridgeBeltId !== ignoreBuildingId) {
+          return { valid: false, reason: 'Conveyor bridge already placed here' };
+        }
+        if (tile.buildingId && tile.buildingId !== ignoreBuildingId) {
+          const occ = state.buildings[tile.buildingId];
+          const occDef = occ ? BUILDINGS[occ.defId] : null;
+          const canCross =
+            occDef &&
+            (occDef.isRoad ||
+              occDef.isRail ||
+              (occDef.id === 'conveyor_belt' && occ && occ.rotation % 2 !== rotation % 2));
+          if (!canCross) {
+            return {
+              valid: false,
+              reason: 'Bridge can only cross water, roads, rails, or perpendicular belts',
+            };
+          }
+        }
+        continue;
+      }
+
+      if (def.isUnderground) {
+        if (tile.undergroundBeltId && tile.undergroundBeltId !== ignoreBuildingId) {
+          return { valid: false, reason: 'Underground belt already placed here' };
+        }
+        // Subterranean belts run beneath buildings, roads, rails, water, and surface belts
+        continue;
+      }
+
+      if (tile.buildingId && tile.buildingId !== ignoreBuildingId) {
+        return { valid: false, reason: 'Tile occupied by another structure' };
+      }
+
+      minElev = Math.min(minElev, tile.elevation);
+      maxElev = Math.max(maxElev, tile.elevation);
+
+      if (def.requiredDeposit && tile.deposit && def.requiredDeposit.includes(tile.deposit) && tile.depositAmount > 0) {
+        hasRequiredDeposit = true;
+      }
+
+      if (def.requiresFertile && tile.fertileQuality >= 0.75) {
+        hasFertile = true;
+      }
+    }
+  }
+
+  // Also check 1-tile perimeter for lumberjack / woodcutter so players can place beside trees cleanly
+  if (!hasRequiredDeposit && def.requiredDeposit?.includes('wood')) {
+    for (let dy = -1; dy <= h; dy++) {
+      for (let dx = -1; dx <= w; dx++) {
+        const t = getTile(state, x + dx, y + dy);
+        if (t && t.deposit === 'wood' && t.depositAmount > 0) {
+          hasRequiredDeposit = true;
+        }
+      }
+    }
+  }
+
+  if (maxElev - minElev > 2 && !def.allowsMountain && !def.isTransport) {
+    return { valid: false, reason: 'Terrain slope too uneven for foundation' };
+  }
+
+  if (!hasRequiredDeposit && def.requiredDeposit) {
+    return {
+      valid: false,
+      reason:
+        defId === 'advanced_ore_extractor'
+          ? 'Must be placed directly on a regional mineral deposit'
+          : `Must be placed on ${def.requiredDeposit.join(' or ')} deposit`,
+    };
+  }
+
+  if (!hasFertile && def.requiresFertile) {
+    return { valid: false, reason: 'Requires fertile soil or grassland' };
+  }
+
+  if (def.requiresWaterShore && !isAdjacentToWater(state, x, y, w, h)) {
+    return { valid: false, reason: 'Must be built adjacent to a river or lake shoreline' };
+  }
+
+  return { valid: true };
+}
+
+export function detectExpansionDepositUnderFootprint(
+  state: GameState,
+  x: number,
+  y: number,
+  w: number,
+  h: number
+): ExpansionDepositType | undefined {
+  const counts = new Map<ExpansionDepositType, number>();
+  for (let dy = 0; dy < h; dy++) {
+    for (let dx = 0; dx < w; dx++) {
+      const tile = getTile(state, x + dx, y + dy);
+      if (tile && isExpansionDeposit(tile.deposit) && tile.depositAmount > 0) {
+        counts.set(tile.deposit, (counts.get(tile.deposit) || 0) + 1);
+      }
+    }
+  }
+  let best: ExpansionDepositType | undefined;
+  let bestCount = 0;
+  for (const [dep, cnt] of counts.entries()) {
+    if (cnt > bestCount) {
+      best = dep;
+      bestCount = cnt;
+    }
+  }
+  return best;
+}
+
+export function placeBuilding(
+  state: GameState,
+  defId: string,
+  x: number,
+  y: number,
+  rotation: Direction
+): { ok: boolean; building?: BuildingInstance; costPaid?: number; reason?: string } {
+  const check = validatePlacement(state, defId, x, y, rotation);
+  if (!check.valid) return { ok: false, reason: check.reason };
+
+  const def = BUILDINGS[defId];
+  const { w, h } = getRotatedFootprint(def, rotation);
+  const costPaid = state.sandboxOptions.unlimitedMoney ? 0 : def.cost;
+
+  if (costPaid > 0) {
+    state.economy.money -= costPaid;
+    state.economy.totalSpent += costPaid;
+  }
+
+  const id = `b_${state.nextEntityNum++}`;
+  const recipes = getRecipesForBuilding(defId);
+  const defaultRecipe = recipes.find(
+    (r) => !r.techRequired || state.sandboxOptions.unlockAllTech || state.unlockedTechs.includes(r.techRequired)
+  );
+
+  let boundDeposit: ExpansionDepositType | undefined;
+  let initialRecipeId = defaultRecipe ? defaultRecipe.id : null;
+  if (defId === 'advanced_ore_extractor') {
+    boundDeposit = detectExpansionDepositUnderFootprint(state, x, y, w, h);
+    if (boundDeposit) {
+      initialRecipeId = `extract_${boundDeposit}`;
+      discoverMineral(state, boundDeposit);
+    }
+  }
+
+  const instant = state.sandboxOptions.instantBuild || def.buildTimeSec <= 0;
+
+  const instance: BuildingInstance = {
+    id,
+    defId,
+    x,
+    y,
+    rotation,
+    level: 1,
+    constructionProgress: instant ? 1 : 0,
+    recipeId: initialRecipeId,
+    boundDeposit,
+    craftProgress: 0,
+    inputInventory: {},
+    outputInventory: {},
+    storageInventory: {},
+    storageLimit: state.sandboxOptions.unlimitedStorage
+      ? 999999
+      : def.storageCapacity,
+    status: instant ? 'idle' : 'constructing',
+    efficiency: 1,
+    hasPower: def.powerDemandMW === 0,
+    hasWater: def.waterDemandL === 0,
+    assignedWorkers: 0,
+    assignedResidents: 0,
+    effectiveHousingCapacity: def.housingCapacity || 0,
+    producedTotal: 0,
+    producedLastMin: 0,
+    consumedLastMin: 0,
+    idleTicks: 0,
+    activeTicks: 0,
+    beltItems: [],
+    splitterConfig:
+      defId === 'splitter' || defId === 'filter_belt'
+        ? {
+            mode: defId === 'filter_belt' ? 'filter' : 'equal',
+            filterDirection: 'left',
+            toggleIndex: 0,
+          }
+        : undefined,
+    stationConfig:
+      defId === 'train_station'
+        ? {
+            name: `Station ${Object.values(state.buildings).filter((b) => b.defId === 'train_station').length + 1}`,
+            loadItems: [],
+            unloadItems: [],
+          }
+        : undefined,
+  };
+
+  state.buildings[id] = instance;
+
+  for (let dy = 0; dy < h; dy++) {
+    for (let dx = 0; dx < w; dx++) {
+      const tile = getTile(state, x + dx, y + dy);
+      if (!tile) continue;
+      if (def.isPowerLine) {
+        tile.powerLineId = id;
+      } else if (def.isWaterPipe) {
+        tile.waterPipeId = id;
+      } else if (def.isBridge) {
+        tile.bridgeBeltId = id;
+      } else if (def.isUnderground) {
+        tile.undergroundBeltId = id;
+      } else {
+        tile.buildingId = id;
+      }
+    }
+  }
+
+  return { ok: true, building: instance, costPaid };
+}
+
+function cloneBuildingInstance(b: BuildingInstance): BuildingInstance {
+  return {
+    ...b,
+    inputInventory: { ...b.inputInventory },
+    outputInventory: { ...b.outputInventory },
+    storageInventory: { ...b.storageInventory },
+    beltItems: b.beltItems.map((it) => ({ ...it })),
+    splitterConfig: b.splitterConfig ? { ...b.splitterConfig } : undefined,
+    stationConfig: b.stationConfig
+      ? {
+          ...b.stationConfig,
+          loadItems: [...b.stationConfig.loadItems],
+          unloadItems: [...b.stationConfig.unloadItems],
+        }
+      : undefined,
+  };
+}
+
+export function demolishBuilding(
+  state: GameState,
+  buildingId: string
+): { ok: boolean; snapshot?: BuildingInstance; refundPaid?: number } {
+  const b = state.buildings[buildingId];
+  if (!b) return { ok: false };
+  const def = BUILDINGS[b.defId];
+  if (!def) return { ok: false };
+
+  const snapshot = cloneBuildingInstance(b);
+  const { w, h } = getRotatedFootprint(def, b.rotation);
+  for (let dy = 0; dy < h; dy++) {
+    for (let dx = 0; dx < w; dx++) {
+      const tile = getTile(state, b.x + dx, b.y + dy);
+      if (!tile) continue;
+      if (tile.buildingId === buildingId) tile.buildingId = null;
+      if (tile.bridgeBeltId === buildingId) tile.bridgeBeltId = null;
+      if (tile.undergroundBeltId === buildingId) tile.undergroundBeltId = null;
+      if (tile.powerLineId === buildingId) tile.powerLineId = null;
+      if (tile.waterPipeId === buildingId) tile.waterPipeId = null;
+    }
+  }
+
+  // Refund 50% of construction cost
+  const refundPaid = state.sandboxOptions.unlimitedMoney ? 0 : Math.round(def.cost * 0.5);
+  if (refundPaid > 0) {
+    state.economy.money += refundPaid;
+  }
+
+  delete state.buildings[buildingId];
+  return { ok: true, snapshot, refundPaid };
+}
+
+export function removePlacedBuildingForUndo(
+  state: GameState,
+  buildingId: string,
+  costPaid: number
+): boolean {
+  const b = state.buildings[buildingId];
+  if (!b) return false;
+  const def = BUILDINGS[b.defId];
+  if (!def) return false;
+
+  const { w, h } = getRotatedFootprint(def, b.rotation);
+  for (let dy = 0; dy < h; dy++) {
+    for (let dx = 0; dx < w; dx++) {
+      const tile = getTile(state, b.x + dx, b.y + dy);
+      if (!tile) continue;
+      if (tile.buildingId === buildingId) tile.buildingId = null;
+      if (tile.bridgeBeltId === buildingId) tile.bridgeBeltId = null;
+      if (tile.undergroundBeltId === buildingId) tile.undergroundBeltId = null;
+      if (tile.powerLineId === buildingId) tile.powerLineId = null;
+      if (tile.waterPipeId === buildingId) tile.waterPipeId = null;
+    }
+  }
+
+  delete state.buildings[buildingId];
+
+  if (costPaid > 0 && !state.sandboxOptions.unlimitedMoney) {
+    state.economy.money += costPaid;
+    state.economy.totalSpent = Math.max(0, state.economy.totalSpent - costPaid);
+  }
+  return true;
+}
+
+export function restoreDemolishedBuildingForUndo(
+  state: GameState,
+  snapshot: BuildingInstance,
+  refundPaid: number
+): boolean {
+  if (state.buildings[snapshot.id]) return false;
+  const def = BUILDINGS[snapshot.defId];
+  if (!def) return false;
+
+  if (refundPaid > 0 && !state.sandboxOptions.unlimitedMoney && state.economy.money < refundPaid) {
+    return false;
+  }
+
+  const { w, h } = getRotatedFootprint(def, snapshot.rotation);
+  for (let dy = 0; dy < h; dy++) {
+    for (let dx = 0; dx < w; dx++) {
+      const tile = getTile(state, snapshot.x + dx, snapshot.y + dy);
+      if (!tile) return false;
+      if (def.isPowerLine) {
+        if (tile.powerLineId) return false;
+      } else if (def.isWaterPipe) {
+        if (tile.waterPipeId) return false;
+      } else if (def.isBridge) {
+        if (tile.bridgeBeltId) return false;
+      } else if (def.isUnderground) {
+        if (tile.undergroundBeltId) return false;
+      } else if (tile.buildingId) {
+        return false;
+      }
+    }
+  }
+
+  const restored = cloneBuildingInstance(snapshot);
+  state.buildings[restored.id] = restored;
+
+  for (let dy = 0; dy < h; dy++) {
+    for (let dx = 0; dx < w; dx++) {
+      const tile = getTile(state, restored.x + dx, restored.y + dy);
+      if (!tile) continue;
+      if (def.isPowerLine) tile.powerLineId = restored.id;
+      else if (def.isWaterPipe) tile.waterPipeId = restored.id;
+      else if (def.isBridge) tile.bridgeBeltId = restored.id;
+      else if (def.isUnderground) tile.undergroundBeltId = restored.id;
+      else tile.buildingId = restored.id;
+    }
+  }
+
+  if (refundPaid > 0 && !state.sandboxOptions.unlimitedMoney) {
+    state.economy.money -= refundPaid;
+  }
+  return true;
+}
+
+export function relocateBuilding(
+  state: GameState,
+  buildingId: string,
+  newX: number,
+  newY: number,
+  newRot: Direction
+): PlacementResult {
+  const b = state.buildings[buildingId];
+  if (!b) return { valid: false, reason: 'Building not found' };
+  const def = BUILDINGS[b.defId];
+  if (!def) return { valid: false, reason: 'Unknown building definition' };
+
+  const check = validatePlacement(state, b.defId, newX, newY, newRot, buildingId);
+  if (!check.valid) return check;
+
+  const oldFoot = getRotatedFootprint(def, b.rotation);
+  for (let dy = 0; dy < oldFoot.h; dy++) {
+    for (let dx = 0; dx < oldFoot.w; dx++) {
+      const t = getTile(state, b.x + dx, b.y + dy);
+      if (!t) continue;
+      if (t.buildingId === buildingId) t.buildingId = null;
+      if (t.bridgeBeltId === buildingId) t.bridgeBeltId = null;
+      if (t.undergroundBeltId === buildingId) t.undergroundBeltId = null;
+      if (t.powerLineId === buildingId) t.powerLineId = null;
+      if (t.waterPipeId === buildingId) t.waterPipeId = null;
+    }
+  }
+
+  b.x = newX;
+  b.y = newY;
+  b.rotation = newRot;
+
+  const newFoot = getRotatedFootprint(def, newRot);
+  for (let dy = 0; dy < newFoot.h; dy++) {
+    for (let dx = 0; dx < newFoot.w; dx++) {
+      const t = getTile(state, newX + dx, newY + dy);
+      if (!t) continue;
+      if (def.isPowerLine) t.powerLineId = buildingId;
+      else if (def.isWaterPipe) t.waterPipeId = buildingId;
+      else if (def.isBridge) t.bridgeBeltId = buildingId;
+      else if (def.isUnderground) t.undergroundBeltId = buildingId;
+      else t.buildingId = buildingId;
+    }
+  }
+
+  if (b.defId === 'advanced_ore_extractor') {
+    const newDeposit = detectExpansionDepositUnderFootprint(state, newX, newY, newFoot.w, newFoot.h);
+    if (newDeposit) {
+      if (b.boundDeposit !== newDeposit) {
+        b.boundDeposit = newDeposit;
+        b.recipeId = `extract_${newDeposit}`;
+        b.craftProgress = 0;
+      }
+      discoverMineral(state, newDeposit);
+    }
+  }
+
+  return { valid: true };
+}
+
+const EXPANSION_SPEED_TABLE = [1.0, 1.25, 1.5, 2.0, 2.5];
+const EXPANSION_POWER_TABLE = [1.0, 1.15, 1.3, 1.55, 1.85];
+
+export function getMachineSpeedMultiplier(def: BuildingDef, level: number): number {
+  const lv = Math.max(1, Math.min(5, Math.floor(level || 1)));
+  if (def.isExpansionMachine) {
+    return EXPANSION_SPEED_TABLE[lv - 1];
+  }
+  let mult = 1;
+  if (lv >= 2) mult += 0.25;
+  if (lv >= 3) mult += 0.2;
+  if (lv >= 5) mult += 0.35;
+  return mult;
+}
+
+export function getMachinePowerMultiplier(def: BuildingDef, level: number): number {
+  const lv = Math.max(1, Math.min(5, Math.floor(level || 1)));
+  if (def.isExpansionMachine) {
+    return EXPANSION_POWER_TABLE[lv - 1];
+  }
+  return lv >= 5 ? 0.85 : 1;
+}
+
+export function getUpgradeCost(def: BuildingDef, currentLevel: number): number {
+  return Math.round(def.cost * (0.75 + currentLevel * 0.65));
+}
+
+export function getUpgradeBenefitText(level: number, isExpansionMachine?: boolean): string {
+  const next = level + 1;
+  if (isExpansionMachine) {
+    switch (next) {
+      case 2:
+        return '1.25x production speed (+15% power load)';
+      case 3:
+        return '1.50x production speed (+30% power load, -20% upkeep)';
+      case 4:
+        return '2.00x production speed (+55% power load, +10% buffer)';
+      case 5:
+        return '2.50x production speed (+85% power load, max tier)';
+      default:
+        return 'Maximum level reached';
+    }
+  }
+  switch (next) {
+    case 2:
+      return '+25% production speed';
+    case 3:
+      return '-20% operating upkeep & +20% speed';
+    case 4:
+      return '+60% internal storage capacity';
+    case 5:
+      return 'Automated overdrive: +35% speed & -15% power/water draw';
+    default:
+      return 'Maximum level reached';
+  }
+}
+
+export function upgradeBuilding(
+  state: GameState,
+  buildingId: string
+): {
+  ok: boolean;
+  costPaid?: number;
+  prevLevel?: number;
+  prevStorageLimit?: number;
+  reason?: string;
+} {
+  const b = state.buildings[buildingId];
+  if (!b) return { ok: false, reason: 'Building not found' };
+  if (b.level >= 5) return { ok: false, reason: 'Already at max level (5)' };
+  const def = BUILDINGS[b.defId];
+  if (!def) return { ok: false, reason: 'Unknown building' };
+
+  const cost = getUpgradeCost(def, b.level);
+  if (!state.sandboxOptions.unlimitedMoney && state.economy.money < cost) {
+    return {
+      ok: false,
+      reason: `Need $${cost} to upgrade to Level ${b.level + 1}`,
+    };
+  }
+
+  const prevLevel = b.level;
+  const prevStorageLimit = b.storageLimit;
+  const costPaid = state.sandboxOptions.unlimitedMoney ? 0 : cost;
+
+  if (costPaid > 0) {
+    state.economy.money -= costPaid;
+    state.economy.totalSpent += costPaid;
+  }
+
+  b.level += 1;
+  if (!state.sandboxOptions.unlimitedStorage && def.storageCapacity > 0) {
+    // Each level increases storage capacity by 10%, rounded up for uneven numbers
+    const mult = Math.pow(1.10, b.level - 1);
+    b.storageLimit = Math.ceil(def.storageCapacity * mult);
+  }
+  return { ok: true, costPaid, prevLevel, prevStorageLimit };
+}

@@ -1,0 +1,788 @@
+import React, { useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowRight,
+  Lock,
+  Maximize2,
+  Minus,
+  Plus,
+  RotateCcw,
+  Search,
+  Unlock,
+} from 'lucide-react';
+import { BUILDINGS } from '../data/buildings';
+import { EXPANSION_REGIONS } from '../data/expansions';
+import { ITEMS } from '../data/items';
+import { RECIPES } from '../data/recipes';
+import { getMachineSpeedMultiplier } from '../engine/placement';
+import { getBuildingName, getItemName, getRecipeName, getTechName } from '../i18n/gameContent';
+import { useI18n } from '../i18n/translations';
+import { ExpansionRegionId, GameState, ItemId, RecipeDef } from '../types/game';
+import { ItemIcon } from './ItemIcon';
+
+interface ProductionTreeViewProps {
+  state: GameState;
+}
+
+interface TreeNode {
+  key: string;
+  itemId: ItemId;
+  recipe: RecipeDef | null;
+  stage: number;
+  columnX: number;
+  rowY: number;
+  inputs: { itemId: ItemId; qty: number }[];
+  outputs: { itemId: ItemId; qty: number }[];
+}
+
+interface TreeEdge {
+  id: string;
+  fromKey: string;
+  toKey: string;
+  itemId: ItemId;
+  qty: number;
+}
+
+const FINAL_PRODUCT_ITEMS: ItemId[] = [
+  'quantum_processor',
+  'fusion_core',
+  'industrial_robot',
+  'advanced_reactor',
+];
+
+const REGION_ROOT_ITEMS: Record<ExpansionRegionId, ItemId> = {
+  copper_highlands: 'conductive_solution',
+  azure_caverns: 'high_capacity_energy_cell',
+  obsidian_basin: 'voltarite_energy_cell',
+  nova_frontier: 'advanced_reactor',
+};
+
+const NODE_W = 228;
+const NODE_H = 104;
+const COL_GAP = 86;
+const ROW_GAP = 26;
+
+function pickPrimaryRecipe(itemId: ItemId): RecipeDef | null {
+  const candidates = RECIPES.filter((r) => r.outputs.some((o) => o.itemId === itemId));
+  if (candidates.length === 0) return null;
+  // Prefer recipe where primary output is first output
+  return candidates.find((r) => r.outputs[0]?.itemId === itemId) || candidates[0];
+}
+
+function buildProductionGraph(rootItemId: ItemId): {
+  nodes: TreeNode[];
+  edges: TreeEdge[];
+  width: number;
+  height: number;
+  maxStage: number;
+} {
+  const rawNodes = new Map<
+    ItemId,
+    {
+      itemId: ItemId;
+      recipe: RecipeDef | null;
+      stage: number;
+      inputs: { itemId: ItemId; qty: number }[];
+      outputs: { itemId: ItemId; qty: number }[];
+    }
+  >();
+  const visiting = new Set<ItemId>();
+
+  const visit = (itemId: ItemId): number => {
+    const existing = rawNodes.get(itemId);
+    if (existing) return existing.stage;
+    if (visiting.has(itemId)) return 0;
+    visiting.add(itemId);
+
+    const recipe = pickPrimaryRecipe(itemId);
+    if (!recipe || recipe.inputs.length === 0) {
+      rawNodes.set(itemId, {
+        itemId,
+        recipe,
+        stage: 0,
+        inputs: [],
+        outputs: recipe ? recipe.outputs : [{ itemId, qty: 1 }],
+      });
+      visiting.delete(itemId);
+      return 0;
+    }
+
+    let maxChildStage = -1;
+    for (const inp of recipe.inputs) {
+      const st = visit(inp.itemId);
+      if (st > maxChildStage) maxChildStage = st;
+    }
+
+    const stage = maxChildStage + 1;
+    rawNodes.set(itemId, {
+      itemId,
+      recipe,
+      stage,
+      inputs: recipe.inputs,
+      outputs: recipe.outputs,
+    });
+    visiting.delete(itemId);
+    return stage;
+  };
+
+  visit(rootItemId);
+
+  const stageBuckets = new Map<number, typeof rawNodes extends Map<ItemId, infer V> ? V[] : never>();
+  let maxStage = 0;
+  for (const node of rawNodes.values()) {
+    maxStage = Math.max(maxStage, node.stage);
+    const arr = stageBuckets.get(node.stage) || [];
+    arr.push(node);
+    stageBuckets.set(node.stage, arr);
+  }
+
+  // Sort nodes inside each column for tidy edge flow
+  const maxRows = Math.max(
+    1,
+    ...Array.from(stageBuckets.values()).map((arr) => arr.length)
+  );
+  const totalCanvasH = Math.max(380, maxRows * (NODE_H + ROW_GAP) + 80);
+
+  const nodes: TreeNode[] = [];
+  const nodeByItem = new Map<ItemId, TreeNode>();
+
+  for (let stage = 0; stage <= maxStage; stage++) {
+    const colItems = (stageBuckets.get(stage) || []).sort((a, b) =>
+      a.itemId.localeCompare(b.itemId)
+    );
+    const colH = colItems.length * NODE_H + Math.max(0, colItems.length - 1) * ROW_GAP;
+    const startY = Math.max(36, (totalCanvasH - colH) / 2);
+
+    colItems.forEach((n, idx) => {
+      const node: TreeNode = {
+        key: n.itemId,
+        itemId: n.itemId,
+        recipe: n.recipe,
+        stage,
+        columnX: 40 + stage * (NODE_W + COL_GAP),
+        rowY: startY + idx * (NODE_H + ROW_GAP),
+        inputs: n.inputs,
+        outputs: n.outputs,
+      };
+      nodes.push(node);
+      nodeByItem.set(n.itemId, node);
+    });
+  }
+
+  const edges: TreeEdge[] = [];
+  for (const node of nodes) {
+    for (const inp of node.inputs) {
+      if (nodeByItem.has(inp.itemId)) {
+        edges.push({
+          id: `${inp.itemId}->${node.itemId}`,
+          fromKey: inp.itemId,
+          toKey: node.itemId,
+          itemId: inp.itemId,
+          qty: inp.qty,
+        });
+      }
+    }
+  }
+
+  const width = Math.max(760, 80 + (maxStage + 1) * NODE_W + maxStage * COL_GAP);
+  return { nodes, edges, width, height: totalCanvasH, maxStage };
+}
+
+export const ProductionTreeView: React.FC<ProductionTreeViewProps> = ({ state }) => {
+  const { lang, t } = useI18n();
+  const sv = lang === 'sv';
+
+  const [rootItemId, setRootItemId] = useState<ItemId>('quantum_processor');
+  const [selectedItemId, setSelectedItemId] = useState<ItemId>('quantum_processor');
+  const [regionFilter, setRegionFilter] = useState<'all' | ExpansionRegionId>('all');
+  const [machineFilter, setMachineFilter] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Pan & Zoom state
+  const [zoom, setZoom] = useState(0.86);
+  const [pan, setPan] = useState({ x: 16, y: 12 });
+  const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(
+    null
+  );
+
+  const expansionMachines = useMemo(
+    () => Object.values(BUILDINGS).filter((b) => b.isExpansionMachine),
+    []
+  );
+
+  const selectableItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return Object.values(ITEMS).filter((it) => {
+      const hasProducer = RECIPES.some((r) => r.outputs.some((o) => o.itemId === it.id));
+      if (!hasProducer) return false;
+      if (regionFilter !== 'all' && it.regionId !== regionFilter) return false;
+      if (machineFilter !== 'all') {
+        const usedByMachine = RECIPES.some(
+          (r) =>
+            r.buildingId === machineFilter &&
+            (r.outputs.some((o) => o.itemId === it.id) ||
+              r.inputs.some((i) => i.itemId === it.id))
+        );
+        if (!usedByMachine) return false;
+      }
+      if (!q) return true;
+      return (
+        it.name.toLowerCase().includes(q) ||
+        getItemName(it.id, lang).toLowerCase().includes(q) ||
+        it.id.toLowerCase().includes(q)
+      );
+    });
+  }, [lang, machineFilter, regionFilter, searchQuery]);
+
+  const graph = useMemo(() => buildProductionGraph(rootItemId), [rootItemId]);
+
+  const nodeMap = useMemo(() => {
+    const m = new Map<string, TreeNode>();
+    for (const n of graph.nodes) m.set(n.key, n);
+    return m;
+  }, [graph.nodes]);
+
+  const activeNode = nodeMap.get(selectedItemId) || nodeMap.get(rootItemId) || graph.nodes[0];
+  const activeRecipe = activeNode?.recipe || null;
+  const activeBuilding = activeRecipe ? BUILDINGS[activeRecipe.buildingId] : null;
+
+  const downstreamUsage = useMemo(() => {
+    if (!activeNode) return [];
+    return RECIPES.filter((r) => r.inputs.some((i) => i.itemId === activeNode.itemId));
+  }, [activeNode]);
+
+  const selectRoot = (itemId: ItemId) => {
+    setRootItemId(itemId);
+    setSelectedItemId(itemId);
+    setPan({ x: 16, y: 12 });
+  };
+
+  const resetView = () => {
+    setZoom(0.86);
+    setPan({ x: 16, y: 12 });
+  };
+
+  const activeBuiltCount = useMemo(() => {
+    if (!activeRecipe) return 0;
+    return Object.values(state.buildings).filter(
+      (b) => b.defId === activeRecipe.buildingId && (!b.recipeId || b.recipeId === activeRecipe.id)
+    ).length;
+  }, [activeRecipe, state.buildings]);
+
+  const prodRate = state.itemProdRates?.[activeNode?.itemId || rootItemId] || 0;
+  const consRate = state.itemConsRates?.[activeNode?.itemId || rootItemId] || 0;
+
+  return (
+    <div className="space-y-4">
+      {/* Final Product Quick Selectors + Filters */}
+      <div className="bg-[#171D24] border border-[#35414B] rounded-sm p-3.5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-mono-num text-[10px] uppercase tracking-wider text-[#687580] mr-1">
+              {t('treeFinalProducts')}:
+            </span>
+            {FINAL_PRODUCT_ITEMS.map((itemId) => {
+              const active = rootItemId === itemId;
+              return (
+                <button
+                  key={itemId}
+                  type="button"
+                  onClick={() => selectRoot(itemId)}
+                  className={`px-2.5 py-1.5 rounded-sm border text-xs flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    active
+                      ? 'bg-[#242E38] border-[#86B88A] text-[#86B88A] font-semibold'
+                      : 'bg-[#101419] border-[#35414B] text-[#E5E9EC] hover:border-[#C49A57]'
+                  }`}
+                >
+                  <ItemIcon itemId={itemId} size={15} />
+                  <span>{getItemName(itemId, lang)}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Search & Dropdown filters */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative w-44">
+              <Search className="w-3.5 h-3.5 text-[#687580] absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={t('treeSearchPlaceholder')}
+                className="w-full bg-[#101419] border border-[#35414B] rounded-sm pl-7 pr-2 py-1 text-xs text-[#E5E9EC] placeholder:text-[#687580] focus:outline-none focus:border-[#86B88A]"
+              />
+            </div>
+
+            <select
+              value={regionFilter}
+              onChange={(e) => {
+                const val = e.target.value as 'all' | ExpansionRegionId;
+                setRegionFilter(val);
+                if (val !== 'all') {
+                  selectRoot(REGION_ROOT_ITEMS[val]);
+                }
+              }}
+              className="bg-[#101419] border border-[#35414B] rounded-sm px-2 py-1 text-xs text-[#E5E9EC]"
+            >
+              <option value="all">{t('treeAllRegions')}</option>
+              {EXPANSION_REGIONS.map((reg) => (
+                <option key={reg.id} value={reg.id}>
+                  {sv ? reg.nameSv : reg.name}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={machineFilter}
+              onChange={(e) => setMachineFilter(e.target.value)}
+              className="bg-[#101419] border border-[#35414B] rounded-sm px-2 py-1 text-xs text-[#E5E9EC]"
+            >
+              <option value="all">{t('treeAllMachines')}</option>
+              {expansionMachines.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {getBuildingName(m.id, lang)}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={rootItemId}
+              onChange={(e) => selectRoot(e.target.value as ItemId)}
+              className="bg-[#101419] border border-[#35414B] rounded-sm px-2 py-1 text-xs text-[#C49A57] max-w-[200px]"
+            >
+              {selectableItems.map((it) => (
+                <option key={it.id} value={it.id}>
+                  {getItemName(it.id, lang)}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {/* Main Split: Graph Canvas + Node Inspector */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
+        {/* Interactive Node Graph Canvas */}
+        <div className="xl:col-span-8 bg-[#101419] border border-[#35414B] rounded-sm overflow-hidden flex flex-col min-h-[540px]">
+          <div className="px-3.5 py-2 bg-[#171D24] border-b border-[#35414B] flex items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2">
+              <ItemIcon itemId={rootItemId} size={16} />
+              <span className="font-tech font-semibold text-[#E5E9EC]">
+                {getItemName(rootItemId, lang)}
+              </span>
+              <span className="font-mono-num text-[11px] text-[#687580]">
+                · {graph.nodes.length} {t('treeNodesLabel')} · {graph.maxStage + 1} {t('treeStagesLabel')}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1 font-mono-num text-[11px]">
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.max(0.45, +(z - 0.12).toFixed(2)))}
+                className="p-1 rounded-sm bg-[#101419] hover:bg-[#242E38] border border-[#35414B] text-[#9BA6AF] hover:text-[#E5E9EC] cursor-pointer"
+                title={t('zoomOutTitle')}
+              >
+                <Minus className="w-3.5 h-3.5" />
+              </button>
+              <span className="px-2 text-[#E5E9EC]">{Math.round(zoom * 100)}%</span>
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.min(1.6, +(z + 0.12).toFixed(2)))}
+                className="p-1 rounded-sm bg-[#101419] hover:bg-[#242E38] border border-[#35414B] text-[#9BA6AF] hover:text-[#E5E9EC] cursor-pointer"
+                title={t('zoomInTitle')}
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={resetView}
+                className="p-1 rounded-sm bg-[#101419] hover:bg-[#242E38] border border-[#35414B] text-[#9BA6AF] hover:text-[#E5E9EC] cursor-pointer ml-1"
+                title={t('treeResetView')}
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setZoom(0.62);
+                  setPan({ x: 10, y: 10 });
+                }}
+                className="p-1 rounded-sm bg-[#101419] hover:bg-[#242E38] border border-[#35414B] text-[#9BA6AF] hover:text-[#E5E9EC] cursor-pointer"
+                title={t('treeFitView')}
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          <div
+            className="relative flex-1 overflow-hidden cursor-grab active:cursor-grabbing select-none"
+            style={{
+              backgroundImage:
+                'radial-gradient(#242E38 1px, transparent 1px)',
+              backgroundSize: '20px 20px',
+            }}
+            onPointerDown={(e) => {
+              if ((e.target as HTMLElement).closest('button')) return;
+              dragRef.current = {
+                startX: e.clientX,
+                startY: e.clientY,
+                origX: pan.x,
+                origY: pan.y,
+              };
+            }}
+            onPointerMove={(e) => {
+              if (!dragRef.current) return;
+              const dx = e.clientX - dragRef.current.startX;
+              const dy = e.clientY - dragRef.current.startY;
+              setPan({ x: dragRef.current.origX + dx, y: dragRef.current.origY + dy });
+            }}
+            onPointerUp={() => {
+              dragRef.current = null;
+            }}
+            onPointerLeave={() => {
+              dragRef.current = null;
+            }}
+            onWheel={(e) => {
+              e.preventDefault();
+              const delta = e.deltaY < 0 ? 0.08 : -0.08;
+              setZoom((z) => Math.max(0.45, Math.min(1.6, +(z + delta).toFixed(2))));
+            }}
+          >
+            <div
+              style={{
+                transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+                transformOrigin: '0 0',
+                width: `${graph.width}px`,
+                height: `${graph.height}px`,
+              }}
+              className="relative"
+            >
+              {/* SVG Connector Edges */}
+              <svg
+                width={graph.width}
+                height={graph.height}
+                className="absolute inset-0 pointer-events-none"
+              >
+                {graph.edges.map((edge) => {
+                  const fromNode = nodeMap.get(edge.fromKey);
+                  const toNode = nodeMap.get(edge.toKey);
+                  if (!fromNode || !toNode) return null;
+
+                  const x1 = fromNode.columnX + NODE_W;
+                  const y1 = fromNode.rowY + NODE_H / 2;
+                  const x2 = toNode.columnX;
+                  const y2 = toNode.rowY + NODE_H / 2;
+                  const cx1 = x1 + COL_GAP * 0.45;
+                  const cx2 = x2 - COL_GAP * 0.45;
+
+                  const isHighlighted =
+                    selectedItemId === edge.toKey || selectedItemId === edge.fromKey;
+                  const strokeCol = isHighlighted ? '#86B88A' : '#3E4C58';
+                  const midX = (x1 + x2) / 2;
+                  const midY = (y1 + y2) / 2;
+
+                  return (
+                    <g key={edge.id}>
+                      <path
+                        d={`M ${x1} ${y1} C ${cx1} ${y1}, ${cx2} ${y2}, ${x2} ${y2}`}
+                        fill="none"
+                        stroke={strokeCol}
+                        strokeWidth={isHighlighted ? 2.2 : 1.4}
+                      />
+                      <circle cx={x2} cy={y2} r="3" fill={strokeCol} />
+                      <rect
+                        x={midX - 14}
+                        y={midY - 9}
+                        width="28"
+                        height="18"
+                        rx="2"
+                        fill="#101419"
+                        stroke={strokeCol}
+                        strokeWidth="1"
+                      />
+                      <text
+                        x={midX}
+                        y={midY + 3.5}
+                        textAnchor="middle"
+                        fontSize="10"
+                        fontFamily="IBM Plex Mono, monospace"
+                        fill={isHighlighted ? '#86B88A' : '#C49A57'}
+                      >
+                        {edge.qty}×
+                      </text>
+                    </g>
+                  );
+                })}
+              </svg>
+
+              {/* Node Cards */}
+              {graph.nodes.map((node) => {
+                const isSelected = selectedItemId === node.itemId;
+                const isRoot = rootItemId === node.itemId;
+                const bDef = node.recipe ? BUILDINGS[node.recipe.buildingId] : null;
+                const stock = state.globalStock[node.itemId] || 0;
+                const outObj =
+                  node.outputs.find((o) => o.itemId === node.itemId) || node.outputs[0];
+                const outQty = outObj?.qty || 1;
+                const rateMin = node.recipe
+                  ? Math.round(
+                      ((outQty * 60) / Math.max(0.1, node.recipe.durationSec)) * 10
+                    ) / 10
+                  : 0;
+
+                return (
+                  <button
+                    key={node.key}
+                    type="button"
+                    onClick={() => setSelectedItemId(node.itemId)}
+                    style={{
+                      left: `${node.columnX}px`,
+                      top: `${node.rowY}px`,
+                      width: `${NODE_W}px`,
+                      height: `${NODE_H}px`,
+                    }}
+                    className={`absolute text-left p-2.5 rounded-sm border transition-colors flex flex-col justify-between cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#242E38] border-[#86B88A]'
+                        : isRoot
+                        ? 'bg-[#1D252D] border-[#C49A57]'
+                        : 'bg-[#171D24] border-[#35414B] hover:border-[#687580]'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <ItemIcon itemId={node.itemId} size={22} className="shrink-0" />
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-[#E5E9EC] truncate">
+                            {getItemName(node.itemId, lang)}
+                          </div>
+                          <div className="text-[10px] text-[#C49A57] truncate">
+                            {bDef ? getBuildingName(bDef.id, lang) : t('chainRawDeposit')}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="font-mono-num text-[10px] text-[#687580] shrink-0">
+                        S{node.stage + 1}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[#35414B]/80 font-mono-num text-[10px]">
+                      <span className="text-[#86B88A]">
+                        {outQty}× / {node.recipe ? `${node.recipe.durationSec}s` : '—'}
+                      </span>
+                      <span className="text-[#9BA6AF]">
+                        {rateMin > 0 ? `${rateMin}/m` : ''}
+                      </span>
+                      <span className="text-[#E5E9EC]">
+                        {t('inStock')}: {stock}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Right Node Details & Live Balance Panel */}
+        <div className="xl:col-span-4 bg-[#1D252D] border border-[#35414B] rounded-sm p-4 space-y-4">
+          {activeNode && (
+            <>
+              <div className="flex items-start gap-3 border-b border-[#35414B] pb-3">
+                <div className="w-10 h-10 rounded-sm bg-[#101419] border border-[#35414B] flex items-center justify-center shrink-0">
+                  <ItemIcon itemId={activeNode.itemId} size={26} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="font-mono-num text-[10px] uppercase tracking-wider text-[#687580]">
+                    {t('chainStageCol')} {activeNode.stage + 1}
+                  </div>
+                  <h3 className="font-tech text-base font-semibold text-[#E5E9EC] truncate">
+                    {getItemName(activeNode.itemId, lang)}
+                  </h3>
+                  <div className="text-xs text-[#C49A57]">
+                    {activeBuilding
+                      ? getBuildingName(activeBuilding.id, lang)
+                      : t('chainRawDeposit')}
+                    {activeRecipe ? ` · ${getRecipeName(activeRecipe.id, lang)}` : ''}
+                  </div>
+                </div>
+              </div>
+
+              {/* Live Production & Stock Metrics */}
+              <div className="grid grid-cols-2 gap-2 bg-[#171D24] border border-[#35414B] rounded-sm p-2.5 text-xs font-mono-num">
+                <div>
+                  <div className="text-[10px] text-[#687580]">{t('inStock')}</div>
+                  <div className="text-[#E5E9EC] font-semibold">
+                    {state.globalStock[activeNode.itemId] || 0}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-[#687580]">{t('treeActiveMachines')}</div>
+                  <div className="text-[#E5E9EC] font-semibold">{activeBuiltCount}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-[#687580]">{t('treeGlobalProd')}</div>
+                  <div className="text-[#86B88A]">{prodRate.toFixed(1)}/m</div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-[#687580]">{t('treeGlobalCons')}</div>
+                  <div className="text-[#C49A57]">{consRate.toFixed(1)}/m</div>
+                </div>
+              </div>
+
+              {/* Machine Power & Cycle Details + Era 08 Research Requirement */}
+              {activeRecipe && activeBuilding && (() => {
+                const reqTech = activeRecipe.techRequired || activeBuilding.techRequired;
+                const techUnlocked =
+                  state.sandboxOptions.unlockAllTech ||
+                  !reqTech ||
+                  state.unlockedTechs.includes(reqTech);
+                return (
+                  <div className="space-y-2">
+                    <div className="bg-[#101419] border border-[#35414B] rounded-sm p-2.5 text-[11px] font-mono-num flex flex-wrap items-center justify-between gap-2 text-[#9BA6AF]">
+                      <span>
+                        {t('treeCycleTime')}:{' '}
+                        <span className="text-[#E5E9EC]">{activeRecipe.durationSec}s</span>
+                      </span>
+                      <span>
+                        {t('power')}:{' '}
+                        <span className="text-[#C49A57]">{activeBuilding.powerDemandMW} MW</span>
+                      </span>
+                      <span>
+                        Lv5:{' '}
+                        <span className="text-[#86B88A]">
+                          {getMachineSpeedMultiplier(activeBuilding, 5)}×
+                        </span>
+                      </span>
+                    </div>
+                    {reqTech && (
+                      <div
+                        className={`px-2.5 py-1.5 rounded-sm border text-[11px] flex items-center justify-between gap-2 ${
+                          techUnlocked
+                            ? 'bg-[#171D24] border-[#78A987]/60 text-[#86B88A]'
+                            : 'bg-[#171D24] border-[#C49A57]/60 text-[#C49A57]'
+                        }`}
+                      >
+                        <span className="flex items-center gap-1.5 truncate">
+                          {techUnlocked ? (
+                            <Unlock className="w-3 h-3 shrink-0" />
+                          ) : (
+                            <Lock className="w-3 h-3 shrink-0" />
+                          )}
+                          <span className="truncate">
+                            {t('eraPrefix')} 0{activeBuilding.eraRequired} · {getTechName(reqTech, lang)}
+                          </span>
+                        </span>
+                        <span className="font-mono-num text-[10px] shrink-0">
+                          {techUnlocked ? t('unlocked') : t('locked')}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* Required Inputs with live stock deficit indicators */}
+              <div className="space-y-2">
+                <div className="text-xs font-medium text-[#9BA6AF]">{t('inputsLabel')}</div>
+                {activeNode.inputs.length === 0 ? (
+                  <div className="text-xs text-[#687580] bg-[#171D24] border border-[#35414B] rounded-sm p-2.5">
+                    {t('chainRawDeposit')}
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    {activeNode.inputs.map((inp) => {
+                      const have = state.globalStock[inp.itemId] || 0;
+                      const missing = have < inp.qty;
+                      return (
+                        <button
+                          key={inp.itemId}
+                          type="button"
+                          onClick={() => setSelectedItemId(inp.itemId)}
+                          className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-sm border text-xs cursor-pointer transition-colors ${
+                            missing
+                              ? 'bg-[#171D24] border-[#C49A57]/60 hover:border-[#C49A57]'
+                              : 'bg-[#171D24] border-[#35414B] hover:border-[#86B88A]'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <ItemIcon itemId={inp.itemId} size={18} />
+                            <span className="text-[#E5E9EC] truncate">
+                              {inp.qty}× {getItemName(inp.itemId, lang)}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5 font-mono-num text-[11px] shrink-0">
+                            {missing && <AlertTriangle className="w-3 h-3 text-[#C49A57]" />}
+                            <span className={missing ? 'text-[#C49A57]' : 'text-[#86B88A]'}>
+                              {have}/{inp.qty}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Outputs (including byproducts) */}
+              <div className="space-y-2">
+                <div className="text-xs font-medium text-[#9BA6AF]">{t('outputsLabel')}</div>
+                <div className="space-y-1.5">
+                  {activeNode.outputs.map((out) => (
+                    <div
+                      key={out.itemId}
+                      className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-sm bg-[#171D24] border border-[#35414B] text-xs"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <ItemIcon itemId={out.itemId} size={18} />
+                        <span className="text-[#E5E9EC] truncate">
+                          {out.qty}× {getItemName(out.itemId, lang)}
+                        </span>
+                      </div>
+                      <span className="font-mono-num text-[11px] text-[#C49A57]">
+                        ${(state.market[out.itemId]?.currentPrice || ITEMS[out.itemId]?.basePrice || 0).toLocaleString()}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Downstream Recipes */}
+              <div className="space-y-2 border-t border-[#35414B] pt-3">
+                <div className="text-xs font-medium text-[#9BA6AF]">{t('chainUsedInTitle')}</div>
+                {downstreamUsage.length === 0 ? (
+                  <p className="text-xs text-[#687580]">{t('chainNotUsedFurther')}</p>
+                ) : (
+                  <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                    {downstreamUsage.map((rec) => {
+                      const outId = rec.outputs[0]?.itemId;
+                      if (!outId) return null;
+                      return (
+                        <button
+                          key={rec.id}
+                          type="button"
+                          onClick={() => selectRoot(outId)}
+                          className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-sm bg-[#171D24] border border-[#35414B] hover:border-[#86B88A] text-xs cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <ItemIcon itemId={outId} size={16} />
+                            <span className="text-[#E5E9EC] truncate">
+                              {getItemName(outId, lang)}
+                            </span>
+                          </div>
+                          <ArrowRight className="w-3.5 h-3.5 text-[#687580] shrink-0" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

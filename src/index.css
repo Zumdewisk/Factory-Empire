@@ -1,0 +1,168 @@
+@import "tailwindcss";
+
+:root {
+  --bg-main: #101419;
+  --bg-secondary: #171d24;
+  --bg-panel: #1d252d;
+  --bg-elevated: #242e38;
+  --accent-primary: #86b88a;
+  --accent-secondary: #c49a57;
+  --text-primary: #e5e9ec;
+  --text-secondary: #9ba6af;
+  --text-muted: #687580;
+  --border-subtle: #35414b;
+  --status-success: #78a987;
+  --status-warning: #c49a57;
+  --status-error: #c46f65;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: var(--bg-main);
+    color: var(--text-primary);
+    font-family: "Inter", system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display,
+  .font-tech {
+    font-family: "IBM Plex Sans", "Inter", system-ui, sans-serif;
+  }
+
+  .font-mono-num {
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Custom restrained industrial scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #171d24;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #35414b;
+  border-radius: 2px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #86b88a;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.font-stencil {
+  font-family: "Chakra Petch", "IBM Plex Sans", sans-serif;
+}
+
+/* Handcrafted Industrial Game Menu Frame & Plates */
+.menu-steel-wall {
+  background-color: #2f201a;
+  background-image:
+    repeating-linear-gradient(
+      to bottom,
+      rgba(16, 12, 10, 0.45) 0px,
+      rgba(16, 12, 10, 0.45) 2px,
+      transparent 2px,
+      transparent 44px
+    ),
+    radial-gradient(circle at 50% 35%, rgba(196, 154, 87, 0.08), rgba(16, 20, 25, 0.72) 78%);
+}
+
+.menu-rail-metal {
+  background-color: #3f312c;
+  background-image: linear-gradient(
+    to right,
+    #251b18 0%,
+    #4c3b35 18%,
+    #3d2f2a 82%,
+    #1f1714 100%
+  );
+}
+
+.menu-hazard-strip {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    #d6b329 0px,
+    #d6b329 14px,
+    #1b1714 14px,
+    #1b1714 28px
+  );
+}
+
+.menu-chain-shaft {
+  background-color: #101419;
+  background-image:
+    radial-gradient(circle at 50% 6px, #495763 2px, #252e38 4px, transparent 5px),
+    radial-gradient(circle at 50% 18px, #586775 2px, #2c3742 4px, transparent 5px);
+  background-size: 100% 24px;
+}
+
+.plate-chamfer-left {
+  clip-path: polygon(16px 0%, 100% 0%, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0% 100%, 0% 16px);
+}
+
+.plate-chamfer-right {
+  clip-path: polygon(0% 0%, calc(100% - 16px) 0%, 100% 16px, 100% 100%, 16px 100%, 0% calc(100% - 16px));
+}
+
+.plate-brass-surface {
+  background-color: #e4a124;
+  background-image: linear-gradient(
+    to bottom,
+    #f6c744 0%,
+    #eaa828 45%,
+    #cf8419 100%
+  );
+}
+
+.plate-brass-surface:hover {
+  background-image: linear-gradient(
+    to bottom,
+    #ffda66 0%,
+    #f4b836 45%,
+    #de9321 100%
+  );
+}
+
+.plate-iron-surface {
+  background-color: #362a26;
+  background-image: linear-gradient(
+    to bottom,
+    #483933 0%,
+    #342824 55%,
+    #261d1a 100%
+  );
+}
+
+.plate-iron-surface:hover {
+  background-image: linear-gradient(
+    to bottom,
+    #57463f 0%,
+    #40322d 55%,
+    #2f2421 100%
+  );
+}
+

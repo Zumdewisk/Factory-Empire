@@ -1,0 +1,170 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated player profile for Factory Empire",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Player display name shown in the game menu",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "authProvider": {
+          "type": "string",
+          "description": "Sign-in method used",
+          "enum": ["google", "password"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was created"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last profile update"
+        }
+      },
+      "required": ["uid", "displayName", "authProvider", "createdAt", "updatedAt"]
+    },
+    "UserSaveMeta": {
+      "title": "UserSaveMeta",
+      "description": "Cloud-synced save slot summary owned by a specific user",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID of the user who owns this save slot",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name of the saved world",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "mode": {
+          "type": "string",
+          "description": "Game mode",
+          "enum": ["campaign", "sandbox", "challenge"]
+        },
+        "seed": {
+          "type": "string",
+          "description": "Procedural map seed",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "mapSize": {
+          "type": "string",
+          "description": "World dimensions preset",
+          "enum": ["small", "medium", "large"]
+        },
+        "simTimeSec": {
+          "type": "number",
+          "description": "Elapsed simulation seconds"
+        },
+        "money": {
+          "type": "number",
+          "description": "Current treasury balance"
+        },
+        "population": {
+          "type": "number",
+          "description": "Current settlement population"
+        },
+        "era": {
+          "type": "number",
+          "description": "Unlocked technology era (1-8)"
+        },
+        "isAutoSave": {
+          "type": "boolean",
+          "description": "Whether this slot is an automatic save"
+        },
+        "hasFullSync": {
+          "type": "boolean",
+          "description": "Whether full world state payload is synchronized to cloud"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp"
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "mode",
+        "seed",
+        "mapSize",
+        "simTimeSec",
+        "money",
+        "population",
+        "era",
+        "isAutoSave",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserSavePayloadPart": {
+      "title": "UserSavePayloadPart",
+      "description": "Native Firestore chunked world state document (core, buildings, trains, deltas) for cross-device sync",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID of the user who owns this save payload",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "slotId": {
+          "type": "string",
+          "description": "Target save slot identifier",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "partId": {
+          "type": "string",
+          "description": "Payload chunk identifier",
+          "enum": ["core", "buildings", "trains", "deltas"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when payload chunk was saved"
+        }
+      },
+      "required": ["ownerId", "slotId", "partId", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private owner-only user profile documents"
+    },
+    "/users/{userId}/saves/{slotId}": {
+      "schema": { "$ref": "#/entities/UserSaveMeta" },
+      "description": "Owner-only cloud save slot metadata subcollection"
+    },
+    "/users/{userId}/saves/{slotId}/payload/{partId}": {
+      "schema": { "$ref": "#/entities/UserSavePayloadPart" },
+      "description": "Native Firestore chunked world state subcollection for full cross-device synchronization"
+    }
+  }
+}

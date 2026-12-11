@@ -1,0 +1,3965 @@
+import { BUILDINGS } from '../data/buildings';
+import { BuildingInstance, Direction } from '../types/game';
+import { getRotatedFootprint } from './placement';
+
+export const TILE_W = 64;
+export const TILE_H = 32;
+
+export type WallTexture = 'none' | 'brick' | 'wood' | 'stone' | 'metal' | 'glass';
+
+export function shadeHex(hex: string, pct: number): string {
+  const num = parseInt(hex.replace('#', ''), 16);
+  const r = Math.max(0, Math.min(255, ((num >> 16) & 255) + pct));
+  const g = Math.max(0, Math.min(255, ((num >> 8) & 255) + pct));
+  const b = Math.max(0, Math.min(255, (num & 255) + pct));
+  return `rgb(${r},${g},${b})`;
+}
+
+interface IsoBoxOpts {
+  cx: number;
+  cy: number;
+  wTiles: number;
+  hTiles: number;
+  heightPx: number;
+  z: number;
+  topCol: string;
+  leftCol: string;
+  rightCol: string;
+  texture?: WallTexture;
+  outline?: string;
+  noShadow?: boolean;
+}
+
+function drawWallTexture(
+  ctx: CanvasRenderingContext2D,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  pxH: number,
+  z: number,
+  tex: WallTexture,
+  isRight: boolean
+): void {
+  if (tex === 'none' || z < 0.45) return;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1, y1);
+  ctx.lineTo(x1, y1 + pxH);
+  ctx.lineTo(x0, y0 + pxH);
+  ctx.closePath();
+  ctx.clip();
+
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+
+  if (tex === 'brick' || tex === 'stone') {
+    const rows = Math.max(2, Math.round(pxH / (4.5 * z)));
+    ctx.strokeStyle = tex === 'stone' ? 'rgba(255,255,255,0.14)' : 'rgba(20,16,14,0.28)';
+    ctx.lineWidth = Math.max(0.7, 0.9 * z);
+    for (let r = 1; r < rows; r++) {
+      const f = r / rows;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0 + f * pxH);
+      ctx.lineTo(x1, y1 + f * pxH);
+      ctx.stroke();
+
+      const cols = tex === 'stone' ? 3 : 4;
+      const offset = r % 2 === 0 ? 0.5 : 0;
+      for (let c = 0; c < cols; c++) {
+        const u = (c + offset) / cols;
+        if (u <= 0.05 || u >= 0.95) continue;
+        const bx = x0 + dx * u;
+        const by = y0 + dy * u;
+        ctx.beginPath();
+        ctx.moveTo(bx, by + ((r - 1) / rows) * pxH);
+        ctx.lineTo(bx, by + f * pxH);
+        ctx.stroke();
+      }
+    }
+  } else if (tex === 'wood') {
+    const planks = Math.max(2, Math.round(pxH / (4 * z)));
+    ctx.strokeStyle = 'rgba(28, 18, 10, 0.34)';
+    ctx.lineWidth = Math.max(0.7, 0.9 * z);
+    for (let r = 1; r < planks; r++) {
+      const f = r / planks;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0 + f * pxH);
+      ctx.lineTo(x1, y1 + f * pxH);
+      ctx.stroke();
+    }
+    // Corner timber framing
+    ctx.strokeStyle = 'rgba(42, 26, 14, 0.45)';
+    ctx.lineWidth = Math.max(1, 1.8 * z);
+    ctx.beginPath();
+    ctx.moveTo(x0 + dx * 0.06, y0 + dy * 0.06);
+    ctx.lineTo(x0 + dx * 0.06, y0 + dy * 0.06 + pxH);
+    ctx.moveTo(x1 - dx * 0.06, y1 - dy * 0.06);
+    ctx.lineTo(x1 - dx * 0.06, y1 - dy * 0.06 + pxH);
+    ctx.stroke();
+  } else if (tex === 'metal') {
+    const ribs = 5;
+    ctx.strokeStyle = isRight ? 'rgba(0,0,0,0.24)' : 'rgba(255,255,255,0.14)';
+    ctx.lineWidth = Math.max(0.8, 1.1 * z);
+    for (let c = 1; c < ribs; c++) {
+      const u = c / ribs;
+      const rx = x0 + dx * u;
+      const ry = y0 + dy * u;
+      ctx.beginPath();
+      ctx.moveTo(rx, ry + 1.5 * z);
+      ctx.lineTo(rx, ry + pxH - 1.5 * z);
+      ctx.stroke();
+    }
+  } else if (tex === 'glass') {
+    // Glass mullions & diagonal reflection
+    ctx.strokeStyle = 'rgba(220, 245, 255, 0.35)';
+    ctx.lineWidth = Math.max(0.8, 1.1 * z);
+    for (let c = 1; c <= 3; c++) {
+      const u = c / 4;
+      ctx.beginPath();
+      ctx.moveTo(x0 + dx * u, y0 + dy * u);
+      ctx.lineTo(x0 + dx * u, y0 + dy * u + pxH);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(x0, y0 + pxH * 0.5);
+    ctx.lineTo(x1, y1 + pxH * 0.5);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+export function drawIsoBoxTextured(ctx: CanvasRenderingContext2D, opts: IsoBoxOpts): {
+  topPt: { x: number; y: number };
+  rightPt: { x: number; y: number };
+  botPt: { x: number; y: number };
+  leftPt: { x: number; y: number };
+  roofCenter: { x: number; y: number };
+} {
+  const { cx, cy, wTiles, hTiles, heightPx, z, topCol, leftCol, rightCol, texture = 'none', outline, noShadow } = opts;
+  const hw = (TILE_W / 2) * z * 0.86;
+  const hh = (TILE_H / 2) * z * 0.86;
+  const pxH = heightPx * z;
+
+  const topPt = {
+    x: cx - hw * (wTiles - hTiles) * 0.5,
+    y: cy - hh * (wTiles + hTiles) * 0.5 - pxH,
+  };
+  const rightPt = {
+    x: cx + hw * (wTiles + hTiles) * 0.5,
+    y: cy + hh * (wTiles - hTiles) * 0.5 - pxH,
+  };
+  const botPt = {
+    x: cx + hw * (wTiles - hTiles) * 0.5,
+    y: cy + hh * (wTiles + hTiles) * 0.5 - pxH,
+  };
+  const leftPt = {
+    x: cx - hw * (wTiles + hTiles) * 0.5,
+    y: cy - hh * (wTiles - hTiles) * 0.5 - pxH,
+  };
+
+  if (!noShadow) {
+    ctx.fillStyle = 'rgba(10, 14, 20, 0.28)';
+    ctx.beginPath();
+    ctx.moveTo(leftPt.x + 3 * z, leftPt.y + pxH + 2 * z);
+    ctx.lineTo(botPt.x + 6 * z, botPt.y + pxH + 4 * z);
+    ctx.lineTo(rightPt.x + 8 * z, rightPt.y + pxH + 2 * z);
+    ctx.lineTo(topPt.x + 3 * z, topPt.y + pxH);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Left wall
+  ctx.fillStyle = leftCol;
+  ctx.beginPath();
+  ctx.moveTo(leftPt.x, leftPt.y);
+  ctx.lineTo(botPt.x, botPt.y);
+  ctx.lineTo(botPt.x, botPt.y + pxH);
+  ctx.lineTo(leftPt.x, leftPt.y + pxH);
+  ctx.closePath();
+  ctx.fill();
+  drawWallTexture(ctx, leftPt.x, leftPt.y, botPt.x, botPt.y, pxH, z, texture, false);
+
+  // Right wall
+  ctx.fillStyle = rightCol;
+  ctx.beginPath();
+  ctx.moveTo(botPt.x, botPt.y);
+  ctx.lineTo(rightPt.x, rightPt.y);
+  ctx.lineTo(rightPt.x, rightPt.y + pxH);
+  ctx.lineTo(botPt.x, botPt.y + pxH);
+  ctx.closePath();
+  ctx.fill();
+  drawWallTexture(ctx, botPt.x, botPt.y, rightPt.x, rightPt.y, pxH, z, texture, true);
+
+  // Top face
+  ctx.fillStyle = topCol;
+  ctx.beginPath();
+  ctx.moveTo(topPt.x, topPt.y);
+  ctx.lineTo(rightPt.x, rightPt.y);
+  ctx.lineTo(botPt.x, botPt.y);
+  ctx.lineTo(leftPt.x, leftPt.y);
+  ctx.closePath();
+  ctx.fill();
+
+  // Subtle edge outline for crisp silhouette
+  ctx.strokeStyle = outline || 'rgba(18, 22, 28, 0.45)';
+  ctx.lineWidth = outline ? Math.max(1.8, 2.2 * z) : Math.max(0.7, 0.9 * z);
+  ctx.beginPath();
+  ctx.moveTo(topPt.x, topPt.y);
+  ctx.lineTo(rightPt.x, rightPt.y);
+  ctx.lineTo(rightPt.x, rightPt.y + pxH);
+  ctx.lineTo(botPt.x, botPt.y + pxH);
+  ctx.lineTo(leftPt.x, leftPt.y + pxH);
+  ctx.lineTo(leftPt.x, leftPt.y);
+  ctx.closePath();
+  ctx.stroke();
+
+  return {
+    topPt,
+    rightPt,
+    botPt,
+    leftPt,
+    roofCenter: {
+      x: (topPt.x + botPt.x) * 0.5,
+      y: (topPt.y + botPt.y) * 0.5,
+    },
+  };
+}
+
+function drawGableRoof(
+  ctx: CanvasRenderingContext2D,
+  pts: ReturnType<typeof drawIsoBoxTextured>,
+  peakPx: number,
+  z: number,
+  roofColor: string,
+  gableColor: string,
+  alongW = true,
+  shingles = true
+): void {
+  const peak = peakPx * z;
+  const { topPt, rightPt, botPt, leftPt } = pts;
+
+  const ridgeA = alongW
+    ? { x: (topPt.x + leftPt.x) * 0.5, y: (topPt.y + leftPt.y) * 0.5 - peak }
+    : { x: (topPt.x + rightPt.x) * 0.5, y: (topPt.y + rightPt.y) * 0.5 - peak };
+  const ridgeB = alongW
+    ? { x: (rightPt.x + botPt.x) * 0.5, y: (rightPt.y + botPt.y) * 0.5 - peak }
+    : { x: (leftPt.x + botPt.x) * 0.5, y: (leftPt.y + botPt.y) * 0.5 - peak };
+
+  if (alongW) {
+    // Back slope
+    ctx.fillStyle = shadeHex(roofColor, -14);
+    ctx.beginPath();
+    ctx.moveTo(topPt.x, topPt.y);
+    ctx.lineTo(rightPt.x, rightPt.y);
+    ctx.lineTo(ridgeB.x, ridgeB.y);
+    ctx.lineTo(ridgeA.x, ridgeA.y);
+    ctx.closePath();
+    ctx.fill();
+
+    // Front-left slope
+    ctx.fillStyle = roofColor;
+    ctx.beginPath();
+    ctx.moveTo(leftPt.x, leftPt.y);
+    ctx.lineTo(botPt.x, botPt.y);
+    ctx.lineTo(ridgeB.x, ridgeB.y);
+    ctx.lineTo(ridgeA.x, ridgeA.y);
+    ctx.closePath();
+    ctx.fill();
+
+    // Front-right gable triangle
+    ctx.fillStyle = gableColor;
+    ctx.beginPath();
+    ctx.moveTo(botPt.x, botPt.y);
+    ctx.lineTo(rightPt.x, rightPt.y);
+    ctx.lineTo(ridgeB.x, ridgeB.y);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    // Back slope
+    ctx.fillStyle = shadeHex(roofColor, -14);
+    ctx.beginPath();
+    ctx.moveTo(topPt.x, topPt.y);
+    ctx.lineTo(leftPt.x, leftPt.y);
+    ctx.lineTo(ridgeB.x, ridgeB.y);
+    ctx.lineTo(ridgeA.x, ridgeA.y);
+    ctx.closePath();
+    ctx.fill();
+
+    // Front-right slope
+    ctx.fillStyle = roofColor;
+    ctx.beginPath();
+    ctx.moveTo(rightPt.x, rightPt.y);
+    ctx.lineTo(botPt.x, botPt.y);
+    ctx.lineTo(ridgeB.x, ridgeB.y);
+    ctx.lineTo(ridgeA.x, ridgeA.y);
+    ctx.closePath();
+    ctx.fill();
+
+    // Front-left gable triangle
+    ctx.fillStyle = gableColor;
+    ctx.beginPath();
+    ctx.moveTo(leftPt.x, leftPt.y);
+    ctx.lineTo(botPt.x, botPt.y);
+    ctx.lineTo(ridgeB.x, ridgeB.y);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Roof ridge & eave lines
+  ctx.strokeStyle = 'rgba(20, 22, 26, 0.5)';
+  ctx.lineWidth = Math.max(0.8, 1.1 * z);
+  ctx.beginPath();
+  ctx.moveTo(ridgeA.x, ridgeA.y);
+  ctx.lineTo(ridgeB.x, ridgeB.y);
+  ctx.stroke();
+
+  if (shingles && z >= 0.6) {
+    ctx.strokeStyle = 'rgba(0,0,0,0.16)';
+    ctx.lineWidth = Math.max(0.6, 0.8 * z);
+    for (let i = 1; i <= 2; i++) {
+      const t = i / 3;
+      const sx1 = (alongW ? leftPt.x : rightPt.x) * (1 - t) + ridgeA.x * t;
+      const sy1 = (alongW ? leftPt.y : rightPt.y) * (1 - t) + ridgeA.y * t;
+      const sx2 = botPt.x * (1 - t) + ridgeB.x * t;
+      const sy2 = botPt.y * (1 - t) + ridgeB.y * t;
+      ctx.beginPath();
+      ctx.moveTo(sx1, sy1);
+      ctx.lineTo(sx2, sy2);
+      ctx.stroke();
+    }
+  }
+}
+
+function drawSawtoothRoof(
+  ctx: CanvasRenderingContext2D,
+  pts: ReturnType<typeof drawIsoBoxTextured>,
+  z: number,
+  roofCol: string
+): void {
+  const { topPt, rightPt, botPt, leftPt } = pts;
+  const teeth = 3;
+  for (let i = 0; i < teeth; i++) {
+    const f0 = i / teeth;
+    const f1 = (i + 1) / teeth;
+    const lx0 = leftPt.x + (botPt.x - leftPt.x) * f0;
+    const ly0 = leftPt.y + (botPt.y - leftPt.y) * f0;
+    const lx1 = leftPt.x + (botPt.x - leftPt.x) * f1;
+    const ly1 = leftPt.y + (botPt.y - leftPt.y) * f1;
+
+    const rx0 = topPt.x + (rightPt.x - topPt.x) * f0;
+    const ry0 = topPt.y + (rightPt.y - topPt.y) * f0;
+    const rx1 = topPt.x + (rightPt.x - topPt.x) * f1;
+    const ry1 = topPt.y + (rightPt.y - topPt.y) * f1;
+
+    const peak = 6 * z;
+    // Sloped dark roof
+    ctx.fillStyle = roofCol;
+    ctx.beginPath();
+    ctx.moveTo(lx0, ly0);
+    ctx.lineTo(rx0, ry0);
+    ctx.lineTo(rx1, ry1 - peak);
+    ctx.lineTo(lx1, ly1 - peak);
+    ctx.closePath();
+    ctx.fill();
+
+    // Skylight glass face
+    ctx.fillStyle = '#9BC8DE';
+    ctx.beginPath();
+    ctx.moveTo(lx1, ly1 - peak);
+    ctx.lineTo(rx1, ry1 - peak);
+    ctx.lineTo(rx1, ry1);
+    ctx.lineTo(lx1, ly1);
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+
+function drawIsoCylinder(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  rxPx: number,
+  ryPx: number,
+  heightPx: number,
+  z: number,
+  bodyCol: string,
+  topCol: string,
+  conePeakPx = 0
+): void {
+  const rx = rxPx * z;
+  const ry = ryPx * z;
+  const h = heightPx * z;
+
+  // Shadow
+  ctx.fillStyle = 'rgba(10,14,20,0.24)';
+  ctx.beginPath();
+  ctx.ellipse(cx + 4 * z, cy + 2 * z, rx * 1.08, ry * 1.08, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Cylinder body gradient for 3D roundness
+  const grad = ctx.createLinearGradient(cx - rx, cy, cx + rx, cy);
+  grad.addColorStop(0, shadeHex(bodyCol, -18));
+  grad.addColorStop(0.35, shadeHex(bodyCol, 14));
+  grad.addColorStop(1, shadeHex(bodyCol, -36));
+
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI);
+  ctx.lineTo(cx - rx, cy - h);
+  ctx.ellipse(cx, cy - h, rx, ry, 0, Math.PI, 0, true);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(18,22,28,0.45)';
+  ctx.lineWidth = Math.max(0.8, 1 * z);
+  ctx.stroke();
+
+  if (conePeakPx > 0) {
+    ctx.fillStyle = topCol;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy - h, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = shadeHex(topCol, 12);
+    ctx.beginPath();
+    ctx.moveTo(cx - rx, cy - h);
+    ctx.lineTo(cx, cy - h - conePeakPx * z);
+    ctx.lineTo(cx + rx, cy - h);
+    ctx.ellipse(cx, cy - h, rx, ry, 0, 0, Math.PI);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    ctx.fillStyle = topCol;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy - h, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+}
+
+function drawChimney(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  z: number,
+  running: boolean,
+  timeSec: number,
+  seed: number,
+  col = '#4A3933'
+): void {
+  ctx.fillStyle = col;
+  ctx.fillRect(x, y - h * z, w * z, h * z);
+  ctx.fillStyle = shadeHex(col, -18);
+  ctx.fillRect(x + w * 0.55 * z, y - h * z, w * 0.45 * z, h * z);
+  ctx.fillStyle = '#2B2F36';
+  ctx.fillRect(x - 0.8 * z, y - h * z, (w + 1.6) * z, 2.2 * z);
+
+  if (running) {
+    for (let p = 0; p < 2; p++) {
+      const puff = (timeSec * 0.9 + seed + p * 0.5) % 1;
+      ctx.fillStyle = `rgba(220, 224, 230, ${0.52 * (1 - puff)})`;
+      ctx.beginPath();
+      ctx.arc(
+        x + (w * 0.5 + puff * 8) * z,
+        y - (h + 2 + puff * 18) * z,
+        (3 + puff * 5) * z,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+    }
+  }
+}
+
+function drawWindowRow(
+  ctx: CanvasRenderingContext2D,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  count: number,
+  offsetY: number,
+  winW: number,
+  winH: number,
+  z: number,
+  lit: boolean
+): void {
+  ctx.fillStyle = lit ? '#F7D278' : '#324152';
+  for (let i = 1; i <= count; i++) {
+    const t = i / (count + 1);
+    const wx = x0 + (x1 - x0) * t;
+    const wy = y0 + (y1 - y0) * t + offsetY * z;
+    ctx.fillRect(wx - (winW * 0.5) * z, wy, winW * z, winH * z);
+  }
+}
+
+function drawPad(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  wTiles: number,
+  hTiles: number,
+  z: number,
+  fill: string,
+  border: string
+): void {
+  const hw = (TILE_W / 2) * z * 0.92;
+  const hh = (TILE_H / 2) * z * 0.92;
+  const top = { x: cx - hw * (wTiles - hTiles) * 0.5, y: cy - hh * (wTiles + hTiles) * 0.5 };
+  const right = { x: cx + hw * (wTiles + hTiles) * 0.5, y: cy + hh * (wTiles - hTiles) * 0.5 };
+  const bot = { x: cx + hw * (wTiles - hTiles) * 0.5, y: cy + hh * (wTiles + hTiles) * 0.5 };
+  const left = { x: cx - hw * (wTiles + hTiles) * 0.5, y: cy - hh * (wTiles - hTiles) * 0.5 };
+
+  ctx.fillStyle = fill;
+  ctx.beginPath();
+  ctx.moveTo(top.x, top.y);
+  ctx.lineTo(right.x, right.y);
+  ctx.lineTo(bot.x, bot.y);
+  ctx.lineTo(left.x, left.y);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = border;
+  ctx.lineWidth = Math.max(0.8, z);
+  ctx.stroke();
+}
+
+export interface WaterWheelRenderCoords {
+  hx: number;
+  hy: number;
+  wx: number;
+  wy: number;
+  inWater: boolean;
+}
+
+export function drawDetailedBuilding(
+  ctx: CanvasRenderingContext2D,
+  sx: number,
+  sy: number,
+  z: number,
+  b: BuildingInstance,
+  isSelected: boolean,
+  timeSec: number,
+  camRot: Direction,
+  waterWheelPos?: WaterWheelRenderCoords
+): number {
+  const def = BUILDINGS[b.defId];
+  if (!def) return sy - 20 * z;
+
+  const { w, h } = getRotatedFootprint(def, b.rotation);
+  const dispW = camRot === 1 || camRot === 3 ? h : w;
+  const dispH = camRot === 1 || camRot === 3 ? w : h;
+  const running = b.status === 'running';
+  const outline = isSelected ? '#F5C969' : undefined;
+
+  // Construction scaffolding state
+  if (b.constructionProgress < 1) {
+    const cx = b.defId === 'water_wheel' && waterWheelPos ? waterWheelPos.hx : sx;
+    const cy = b.defId === 'water_wheel' && waterWheelPos ? waterWheelPos.hy : sy;
+    const padW = b.defId === 'water_wheel' ? 1 : dispW;
+    const padH = b.defId === 'water_wheel' ? 1 : dispH;
+    drawPad(ctx, cx, cy, padW, padH, z, '#5E5346', '#8A7860');
+    const progH = 18 * Math.max(0.25, b.constructionProgress);
+    const box = drawIsoBoxTextured(ctx, {
+      cx,
+      cy,
+      wTiles: padW * 0.85,
+      hTiles: padH * 0.85,
+      heightPx: progH,
+      z,
+      topCol: '#9C835D',
+      leftCol: '#786244',
+      rightCol: '#5E4C35',
+      texture: 'wood',
+      outline: outline || '#D49B38',
+    });
+    ctx.fillStyle = '#161B22';
+    ctx.fillRect(sx - 16 * z, box.topPt.y - 10 * z, 32 * z, 5 * z);
+    ctx.fillStyle = '#D49B38';
+    ctx.fillRect(sx - 15 * z, box.topPt.y - 9 * z, 30 * z * b.constructionProgress, 3 * z);
+    return box.topPt.y - 12 * z;
+  }
+
+  const dispDir = ((b.rotation + camRot) % 4) as Direction;
+  const isoHw = (TILE_W / 2) * z * 0.86;
+  const isoHh = (TILE_H / 2) * z * 0.86;
+  const rotUV = (lu: number, lv: number): [number, number] => {
+    if (dispDir === 0) return [lu, lv];
+    if (dispDir === 1) return [-lv, lu];
+    if (dispDir === 2) return [-lu, -lv];
+    return [lv, -lu];
+  };
+  const isoPt = (lu: number, lv: number, elevPx = 0) => {
+    const [u, v] = rotUV(lu, lv);
+    return {
+      x: sx + (u - v) * isoHw,
+      y: sy + (u + v) * isoHh - elevPx * z,
+      depth: u + v,
+    };
+  };
+  const drawLocalPoly = (
+    pts: Array<{ x: number; y: number }>,
+    fill: string,
+    stroke?: string,
+    lineW = 0.9
+  ) => {
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.closePath();
+    ctx.fill();
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = Math.max(0.7, lineW * z);
+      ctx.stroke();
+    }
+  };
+  const drawLocalBox = (
+    u0: number,
+    v0: number,
+    u1: number,
+    v1: number,
+    baseElev: number,
+    heightPx: number,
+    topCol: string,
+    leftCol: string,
+    rightCol: string,
+    texture: WallTexture = 'none',
+    boxOutline?: string
+  ) => {
+    const b00 = isoPt(u0, v0, baseElev);
+    const b10 = isoPt(u1, v0, baseElev);
+    const b11 = isoPt(u1, v1, baseElev);
+    const b01 = isoPt(u0, v1, baseElev);
+    const t00 = isoPt(u0, v0, baseElev + heightPx);
+    const t10 = isoPt(u1, v0, baseElev + heightPx);
+    const t11 = isoPt(u1, v1, baseElev + heightPx);
+    const t01 = isoPt(u0, v1, baseElev + heightPx);
+    const centerX = (b00.x + b10.x + b11.x + b01.x) * 0.25;
+
+    const corners = [
+      { b: b00, t: t00, idx: 0 },
+      { b: b10, t: t10, idx: 1 },
+      { b: b11, t: t11, idx: 2 },
+      { b: b01, t: t01, idx: 3 },
+    ];
+    let frontIdx = 0;
+    for (let i = 1; i < 4; i++) {
+      if (corners[i].b.depth > corners[frontIdx].b.depth) frontIdx = i;
+    }
+    const prevIdx = (frontIdx + 3) % 4;
+    const nextIdx = (frontIdx + 1) % 4;
+    const backIdx = (frontIdx + 2) % 4;
+
+    const frontC = corners[frontIdx];
+    const sideA = corners[prevIdx];
+    const sideB = corners[nextIdx];
+    const backC = corners[backIdx];
+
+    const pxH = heightPx * z;
+    const drawSide = (cA: typeof frontC, cB: typeof frontC) => {
+      const midX = (cA.b.x + cB.b.x) * 0.5;
+      const isRight = midX >= centerX;
+      const pStart = cA.b.x <= cB.b.x ? cA : cB;
+      const pEnd = cA.b.x <= cB.b.x ? cB : cA;
+      ctx.fillStyle = isRight ? rightCol : leftCol;
+      ctx.beginPath();
+      ctx.moveTo(pStart.t.x, pStart.t.y);
+      ctx.lineTo(pEnd.t.x, pEnd.t.y);
+      ctx.lineTo(pEnd.b.x, pEnd.b.y);
+      ctx.lineTo(pStart.b.x, pStart.b.y);
+      ctx.closePath();
+      ctx.fill();
+      drawWallTexture(ctx, pStart.t.x, pStart.t.y, pEnd.t.x, pEnd.t.y, pxH, z, texture, isRight);
+    };
+
+    drawSide(sideA, frontC);
+    drawSide(frontC, sideB);
+
+    // Top face
+    ctx.fillStyle = topCol;
+    ctx.beginPath();
+    ctx.moveTo(t00.x, t00.y);
+    ctx.lineTo(t10.x, t10.y);
+    ctx.lineTo(t11.x, t11.y);
+    ctx.lineTo(t01.x, t01.y);
+    ctx.closePath();
+    ctx.fill();
+
+    // Crisp silhouette outline
+    ctx.strokeStyle = boxOutline || 'rgba(18, 22, 28, 0.45)';
+    ctx.lineWidth = boxOutline ? Math.max(1.7, 2.1 * z) : Math.max(0.7, 0.9 * z);
+    ctx.beginPath();
+    ctx.moveTo(backC.t.x, backC.t.y);
+    ctx.lineTo(sideA.t.x, sideA.t.y);
+    ctx.lineTo(sideA.b.x, sideA.b.y);
+    ctx.lineTo(frontC.b.x, frontC.b.y);
+    ctx.lineTo(sideB.b.x, sideB.b.y);
+    ctx.lineTo(sideB.t.x, sideB.t.y);
+    ctx.closePath();
+    ctx.stroke();
+
+    return { t00, t10, t11, t01, topY: Math.min(t00.y, t10.y, t11.y, t01.y) };
+  };
+
+  let topLabelY = sy - 28 * z;
+
+  switch (b.defId) {
+    // --- EXTRACTION ---
+    case 'lumberjack_hut': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#5B503E', '#786850');
+      const box = drawIsoBoxTextured(ctx, {
+        cx: sx - 2 * z,
+        cy: sy,
+        wTiles: 0.64,
+        hTiles: 0.64,
+        heightPx: 12,
+        z,
+        topCol: '#9C683E',
+        leftCol: '#7D5130',
+        rightCol: '#5E3C23',
+        texture: 'wood',
+        outline,
+      });
+      drawGableRoof(ctx, box, 8, z, '#A66E44', '#7D5130', true);
+      drawChimney(ctx, box.roofCenter.x + 3 * z, box.roofCenter.y - 3 * z, 3, 8, z, running, timeSec, b.x);
+      for (let i = 0; i < 3; i++) {
+        ctx.fillStyle = '#8F5D38';
+        ctx.fillRect(sx + (3 + i * 1.8) * z, sy + (2 - i * 1.3) * z, 7.5 * z, 2.2 * z);
+      }
+      topLabelY = box.topPt.y - 10 * z;
+      break;
+    }
+
+    case 'woodcutter': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#514736', '#74644B');
+      // Main timber logging lodge on back-left
+      const lodge = drawLocalBox(-0.84, -0.82, 0.22, 0.28, 0, 14, '#9A663D', '#764B2C', '#56361E', 'wood', outline);
+      // Gable roof over lodge
+      const rPeakA = isoPt(-0.84, -0.27, 23);
+      const rPeakB = isoPt(0.22, -0.27, 23);
+      drawLocalPoly([lodge.t00, lodge.t10, rPeakB, rPeakA], '#9E683E', 'rgba(20,22,26,0.45)', 0.9);
+      drawLocalPoly([lodge.t01, lodge.t11, rPeakB, rPeakA], '#AE7547', 'rgba(20,22,26,0.45)', 0.9);
+      drawLocalPoly([lodge.t10, lodge.t11, rPeakB], '#764B2C', 'rgba(20,22,26,0.45)', 0.8);
+      const chimPt = isoPt(-0.48, -0.5, 20);
+      drawChimney(ctx, chimPt.x, chimPt.y, 3.5, 10, z, running, timeSec, b.x);
+
+      // Covered sawbuck shed extension & animated crosscut saw
+      drawLocalBox(0.24, -0.78, 0.84, 0.08, 0, 10, '#855A37', '#664327', '#4B301B', 'wood', outline);
+      const sawSlide = running ? Math.sin(timeSec * 5.2) * 0.14 : 0;
+      const sawA = isoPt(0.42 + sawSlide, 0.42, 6);
+      const sawB = isoPt(0.72 + sawSlide, 0.42, 6);
+      ctx.strokeStyle = '#B8C4CE';
+      ctx.lineWidth = Math.max(1.4, 2.0 * z);
+      ctx.beginPath();
+      ctx.moveTo(sawA.x, sawA.y);
+      ctx.lineTo(sawB.x, sawB.y);
+      ctx.stroke();
+
+      // Stacked timber log racks in front yard
+      for (let row = 0; row < 3; row++) {
+        for (let col = 0; col < 3 - row; col++) {
+          const p0 = isoPt(-0.62 + col * 0.24 + row * 0.12, 0.48, 2 + row * 3.2);
+          const p1 = isoPt(-0.62 + col * 0.24 + row * 0.12, 0.88, 2 + row * 3.2);
+          ctx.strokeStyle = '#7C4E2E';
+          ctx.lineWidth = Math.max(2.2, 3.4 * z);
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(p0.x, p0.y);
+          ctx.lineTo(p1.x, p1.y);
+          ctx.stroke();
+          ctx.fillStyle = '#C9A272';
+          ctx.beginPath();
+          ctx.arc(p1.x, p1.y, 1.5 * z, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.lineCap = 'butt';
+      topLabelY = Math.min(rPeakA.y, rPeakB.y) - 10 * z;
+      break;
+    }
+
+    case 'stone_quarry': {
+      // Open-pit terraced limestone quarry + crusher house + slewing derrick crane
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#5C6168', '#838A94');
+
+      // Recessed 3-step terraced stone pit on front-right quadrant
+      const pitTiers: Array<{ u0: number; v0: number; u1: number; v1: number; top: string; wallL: string; wallR: string; depth: number }> = [
+        { u0: -0.05, v0: -0.08, u1: 0.92, v1: 0.9, top: '#4E535A', wallL: '#6A7078', wallR: '#42474E', depth: -3 },
+        { u0: 0.14, v0: 0.1, u1: 0.78, v1: 0.74, top: '#3B4046', wallL: '#565C63', wallR: '#32363C', depth: -6 },
+        { u0: 0.3, v0: 0.26, u1: 0.64, v1: 0.6, top: '#2A2E34', wallL: '#3E434A', wallR: '#23272C', depth: -9 },
+      ];
+      for (const tier of pitTiers) {
+        const rim00 = isoPt(tier.u0, tier.v0, 0);
+        const rim10 = isoPt(tier.u1, tier.v0, 0);
+        const rim11 = isoPt(tier.u1, tier.v1, 0);
+        const rim01 = isoPt(tier.u0, tier.v1, 0);
+        const bot00 = isoPt(tier.u0, tier.v0, tier.depth);
+        const bot10 = isoPt(tier.u1, tier.v0, tier.depth);
+        const bot11 = isoPt(tier.u1, tier.v1, tier.depth);
+        const bot01 = isoPt(tier.u0, tier.v1, tier.depth);
+        drawLocalPoly([bot00, bot10, bot11, bot01], tier.top, 'rgba(18,22,26,0.45)', 0.8);
+        // Back inner cut rock walls (facing viewer)
+        drawLocalPoly([rim00, rim10, bot10, bot00], tier.wallR, 'rgba(18,22,26,0.4)', 0.7);
+        drawLocalPoly([rim00, rim01, bot01, bot00], tier.wallL, 'rgba(18,22,26,0.4)', 0.7);
+      }
+
+      // Stone masonry crusher house (back-left)
+      const crusher = drawLocalBox(-0.84, -0.82, 0.02, -0.04, 0, 15, '#9BA2AA', '#7A8189', '#5A6068', 'stone', outline);
+      // Sloped metal hopper roof
+      const hopA = isoPt(-0.8, -0.43, 21);
+      const hopB = isoPt(0.0, -0.43, 21);
+      drawLocalPoly([crusher.t00, crusher.t10, hopB, hopA], '#6F7780', 'rgba(18,22,28,0.5)', 0.9);
+      drawLocalPoly([crusher.t01, crusher.t11, hopB, hopA], '#879099', 'rgba(18,22,28,0.5)', 0.9);
+      drawLocalPoly([crusher.t10, crusher.t11, hopB], '#596068', 'rgba(18,22,28,0.5)', 0.8);
+
+      // Cut limestone ashlar blocks stacked in loading yard
+      drawLocalBox(-0.76, 0.34, -0.44, 0.66, 0, 5.5, '#C0C6CE', '#9EA5AD', '#7B828A', 'stone');
+      drawLocalBox(-0.42, 0.44, -0.14, 0.74, 0, 4.5, '#B6BCC4', '#949BA3', '#727982', 'stone');
+      drawLocalBox(-0.72, 0.38, -0.48, 0.62, 5.5, 4.5, '#CAD0D8', '#A8AFB7', '#848B94', 'stone');
+
+      // Pivoting Quarry Derrick Crane
+      const mastBase = isoPt(-0.08, 0.14, 0);
+      const mastTop = isoPt(-0.08, 0.14, 27);
+      const guyA = isoPt(-0.48, -0.02, 13);
+      const guyB = isoPt(-0.18, 0.56, 0);
+      ctx.strokeStyle = '#73553A';
+      ctx.lineWidth = Math.max(1.3, 1.8 * z);
+      ctx.beginPath();
+      ctx.moveTo(guyA.x, guyA.y);
+      ctx.lineTo(mastTop.x, mastTop.y);
+      ctx.moveTo(guyB.x, guyB.y);
+      ctx.lineTo(mastTop.x, mastTop.y);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#8F6A47';
+      ctx.lineWidth = Math.max(2.0, 2.8 * z);
+      ctx.beginPath();
+      ctx.moveTo(mastBase.x, mastBase.y);
+      ctx.lineTo(mastTop.x, mastTop.y);
+      ctx.stroke();
+
+      const slew = running ? Math.sin(timeSec * 1.4) * 0.18 : 0;
+      const boomTip = isoPt(0.46 + slew, 0.44 - slew * 0.6, 24);
+      ctx.strokeStyle = '#C49A57';
+      ctx.lineWidth = Math.max(1.8, 2.4 * z);
+      ctx.beginPath();
+      ctx.moveTo(mastBase.x, mastBase.y - 5 * z);
+      ctx.lineTo(boomTip.x, boomTip.y);
+      ctx.stroke();
+      ctx.strokeStyle = '#3C424A';
+      ctx.lineWidth = Math.max(0.9, 1.2 * z);
+      ctx.beginPath();
+      ctx.moveTo(mastTop.x, mastTop.y);
+      ctx.lineTo(boomTip.x, boomTip.y);
+      ctx.stroke();
+
+      // Suspended hoisted stone block
+      const lift = running ? (Math.sin(timeSec * 2.8) * 2.5 + 2.5) * z : 2 * z;
+      const cableEndY = boomTip.y + 9 * z + lift;
+      ctx.beginPath();
+      ctx.moveTo(boomTip.x, boomTip.y);
+      ctx.lineTo(boomTip.x, cableEndY);
+      ctx.stroke();
+      ctx.fillStyle = '#B5BCC4';
+      ctx.strokeStyle = '#2C3138';
+      ctx.lineWidth = Math.max(0.7, 0.9 * z);
+      ctx.fillRect(boomTip.x - 3 * z, cableEndY, 6 * z, 4.5 * z);
+      ctx.strokeRect(boomTip.x - 3 * z, cableEndY, 6 * z, 4.5 * z);
+
+      topLabelY = mastTop.y - 8 * z;
+      break;
+    }
+
+    case 'iron_mine': {
+      // Hillside rock-face mine adit + narrow-gauge ore cart rail + hoist shack
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#56453E', '#7D6054');
+
+      // Layered iron-rock hillside bluff at back-left
+      drawLocalBox(-0.88, -0.88, 0.42, -0.06, 0, 18, '#7A5D50', '#634A3F', '#4A372F', 'stone', outline);
+      drawLocalBox(-0.78, -0.78, 0.24, -0.18, 18, 7, '#8A695B', '#6E5347', '#543E35', 'stone');
+
+      // Dark arched tunnel adit opening facing front-right (towards +v yard)
+      const adL = isoPt(-0.42, -0.05, 0);
+      const adR = isoPt(-0.02, -0.05, 0);
+      const adTR = isoPt(-0.02, -0.05, 11.5);
+      const adTL = isoPt(-0.42, -0.05, 11.5);
+      const adApex = isoPt(-0.22, -0.05, 14);
+      drawLocalPoly([adL, adR, adTR, adApex, adTL], '#141110', '#4A3628', 1.4);
+
+      // Timber pit-prop tunnel frame
+      ctx.strokeStyle = '#7D5739';
+      ctx.lineWidth = Math.max(2.0, 2.7 * z);
+      ctx.beginPath();
+      ctx.moveTo(adL.x, adL.y);
+      ctx.lineTo(adTL.x, adTL.y);
+      ctx.lineTo(adApex.x, adApex.y);
+      ctx.lineTo(adTR.x, adTR.y);
+      ctx.lineTo(adR.x, adR.y);
+      ctx.stroke();
+
+      // Warm mine tunnel lantern inside portal when running
+      if (running) {
+        const lanternPt = isoPt(-0.22, -0.05, 9.5);
+        ctx.fillStyle = '#F5B849';
+        ctx.beginPath();
+        ctx.arc(lanternPt.x, lanternPt.y, 2.2 * z, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Narrow-gauge rail sleepers & steel tracks extending from tunnel to front edge
+      for (let i = 0; i < 6; i++) {
+        const rv = 0.02 + i * 0.16;
+        const sL = isoPt(-0.36, rv, 0.3);
+        const sR = isoPt(-0.08, rv, 0.3);
+        ctx.strokeStyle = '#5C402B';
+        ctx.lineWidth = Math.max(1.2, 1.8 * z);
+        ctx.beginPath();
+        ctx.moveTo(sL.x, sL.y);
+        ctx.lineTo(sR.x, sR.y);
+        ctx.stroke();
+      }
+      for (const railU of [-0.3, -0.14]) {
+        const r0 = isoPt(railU, -0.04, 0.6);
+        const r1 = isoPt(railU, 0.88, 0.6);
+        ctx.strokeStyle = '#9BA7B4';
+        ctx.lineWidth = Math.max(1.0, 1.4 * z);
+        ctx.beginPath();
+        ctx.moveTo(r0.x, r0.y);
+        ctx.lineTo(r1.x, r1.y);
+        ctx.stroke();
+      }
+
+      // Animated iron ore minecart rolling out of the tunnel
+      const cartV = running ? 0.16 + (Math.sin(timeSec * 1.9) * 0.5 + 0.5) * 0.52 : 0.42;
+      drawLocalBox(-0.34, cartV, -0.1, cartV + 0.22, 1, 5, '#C76F4B', '#5A6169', '#3F454C', 'metal');
+      const orePeak = isoPt(-0.22, cartV + 0.11, 8.2);
+      const oreA = isoPt(-0.32, cartV + 0.02, 6);
+      const oreB = isoPt(-0.12, cartV + 0.02, 6);
+      const oreC = isoPt(-0.12, cartV + 0.2, 6);
+      const oreD = isoPt(-0.32, cartV + 0.2, 6);
+      drawLocalPoly([oreA, oreB, orePeak], '#D47B52');
+      drawLocalPoly([oreB, oreC, orePeak], '#B05C38');
+      drawLocalPoly([oreC, oreD, orePeak], '#C97049');
+      drawLocalPoly([oreD, oreA, orePeak], '#DF8A62');
+
+      // Side hoist shed + timber headframe pulley + hematite ore mound
+      const hoist = drawLocalBox(0.28, 0.14, 0.84, 0.72, 0, 11, '#7D6054', '#5B4D47', '#423732', 'wood', outline);
+      const hpA = isoPt(0.56, 0.14, 16.5);
+      const hpB = isoPt(0.56, 0.72, 16.5);
+      drawLocalPoly([hoist.t00, hoist.t01, hpB, hpA], '#7D6054', 'rgba(18,22,26,0.45)', 0.8);
+      drawLocalPoly([hoist.t10, hoist.t11, hpB, hpA], '#634A3F', 'rgba(18,22,26,0.45)', 0.8);
+      drawLocalPoly([hoist.t01, hoist.t11, hpB], '#523C33');
+
+      const hfBaseL = isoPt(0.42, -0.25, 18);
+      const hfBaseR = isoPt(0.76, -0.25, 18);
+      const hfTop = isoPt(0.59, -0.25, 31);
+      ctx.strokeStyle = '#7C583B';
+      ctx.lineWidth = Math.max(1.5, 2.0 * z);
+      ctx.beginPath();
+      ctx.moveTo(hfBaseL.x, hfBaseL.y);
+      ctx.lineTo(hfTop.x, hfTop.y);
+      ctx.lineTo(hfBaseR.x, hfBaseR.y);
+      ctx.stroke();
+      ctx.save();
+      ctx.translate(hfTop.x, hfTop.y + 2.5 * z);
+      ctx.rotate(running ? timeSec * 4 : 0);
+      ctx.strokeStyle = '#D49B38';
+      ctx.lineWidth = Math.max(1.1, 1.4 * z);
+      ctx.beginPath();
+      ctx.arc(0, 0, 3.6 * z, 0, Math.PI * 2);
+      ctx.moveTo(-3.6 * z, 0);
+      ctx.lineTo(3.6 * z, 0);
+      ctx.stroke();
+      ctx.restore();
+
+      // Iron ore mound on front-right apron
+      const mPt = isoPt(0.54, 0.84, 0);
+      ctx.fillStyle = '#B85D3B';
+      ctx.beginPath();
+      ctx.ellipse(mPt.x, mPt.y, 6.5 * z, 3.8 * z, 0, Math.PI, 0);
+      ctx.fill();
+
+      topLabelY = hfTop.y - 6 * z;
+      break;
+    }
+
+    case 'coal_mine': {
+      // Brick colliery winding house + steel lattice pithead + enclosed tipple & anthracite piles
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#292D34', '#4B525D');
+
+      // Dark brick boiler & engine house (back-left)
+      const boiler = drawLocalBox(-0.84, -0.82, -0.06, -0.06, 0, 16, '#484E57', '#5E423D', '#432F2B', 'brick', outline);
+      const bPeakA = isoPt(-0.84, -0.44, 22);
+      const bPeakB = isoPt(-0.06, -0.44, 22);
+      drawLocalPoly([boiler.t00, boiler.t10, bPeakB, bPeakA], '#3C424B', 'rgba(15,18,22,0.5)', 0.8);
+      drawLocalPoly([boiler.t01, boiler.t11, bPeakB, bPeakA], '#515863', 'rgba(15,18,22,0.5)', 0.8);
+      drawLocalPoly([boiler.t10, boiler.t11, bPeakB], '#432F2B');
+      const chimPt = isoPt(-0.62, -0.64, 18);
+      drawChimney(ctx, chimPt.x, chimPt.y, 4.2, 16, z, running, timeSec, b.x + 1.3, '#3B2C29');
+
+      // Vertical shaft collar + Steel Lattice Winding Tower (back-right)
+      drawLocalBox(0.06, -0.72, 0.78, -0.02, 0, 3.5, '#1A1D22', '#3A4049', '#2A2F36', 'metal');
+      const leg00 = isoPt(0.14, -0.64, 3);
+      const leg10 = isoPt(0.7, -0.64, 3);
+      const leg11 = isoPt(0.7, -0.1, 3);
+      const leg01 = isoPt(0.14, -0.1, 3);
+      const cap0 = isoPt(0.32, -0.46, 33);
+      const cap1 = isoPt(0.52, -0.28, 33);
+      ctx.strokeStyle = '#6B7685';
+      ctx.lineWidth = Math.max(1.5, 2.0 * z);
+      ctx.beginPath();
+      ctx.moveTo(leg00.x, leg00.y);
+      ctx.lineTo(cap0.x, cap0.y);
+      ctx.moveTo(leg10.x, leg10.y);
+      ctx.lineTo(cap0.x, cap0.y);
+      ctx.moveTo(leg01.x, leg01.y);
+      ctx.lineTo(cap1.x, cap1.y);
+      ctx.moveTo(leg11.x, leg11.y);
+      ctx.lineTo(cap1.x, cap1.y);
+      ctx.moveTo(cap0.x, cap0.y);
+      ctx.lineTo(cap1.x, cap1.y);
+      ctx.stroke();
+
+      // Dual counter-rotating sheave wheels on pithead crown
+      for (const [idx, wp] of [cap0, cap1].entries()) {
+        ctx.save();
+        ctx.translate(wp.x, wp.y);
+        ctx.rotate(running ? timeSec * (idx === 0 ? 4.5 : -4.5) : 0);
+        ctx.strokeStyle = '#D49B38';
+        ctx.lineWidth = Math.max(1.2, 1.5 * z);
+        ctx.beginPath();
+        ctx.arc(0, 0, 4.2 * z, 0, Math.PI * 2);
+        ctx.moveTo(-4.2 * z, 0);
+        ctx.lineTo(4.2 * z, 0);
+        ctx.moveTo(0, -4.2 * z);
+        ctx.lineTo(0, 4.2 * z);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Inclined covered tipple chute running from winding tower down to coal bunker
+      const chTopA = isoPt(0.26, -0.14, 18);
+      const chTopB = isoPt(0.56, -0.14, 18);
+      const chBotA = isoPt(0.22, 0.56, 11);
+      const chBotB = isoPt(0.54, 0.56, 11);
+      drawLocalPoly([chTopA, chTopB, chBotB, chBotA], '#4B535E', '#1E2228', 0.9);
+      const chBotALow = isoPt(0.22, 0.56, 7);
+      const chBotBLow = isoPt(0.54, 0.56, 7);
+      const chTopALow = isoPt(0.26, -0.14, 14);
+      drawLocalPoly([chTopA, chBotA, chBotALow, chTopALow], '#363C44', '#1E2228', 0.8);
+      drawLocalPoly([chBotA, chBotB, chBotBLow, chBotALow], '#2C3138', '#1E2228', 0.8);
+
+      // Riveted steel coal bunker on front-right
+      drawLocalBox(0.14, 0.36, 0.72, 0.84, 0, 9.5, '#1D2126', '#464E58', '#30363E', 'metal', outline);
+
+      // Faceted black anthracite coal heap on front-left
+      const cA = isoPt(-0.76, 0.56, 0);
+      const cB = isoPt(-0.18, 0.42, 0);
+      const cC = isoPt(-0.14, 0.86, 0);
+      const cD = isoPt(-0.68, 0.88, 0);
+      const cPk = isoPt(-0.44, 0.68, 9.5);
+      drawLocalPoly([cA, cB, cPk], '#262B33', '#12151A', 0.7);
+      drawLocalPoly([cB, cC, cPk], '#171A20', '#12151A', 0.7);
+      drawLocalPoly([cC, cD, cPk], '#1E232A', '#12151A', 0.7);
+      drawLocalPoly([cD, cA, cPk], '#2F3640', '#12151A', 0.7);
+
+      topLabelY = Math.min(cap0.y, cap1.y, chimPt.y - 18 * z) - 6 * z;
+      break;
+    }
+
+    case 'copper_mine': {
+      // Oxidized verdigris copper-roofed ore mill + spinning rotary trommel + malachite/copper ore bins
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#43554D', '#678276');
+
+      // Ribbed metal ore mill hall (back-left) with verdigris + bronze roof
+      const mill = drawLocalBox(-0.84, -0.82, 0.14, 0.08, 0, 15, '#547F6D', '#4E655A', '#394B42', 'metal', outline);
+      const mPeakA = isoPt(-0.84, -0.37, 23);
+      const mPeakB = isoPt(0.14, -0.37, 23);
+      drawLocalPoly([mill.t00, mill.t10, mPeakB, mPeakA], '#3E6E5B', 'rgba(18,24,22,0.45)', 0.9);
+      drawLocalPoly([mill.t01, mill.t11, mPeakB, mPeakA], '#548E77', 'rgba(18,24,22,0.45)', 0.9);
+      drawLocalPoly([mill.t10, mill.t11, mPeakB], '#B86A3E', 'rgba(18,24,22,0.45)', 0.9);
+
+      // Vertical shaft headframe behind right side
+      const gL = isoPt(0.42, -0.68, 0);
+      const gR = isoPt(0.8, -0.32, 0);
+      const gTop = isoPt(0.61, -0.5, 29);
+      ctx.strokeStyle = '#9C5A34';
+      ctx.lineWidth = Math.max(1.8, 2.3 * z);
+      ctx.beginPath();
+      ctx.moveTo(gL.x, gL.y);
+      ctx.lineTo(gTop.x, gTop.y);
+      ctx.lineTo(gR.x, gR.y);
+      ctx.stroke();
+      ctx.save();
+      ctx.translate(gTop.x, gTop.y + 2 * z);
+      ctx.rotate(running ? timeSec * 4.2 : 0);
+      ctx.strokeStyle = '#DF8B57';
+      ctx.lineWidth = Math.max(1.2, 1.5 * z);
+      ctx.beginPath();
+      ctx.arc(0, 0, 3.8 * z, 0, Math.PI * 2);
+      ctx.moveTo(-3.8 * z, 0);
+      ctx.lineTo(3.8 * z, 0);
+      ctx.stroke();
+      ctx.restore();
+
+      // Rotating horizontal copper ore-washing trommel drum in front yard
+      drawLocalBox(-0.68, 0.28, 0.08, 0.74, 0, 3, '#3D4B45', '#34403B', '#27302C', 'metal');
+      const drumA = isoPt(-0.56, 0.51, 8.5);
+      const drumB = isoPt(-0.04, 0.51, 8.5);
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#8F4E29';
+      ctx.lineWidth = 10.5 * z;
+      ctx.beginPath();
+      ctx.moveTo(drumA.x, drumA.y);
+      ctx.lineTo(drumB.x, drumB.y);
+      ctx.stroke();
+      ctx.strokeStyle = '#C97443';
+      ctx.lineWidth = 7.8 * z;
+      ctx.beginPath();
+      ctx.moveTo(drumA.x, drumA.y - 0.8 * z);
+      ctx.lineTo(drumB.x, drumB.y - 0.8 * z);
+      ctx.stroke();
+      ctx.lineCap = 'butt';
+
+      // Animated bronze bands rotating along the trommel
+      const bandPhase = running ? (timeSec * 1.6) % 1 : 0.3;
+      ctx.strokeStyle = '#F0A875';
+      ctx.lineWidth = Math.max(1.2, 1.6 * z);
+      for (let k = 0; k < 3; k++) {
+        const f = ((k / 3 + bandPhase) % 1) * 0.86 + 0.07;
+        const bx = drumA.x + (drumB.x - drumA.x) * f;
+        const by = drumA.y + (drumB.y - drumA.y) * f;
+        ctx.beginPath();
+        ctx.ellipse(bx, by, 2.2 * z, 4.4 * z, 0.45, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Open ore bin with vivid copper & verdigris ore chunks (front-right)
+      drawLocalBox(0.24, 0.24, 0.84, 0.82, 0, 6.5, '#593622', '#78482D', '#54321E', 'wood');
+      const copCenter = isoPt(0.54, 0.53, 7);
+      ctx.fillStyle = '#DF8B57';
+      ctx.beginPath();
+      ctx.arc(copCenter.x - 2.5 * z, copCenter.y, 4 * z, Math.PI, 0);
+      ctx.fill();
+      ctx.fillStyle = '#63B08F';
+      ctx.beginPath();
+      ctx.arc(copCenter.x + 2.8 * z, copCenter.y + 0.6 * z, 3.2 * z, Math.PI, 0);
+      ctx.fill();
+
+      topLabelY = gTop.y - 6 * z;
+      break;
+    }
+
+    case 'sand_extractor': {
+      // Silica sand pit + pale cone pile + timber dredge shed + bucket ladder
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#C4AE77', '#DFCB96');
+
+      // Recessed shallow silica pit on front-right half
+      const p0 = isoPt(-0.04, -0.02, -2.5);
+      const p1 = isoPt(0.42, -0.02, -2.5);
+      const p2 = isoPt(0.42, 0.42, -2.5);
+      const p3 = isoPt(-0.04, 0.42, -2.5);
+      drawLocalPoly([p0, p1, p2, p3], '#9E8855', '#7B6940', 0.8);
+
+      // Timber & galvanized pump/hopper shed on back-left
+      const shed = drawLocalBox(-0.42, -0.42, 0.08, 0.08, 0, 11, '#CEB77F', '#9E8254', '#7B643E', 'wood', outline);
+      const sPeakA = isoPt(-0.42, -0.17, 16);
+      const sPeakB = isoPt(0.08, -0.17, 16);
+      drawLocalPoly([shed.t00, shed.t10, sPeakB, sPeakA], '#78828E', 'rgba(20,22,26,0.45)', 0.8);
+      drawLocalPoly([shed.t01, shed.t11, sPeakB, sPeakA], '#919CA8', 'rgba(20,22,26,0.45)', 0.8);
+
+      // Inclined steel bucket-ladder dipping into the silica pit
+      const ladTop = isoPt(0.04, -0.06, 14);
+      const ladBot = isoPt(0.32, 0.28, -1);
+      ctx.strokeStyle = '#58626E';
+      ctx.lineWidth = Math.max(2.0, 2.8 * z);
+      ctx.beginPath();
+      ctx.moveTo(ladTop.x, ladTop.y);
+      ctx.lineTo(ladBot.x, ladBot.y);
+      ctx.stroke();
+
+      // Animated scraper buckets climbing the dredge boom
+      const bPhase = running ? (timeSec * 1.4) % 1 : 0.2;
+      ctx.fillStyle = '#D49B38';
+      for (let i = 0; i < 3; i++) {
+        const f = ((i / 3 + (1 - bPhase)) % 1) * 0.8 + 0.1;
+        const bx = ladTop.x + (ladBot.x - ladTop.x) * f;
+        const by = ladTop.y + (ladBot.y - ladTop.y) * f;
+        ctx.fillRect(bx - 1.6 * z, by - 1.6 * z, 3.2 * z, 2.4 * z);
+      }
+
+      // Bright conical silica sand pile on front-left corner
+      const sc0 = isoPt(-0.42, 0.18, 0);
+      const sc1 = isoPt(-0.08, 0.14, 0);
+      const sc2 = isoPt(-0.06, 0.44, 0);
+      const sc3 = isoPt(-0.4, 0.44, 0);
+      const scPk = isoPt(-0.24, 0.3, 8.5);
+      drawLocalPoly([sc0, sc1, scPk], '#E6D49D');
+      drawLocalPoly([sc1, sc2, scPk], '#C9B379');
+      drawLocalPoly([sc2, sc3, scPk], '#D9C48A');
+      drawLocalPoly([sc3, sc0, scPk], '#F0DFAA');
+
+      topLabelY = Math.min(sPeakA.y, sPeakB.y) - 8 * z;
+      break;
+    }
+
+    case 'clay_extractor': {
+      // Wet terracotta clay basin + brick pug-mill shed + pivoting scoop excavator + molded clay stacks
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#7D4C3A', '#A86750');
+
+      // Recessed glossy wet clay excavation pit on front-right
+      const cp0 = isoPt(-0.04, -0.04, -3);
+      const cp1 = isoPt(0.42, -0.04, -3);
+      const cp2 = isoPt(0.42, 0.42, -3);
+      const cp3 = isoPt(-0.04, 0.42, -3);
+      drawLocalPoly([cp0, cp1, cp2, cp3], '#5C3123', '#3D1E15', 0.8);
+      // Wet sheen highlight
+      const sh0 = isoPt(0.06, 0.08, -2.8);
+      const sh1 = isoPt(0.32, 0.28, -2.8);
+      ctx.strokeStyle = 'rgba(235, 185, 160, 0.32)';
+      ctx.lineWidth = Math.max(1.2, 1.8 * z);
+      ctx.beginPath();
+      ctx.moveTo(sh0.x, sh0.y);
+      ctx.lineTo(sh1.x, sh1.y);
+      ctx.stroke();
+
+      // Red-brick pug-mill shed on back-left
+      const kiln = drawLocalBox(-0.42, -0.42, 0.06, 0.06, 0, 12, '#A6624D', '#874937', '#633325', 'brick', outline);
+      const kPeakA = isoPt(-0.42, -0.18, 17);
+      const kPeakB = isoPt(0.06, -0.18, 17);
+      drawLocalPoly([kiln.t00, kiln.t10, kPeakB, kPeakA], '#54463F', 'rgba(18,20,24,0.45)', 0.8);
+      drawLocalPoly([kiln.t01, kiln.t11, kPeakB, kPeakA], '#6E5B52', 'rgba(18,20,24,0.45)', 0.8);
+
+      // Molded wet terracotta clay brick stacks (front-left)
+      drawLocalBox(-0.38, 0.16, -0.12, 0.4, 0, 4, '#B8694F', '#96513B', '#733B2A');
+      drawLocalBox(-0.34, 0.2, -0.16, 0.36, 4, 3.2, '#C77559', '#A35B44', '#7E4230');
+
+      // Pivoting iron scoop excavator dipping into the wet clay pit
+      const pivot = isoPt(0.02, 0.04, 11);
+      const digSwing = running ? Math.sin(timeSec * 2.5) * 4.5 * z : 0;
+      const elbowX = pivot.x + 7 * z;
+      const elbowY = pivot.y - 6 * z + digSwing * 0.4;
+      const scoopX = pivot.x + 12 * z;
+      const scoopY = pivot.y + 4 * z + digSwing;
+      ctx.strokeStyle = '#3B424B';
+      ctx.lineWidth = Math.max(1.6, 2.2 * z);
+      ctx.beginPath();
+      ctx.moveTo(pivot.x, pivot.y);
+      ctx.lineTo(elbowX, elbowY);
+      ctx.lineTo(scoopX, scoopY);
+      ctx.stroke();
+      ctx.fillStyle = '#D49B38';
+      ctx.fillRect(scoopX - 2 * z, scoopY - 1 * z, 4 * z, 3 * z);
+
+      topLabelY = Math.min(kPeakA.y, kPeakB.y) - 8 * z;
+      break;
+    }
+
+    case 'water_pump': {
+      drawPad(ctx, sx, sy, 1, 1, z, '#4E5D6B', '#6D8599');
+      const box = drawIsoBoxTextured(ctx, {
+        cx: sx,
+        cy: sy,
+        wTiles: 0.75,
+        hTiles: 0.75,
+        heightPx: 13,
+        z,
+        topCol: '#5B89A8',
+        leftCol: '#7B4E3D',
+        rightCol: '#5C3A2D',
+        texture: 'brick',
+        outline,
+      });
+      drawGableRoof(ctx, box, 6, z, '#4E6B80', '#7B4E3D', true);
+      // Rotating waterwheel on side
+      ctx.save();
+      ctx.translate(sx - 8 * z, sy - 4 * z);
+      ctx.rotate(timeSec * 2.5);
+      ctx.strokeStyle = '#9C7046';
+      ctx.lineWidth = Math.max(1.2, 1.8 * z);
+      ctx.beginPath();
+      ctx.arc(0, 0, 6 * z, 0, Math.PI * 2);
+      ctx.moveTo(-6 * z, 0);
+      ctx.lineTo(6 * z, 0);
+      ctx.moveTo(0, -6 * z);
+      ctx.lineTo(0, 6 * z);
+      ctx.stroke();
+      ctx.restore();
+      topLabelY = box.topPt.y - 9 * z;
+      break;
+    }
+
+    case 'oil_pump': {
+      // Industrial concrete & oily asphalt well pad + dual crude storage tanks + nodding horsehead pumpjack
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#2D3239', '#565E6A');
+
+      // Yellow-ochre hazard trim strips on pad corners
+      for (const [hu, hv] of [
+        [0.75, 0.75],
+        [-0.75, 0.75],
+      ]) {
+        const hz0 = isoPt(hu - 0.12, hv - 0.12, 0.5);
+        const hz1 = isoPt(hu + 0.12, hv - 0.12, 0.5);
+        const hz2 = isoPt(hu + 0.12, hv + 0.12, 0.5);
+        const hz3 = isoPt(hu - 0.12, hv + 0.12, 0.5);
+        drawLocalPoly([hz0, hz1, hz2, hz3], '#C49A57');
+      }
+
+      // Dual bolted crude storage tanks on back quadrant (sorted back-to-front by isoPt depth)
+      const tPosA = isoPt(-0.56, -0.44, 0);
+      const tPosB = isoPt(-0.1, -0.68, 0);
+      const tanks = [tPosA, tPosB].sort((a, c) => a.depth - c.depth);
+      for (const tp of tanks) {
+        drawIsoCylinder(ctx, tp.x, tp.y, 7.5, 4.2, 16, z, '#38404B', '#525C6B', 2.5);
+      }
+
+      // Overhead surface transfer pipe from tanks to wellhead
+      const pipeA = isoPt(-0.34, -0.48, 8);
+      const pipeB = isoPt(0.32, 0.12, 5);
+      ctx.strokeStyle = '#6A7583';
+      ctx.lineWidth = Math.max(1.8, 2.4 * z);
+      ctx.beginPath();
+      ctx.moveTo(pipeA.x, pipeA.y);
+      ctx.lineTo(pipeB.x, pipeB.y);
+      ctx.stroke();
+
+      // Concrete pumpjack skid & wellhead cellar collar
+      drawLocalBox(-0.18, -0.06, 0.78, 0.54, 0, 2.5, '#4A525C', '#383F48', '#282D34', 'metal', outline);
+      const wellPt = isoPt(0.58, 0.24, 3);
+      ctx.fillStyle = '#181B20';
+      ctx.beginPath();
+      ctx.ellipse(wellPt.x, wellPt.y, 4.5 * z, 2.5 * z, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#C49A57';
+      ctx.lineWidth = Math.max(1.0, 1.3 * z);
+      ctx.stroke();
+
+      // A-Frame Sampson post + spinning counterweight crank + nodding walking beam + horsehead
+      const samL = isoPt(0.16, 0.04, 2.5);
+      const samR = isoPt(0.36, 0.44, 2.5);
+      const samApex = isoPt(0.26, 0.24, 24);
+      ctx.strokeStyle = '#6B7685';
+      ctx.lineWidth = Math.max(2.0, 2.6 * z);
+      ctx.beginPath();
+      ctx.moveTo(samL.x, samL.y);
+      ctx.lineTo(samApex.x, samApex.y);
+      ctx.lineTo(samR.x, samR.y);
+      ctx.stroke();
+
+      // Rotating counterweight crank at rear of skid
+      const crankCenter = isoPt(-0.04, 0.24, 8);
+      const crankAng = running ? timeSec * 3.0 : 0.4;
+      const crankPinX = crankCenter.x + Math.cos(crankAng) * 4.5 * z;
+      const crankPinY = crankCenter.y + Math.sin(crankAng) * 3.5 * z;
+      ctx.fillStyle = '#4B5563';
+      ctx.beginPath();
+      ctx.arc(crankCenter.x, crankCenter.y, 5 * z, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#C49A57';
+      ctx.beginPath();
+      ctx.arc(crankCenter.x, crankCenter.y, 5 * z, crankAng - 0.7, crankAng + 0.7);
+      ctx.lineTo(crankCenter.x, crankCenter.y);
+      ctx.closePath();
+      ctx.fill();
+
+      // Nodding walking beam
+      const nod = Math.sin(crankAng) * 4.8 * z;
+      const beamRear = isoPt(-0.08, 0.24, 24);
+      const beamHead = isoPt(0.58, 0.24, 24);
+      const rearY = beamRear.y - nod;
+      const headY = beamHead.y + nod;
+
+      // Pitman connecting rod (crank to rear beam)
+      ctx.strokeStyle = '#8F9AA6';
+      ctx.lineWidth = Math.max(1.4, 1.8 * z);
+      ctx.beginPath();
+      ctx.moveTo(crankPinX, crankPinY);
+      ctx.lineTo(beamRear.x, rearY);
+      ctx.stroke();
+
+      // Heavy steel walking beam
+      ctx.strokeStyle = '#D49B38';
+      ctx.lineWidth = Math.max(2.6, 3.6 * z);
+      ctx.beginPath();
+      ctx.moveTo(beamRear.x, rearY);
+      ctx.lineTo(beamHead.x, headY);
+      ctx.stroke();
+
+      // Curved horsehead arc at front tip
+      ctx.fillStyle = '#C49A57';
+      ctx.strokeStyle = '#242930';
+      ctx.lineWidth = Math.max(0.8, 1.0 * z);
+      ctx.beginPath();
+      ctx.arc(beamHead.x, headY + 3.5 * z, 4.2 * z, -Math.PI * 0.45, Math.PI * 0.45);
+      ctx.lineTo(beamHead.x, headY - 1 * z);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Vertical polish rod plunging straight into wellhead collar
+      ctx.strokeStyle = '#CBD5E1';
+      ctx.lineWidth = Math.max(1.2, 1.5 * z);
+      ctx.beginPath();
+      ctx.moveTo(beamHead.x, headY + 4 * z);
+      ctx.lineTo(wellPt.x, wellPt.y);
+      ctx.stroke();
+
+      topLabelY = Math.min(samApex.y, headY, rearY) - 9 * z;
+      break;
+    }
+
+    case 'advanced_mineral_extractor': {
+      // Era 6 Deep-Core Borehole Rig: Titanium alloy deck + cryo silos + quad-strut laser/auger gantry
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#303B47', '#6C849E');
+
+      // Reinforced perimeter deck platform & ribbed control module (back-left)
+      drawLocalBox(-0.84, -0.84, 0.84, 0.84, 0, 2.2, '#3D4B5B', '#2F3A47', '#232C36', 'metal');
+      const ctrl = drawLocalBox(-0.78, -0.78, -0.14, -0.22, 2.2, 13, '#61778F', '#465668', '#333F4D', 'metal', outline);
+      // Glowing cyan diagnostic strip on control pod
+      const ledA = isoPt(-0.72, -0.21, 11);
+      const ledB = isoPt(-0.2, -0.21, 11);
+      ctx.strokeStyle = running ? '#6CC4DF' : '#3C5463';
+      ctx.lineWidth = Math.max(1.4, 2.0 * z);
+      ctx.beginPath();
+      ctx.moveTo(ledA.x, ledA.y);
+      ctx.lineTo(ledB.x, ledB.y);
+      ctx.stroke();
+
+      // Twin pressurized cryo-coolant canisters on back-right & front-left
+      const cryoA = isoPt(0.56, -0.56, 2.2);
+      const cryoB = isoPt(-0.56, 0.56, 2.2);
+      const cryos = [cryoA, cryoB].sort((a, c) => a.depth - c.depth);
+      for (const cp of cryos) {
+        drawIsoCylinder(ctx, cp.x, cp.y, 5.2, 3.0, 15, z, '#536A80', '#7AB3C9', 2);
+      }
+
+      // Central borehole collar ring
+      const boreCenter = isoPt(0.16, 0.16, 2.6);
+      ctx.fillStyle = '#14191F';
+      ctx.beginPath();
+      ctx.ellipse(boreCenter.x, boreCenter.y, 9.5 * z, 5.2 * z, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = running ? '#E5B756' : '#5E6E80';
+      ctx.lineWidth = Math.max(1.5, 2.0 * z);
+      ctx.stroke();
+
+      // Illuminated borehole glow & spinning helical core auger when running
+      if (running) {
+        const pulse = 0.65 + Math.sin(timeSec * 6) * 0.25;
+        ctx.fillStyle = `rgba(108, 196, 223, ${pulse * 0.45})`;
+        ctx.beginPath();
+        ctx.ellipse(boreCenter.x, boreCenter.y, 6.2 * z, 3.4 * z, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Quad-strut steel gantry converging at central drill crown
+      const crown = isoPt(0.16, 0.16, 31);
+      const feet = [
+        isoPt(-0.18, -0.18, 2.2),
+        isoPt(0.52, -0.18, 2.2),
+        isoPt(0.52, 0.52, 2.2),
+        isoPt(-0.18, 0.52, 2.2),
+      ].sort((a, c) => a.depth - c.depth);
+
+      // Draw back 2 legs behind drill column, then drill column, then front 2 legs
+      ctx.strokeStyle = '#738A9E';
+      ctx.lineWidth = Math.max(1.8, 2.4 * z);
+      for (let i = 0; i < 2; i++) {
+        ctx.beginPath();
+        ctx.moveTo(feet[i].x, feet[i].y);
+        ctx.lineTo(crown.x, crown.y);
+        ctx.stroke();
+      }
+
+      // Central rotating drill column & helical auger ribs
+      ctx.strokeStyle = '#9FB3C8';
+      ctx.lineWidth = Math.max(3.0, 4.4 * z);
+      ctx.beginPath();
+      ctx.moveTo(crown.x, crown.y);
+      ctx.lineTo(boreCenter.x, boreCenter.y);
+      ctx.stroke();
+
+      const augerPhase = running ? (timeSec * 3.5) % 1 : 0.25;
+      ctx.strokeStyle = running ? '#E5B756' : '#5B6978';
+      ctx.lineWidth = Math.max(1.1, 1.5 * z);
+      for (let k = 0; k < 4; k++) {
+        const f = ((k / 4 + augerPhase) % 1) * 0.8 + 0.1;
+        const ay = crown.y + (boreCenter.y - crown.y) * f;
+        ctx.beginPath();
+        ctx.moveTo(crown.x - 3 * z, ay - 1.5 * z);
+        ctx.lineTo(crown.x + 3 * z, ay + 1.5 * z);
+        ctx.stroke();
+      }
+
+      ctx.strokeStyle = '#8DA5BA';
+      ctx.lineWidth = Math.max(1.8, 2.4 * z);
+      for (let i = 2; i < 4; i++) {
+        ctx.beginPath();
+        ctx.moveTo(feet[i].x, feet[i].y);
+        ctx.lineTo(crown.x, crown.y);
+        ctx.stroke();
+      }
+
+      // Drill crown cap ring
+      ctx.fillStyle = '#4B5B6E';
+      ctx.strokeStyle = '#E5B756';
+      ctx.lineWidth = Math.max(1.0, 1.3 * z);
+      ctx.beginPath();
+      ctx.ellipse(crown.x, crown.y, 5.5 * z, 3.0 * z, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      topLabelY = Math.min(crown.y, ctrl.topY) - 9 * z;
+      break;
+    }
+
+    // --- PROCESSING ---
+    case 'sawmill': {
+      const dispDir = ((b.rotation + camRot) % 4) as Direction;
+      const hw = (TILE_W / 2) * z * 0.86;
+      const hh = (TILE_H / 2) * z * 0.86;
+
+      const rotUV = (lu: number, lv: number): [number, number] => {
+        if (dispDir === 0) return [lu, lv];
+        if (dispDir === 1) return [-lv, lu];
+        if (dispDir === 2) return [-lu, -lv];
+        return [lv, -lu];
+      };
+
+      const isoPt = (lu: number, lv: number, elevPx = 0) => {
+        const [u, v] = rotUV(lu, lv);
+        return {
+          x: sx + (u - v) * hw,
+          y: sy + (u + v) * hh - elevPx * z,
+          depth: u + v,
+        };
+      };
+
+      // Shed & yard bounds strictly inside 2x2 ([-1, 1] x [-1, 1])
+      const u0 = -0.82;
+      const u1 = 0.72;
+      const v0 = -0.14;
+      const v1 = 0.86;
+      const uMid = (u0 + u1) * 0.5;
+      const vMid = (v0 + v1) * 0.5;
+      const wallH = 14;
+      const peakH = 9.5;
+      const centerDepth = isoPt(uMid, vMid, 0).depth;
+      const centerPt = isoPt(uMid, vMid, 0);
+
+      // Determine painter's order for log chute vs main shed
+      const chuteBehindShed = isoPt(0.34, -0.55, 0).depth < isoPt(0.34, vMid, 0).depth;
+
+      const drawYardAndApron = () => {
+        drawPad(ctx, sx, sy, dispW, dispH, z, '#52493A', '#756650');
+        // Small gravel/dirt path apron leading out from doorway on front gable (lu = u1)
+        const a0 = isoPt(u1, 0.24, 0);
+        const a1 = isoPt(0.98, 0.24, 0);
+        const a2 = isoPt(0.98, 0.58, 0);
+        const a3 = isoPt(u1, 0.58, 0);
+        ctx.fillStyle = '#877863';
+        ctx.beginPath();
+        ctx.moveTo(a0.x, a0.y);
+        ctx.lineTo(a1.x, a1.y);
+        ctx.lineTo(a2.x, a2.y);
+        ctx.lineTo(a3.x, a3.y);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#635645';
+        ctx.lineWidth = Math.max(0.7, 0.9 * z);
+        ctx.stroke();
+      };
+
+      const drawLogChuteAndTrestle = () => {
+        const chU = 0.34;
+        const chHalfW = 0.14;
+        const lvIn = 0.08;
+        const lvOut = -0.92;
+        const elevIn = 17.5;
+        const elevOut = 19.2;
+
+        // Ground shadow under trestle
+        const s0 = isoPt(chU - 0.22, -0.16, 0);
+        const s1 = isoPt(chU + 0.24, -0.16, 0);
+        const s2 = isoPt(chU + 0.24, -0.9, 0);
+        const s3 = isoPt(chU - 0.22, -0.9, 0);
+        ctx.fillStyle = 'rgba(10, 14, 20, 0.24)';
+        ctx.beginPath();
+        ctx.moveTo(s0.x + 3 * z, s0.y + 2 * z);
+        ctx.lineTo(s1.x + 4 * z, s1.y + 2 * z);
+        ctx.lineTo(s2.x + 5 * z, s2.y + 2 * z);
+        ctx.lineTo(s3.x + 3 * z, s3.y + 2 * z);
+        ctx.closePath();
+        ctx.fill();
+
+        const drawTrestleBent = (lvPos: number, elevTop: number) => {
+          const legFootL = isoPt(chU - 0.2, lvPos, 0);
+          const legFootR = isoPt(chU + 0.2, lvPos, 0);
+          const legTopL = isoPt(chU - 0.12, lvPos, elevTop - 1.5);
+          const legTopR = isoPt(chU + 0.12, lvPos, elevTop - 1.5);
+          const midL = isoPt(chU - 0.16, lvPos, elevTop * 0.48);
+          const midR = isoPt(chU + 0.16, lvPos, elevTop * 0.48);
+
+          ctx.strokeStyle = '#3B342D';
+          ctx.lineWidth = Math.max(1.8, 2.5 * z);
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(legFootL.x, legFootL.y);
+          ctx.lineTo(legTopL.x, legTopL.y);
+          ctx.moveTo(legFootR.x, legFootR.y);
+          ctx.lineTo(legTopR.x, legTopR.y);
+          ctx.moveTo(midL.x, midL.y);
+          ctx.lineTo(midR.x, midR.y);
+          ctx.moveTo(legTopL.x, legTopL.y);
+          ctx.lineTo(legTopR.x, legTopR.y);
+          ctx.stroke();
+
+          ctx.strokeStyle = '#574D42';
+          ctx.lineWidth = Math.max(0.8, 1.1 * z);
+          ctx.beginPath();
+          ctx.moveTo(legFootL.x, legFootL.y);
+          ctx.lineTo(midR.x, midR.y);
+          ctx.moveTo(legFootR.x, legFootR.y);
+          ctx.lineTo(midL.x, midL.y);
+          ctx.stroke();
+        };
+
+        // Sort bents back-to-front
+        const bents: [number, number][] = [
+          [-0.82, 19.0],
+          [-0.46, 18.3],
+        ];
+        bents.sort((a, b2) => isoPt(chU, a[0], 0).depth - isoPt(chU, b2[0], 0).depth);
+        for (const [lvB, elB] of bents) {
+          drawTrestleBent(lvB, elB);
+        }
+
+        // Diagonal knee struts connecting shed wall to trestle
+        const strutBaseL = isoPt(chU - chHalfW, -0.14, 10.5);
+        const strutTopL = isoPt(chU - chHalfW, -0.46, 17.5);
+        const strutBaseR = isoPt(chU + chHalfW, -0.14, 10.5);
+        const strutTopR = isoPt(chU + chHalfW, -0.46, 17.5);
+        ctx.strokeStyle = '#3B342D';
+        ctx.lineWidth = Math.max(1.5, 2.0 * z);
+        ctx.beginPath();
+        ctx.moveTo(strutBaseL.x, strutBaseL.y);
+        ctx.lineTo(strutTopL.x, strutTopL.y);
+        ctx.moveTo(strutBaseR.x, strutBaseR.y);
+        ctx.lineTo(strutTopR.x, strutTopR.y);
+        ctx.stroke();
+
+        // Trough rails (back rail, recessed trough bed, log, front rail)
+        const sideAFront = isoPt(chU - chHalfW, lvOut, 0).depth > isoPt(chU + chHalfW, lvOut, 0).depth;
+        const backRailU = sideAFront ? chU + chHalfW : chU - chHalfW;
+        const frontRailU = sideAFront ? chU - chHalfW : chU + chHalfW;
+
+        const drawRail = (uRail: number, col: string) => {
+          const rInTop = isoPt(uRail, lvIn, elevIn + 1.2);
+          const rOutTop = isoPt(uRail, lvOut, elevOut + 1.2);
+          const rOutBot = isoPt(uRail, lvOut, elevOut - 1.6);
+          const rInBot = isoPt(uRail, lvIn, elevIn - 1.6);
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          ctx.moveTo(rInTop.x, rInTop.y);
+          ctx.lineTo(rOutTop.x, rOutTop.y);
+          ctx.lineTo(rOutBot.x, rOutBot.y);
+          ctx.lineTo(rInBot.x, rInBot.y);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = '#241F1A';
+          ctx.lineWidth = Math.max(0.7, 0.9 * z);
+          ctx.stroke();
+        };
+
+        // Back rail
+        drawRail(backRailU, '#3D362F');
+
+        // Trough floor
+        const f0 = isoPt(chU - chHalfW, lvIn, elevIn - 0.8);
+        const f1 = isoPt(chU + chHalfW, lvIn, elevIn - 0.8);
+        const f2 = isoPt(chU + chHalfW, lvOut, elevOut - 0.8);
+        const f3 = isoPt(chU - chHalfW, lvOut, elevOut - 0.8);
+        ctx.fillStyle = '#2B2621';
+        ctx.beginPath();
+        ctx.moveTo(f0.x, f0.y);
+        ctx.lineTo(f1.x, f1.y);
+        ctx.lineTo(f2.x, f2.y);
+        ctx.lineTo(f3.x, f3.y);
+        ctx.closePath();
+        ctx.fill();
+
+        // Timber log resting in chute (subtle feed motion when running)
+        const feedPulse = running ? Math.sin(timeSec * 3.5) * 0.025 : 0;
+        const logLvStart = lvIn - 0.04 + feedPulse;
+        const logLvEnd = lvOut - 0.05 + feedPulse;
+        const logP0 = isoPt(chU, logLvStart, elevIn + 2.2);
+        const logP1 = isoPt(chU, logLvEnd, elevOut + 2.2);
+        const logRad = 3.2 * z;
+
+        // Cylindrical log stroke + wood highlight
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = '#4A423A';
+        ctx.lineWidth = logRad * 2.15;
+        ctx.beginPath();
+        ctx.moveTo(logP0.x, logP0.y);
+        ctx.lineTo(logP1.x, logP1.y);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#857C70';
+        ctx.lineWidth = logRad * 1.65;
+        ctx.beginPath();
+        ctx.moveTo(logP0.x, logP0.y - 0.5 * z);
+        ctx.lineTo(logP1.x, logP1.y - 0.5 * z);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#A69B8C';
+        ctx.lineWidth = logRad * 0.65;
+        ctx.beginPath();
+        ctx.moveTo(logP0.x, logP0.y - 1.3 * z);
+        ctx.lineTo(logP1.x, logP1.y - 1.3 * z);
+        ctx.stroke();
+
+        // Cut end grain circle at outer tip
+        ctx.fillStyle = '#B8956A';
+        ctx.strokeStyle = '#3B3228';
+        ctx.lineWidth = Math.max(0.7, 0.9 * z);
+        ctx.beginPath();
+        ctx.arc(logP1.x, logP1.y, logRad * 0.85, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Heavy dark-timber roller collars/clamps over the log
+        for (const collarLv of [-0.36, -0.74]) {
+          const cTop = isoPt(chU, collarLv, elevOut + 2.4);
+          ctx.fillStyle = '#4F4034';
+          ctx.strokeStyle = '#241D17';
+          ctx.lineWidth = Math.max(0.9, 1.1 * z);
+          ctx.beginPath();
+          ctx.ellipse(cTop.x, cTop.y, 4.4 * z, 4.2 * z, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.strokeStyle = '#6E5B4B';
+          ctx.lineWidth = Math.max(0.8, 1.0 * z);
+          ctx.beginPath();
+          ctx.arc(cTop.x, cTop.y - 0.6 * z, 2.8 * z, Math.PI * 1.1, Math.PI * 1.9);
+          ctx.stroke();
+        }
+
+        // Front rail
+        drawRail(frontRailU, '#4E463D');
+        ctx.lineCap = 'butt';
+      };
+
+      const drawMillShedAndRoof = () => {
+        // Shed drop shadow
+        const sh0 = isoPt(u0, v0, 0);
+        const sh1 = isoPt(u1, v0, 0);
+        const sh2 = isoPt(u1, v1, 0);
+        const sh3 = isoPt(u0, v1, 0);
+        ctx.fillStyle = 'rgba(10, 14, 20, 0.30)';
+        ctx.beginPath();
+        ctx.moveTo(sh3.x + 3 * z, sh3.y + 2 * z);
+        ctx.lineTo(sh2.x + 7 * z, sh2.y + 4 * z);
+        ctx.lineTo(sh1.x + 8 * z, sh1.y + 2 * z);
+        ctx.lineTo(sh0.x + 3 * z, sh0.y);
+        ctx.closePath();
+        ctx.fill();
+
+        const drawLongWall = (lvSide: number) => {
+          const b0 = isoPt(u0, lvSide, 0);
+          const b1 = isoPt(u1, lvSide, 0);
+          const t1 = isoPt(u1, lvSide, wallH);
+          const t0 = isoPt(u0, lvSide, wallH);
+          const midX = (b0.x + b1.x) * 0.5;
+          const isSunlit = midX < centerPt.x;
+
+          // Base plank color
+          ctx.fillStyle = isSunlit ? '#9E542E' : '#733B1F';
+          ctx.beginPath();
+          ctx.moveTo(b0.x, b0.y);
+          ctx.lineTo(b1.x, b1.y);
+          ctx.lineTo(t1.x, t1.y);
+          ctx.lineTo(t0.x, t0.y);
+          ctx.closePath();
+          ctx.fill();
+
+          // Vertical plank seams
+          ctx.strokeStyle = 'rgba(38, 18, 8, 0.36)';
+          ctx.lineWidth = Math.max(0.6, 0.8 * z);
+          for (let i = 1; i < 15; i++) {
+            const frac = i / 15;
+            const lu = u0 + (u1 - u0) * frac;
+            const pb = isoPt(lu, lvSide, 0.8);
+            const pt = isoPt(lu, lvSide, wallH - 0.8);
+            ctx.beginPath();
+            ctx.moveTo(pb.x, pb.y);
+            ctx.lineTo(pt.x, pt.y);
+            ctx.stroke();
+          }
+
+          // Dark timber horizontal sill, mid-band, and eave plate
+          for (const [elA, elB] of [
+            [0, 1.4],
+            [6.4, 7.6],
+            [wallH - 1.5, wallH],
+          ]) {
+            const pA0 = isoPt(u0, lvSide, elA);
+            const pA1 = isoPt(u1, lvSide, elA);
+            const pB1 = isoPt(u1, lvSide, elB);
+            const pB0 = isoPt(u0, lvSide, elB);
+            ctx.fillStyle = '#3D3730';
+            ctx.beginPath();
+            ctx.moveTo(pA0.x, pA0.y);
+            ctx.lineTo(pA1.x, pA1.y);
+            ctx.lineTo(pB1.x, pB1.y);
+            ctx.lineTo(pB0.x, pB0.y);
+            ctx.closePath();
+            ctx.fill();
+          }
+
+          // Vertical timber posts dividing wall into 3 bays
+          for (const frac of [0.02, 0.34, 0.66, 0.98]) {
+            const luP = u0 + (u1 - u0) * frac;
+            const pb = isoPt(luP, lvSide, 0);
+            const pt = isoPt(luP, lvSide, wallH);
+            ctx.strokeStyle = '#3D3730';
+            ctx.lineWidth = Math.max(1.5, 2.2 * z);
+            ctx.beginPath();
+            ctx.moveTo(pb.x, pb.y);
+            ctx.lineTo(pt.x, pt.y);
+            ctx.stroke();
+          }
+
+          // 3 tall narrow glowing windows in the bays
+          for (const frac of [0.18, 0.5, 0.82]) {
+            const luW = u0 + (u1 - u0) * frac;
+            const wHalf = 0.045;
+            const f0 = isoPt(luW - wHalf, lvSide, 3.4);
+            const f1 = isoPt(luW + wHalf, lvSide, 3.4);
+            const f2 = isoPt(luW + wHalf, lvSide, 10.6);
+            const f3 = isoPt(luW - wHalf, lvSide, 10.6);
+            ctx.fillStyle = '#2B2620';
+            ctx.beginPath();
+            ctx.moveTo(f0.x, f0.y);
+            ctx.lineTo(f1.x, f1.y);
+            ctx.lineTo(f2.x, f2.y);
+            ctx.lineTo(f3.x, f3.y);
+            ctx.closePath();
+            ctx.fill();
+
+            const g0 = isoPt(luW - wHalf * 0.6, lvSide, 4.2);
+            const g1 = isoPt(luW + wHalf * 0.6, lvSide, 4.2);
+            const g2 = isoPt(luW + wHalf * 0.6, lvSide, 9.8);
+            const g3 = isoPt(luW - wHalf * 0.6, lvSide, 9.8);
+            ctx.fillStyle = running ? '#E8C266' : '#574E3E';
+            ctx.beginPath();
+            ctx.moveTo(g0.x, g0.y);
+            ctx.lineTo(g1.x, g1.y);
+            ctx.lineTo(g2.x, g2.y);
+            ctx.lineTo(g3.x, g3.y);
+            ctx.closePath();
+            ctx.fill();
+          }
+
+          // Crisp outer wall stroke
+          ctx.strokeStyle = outline || 'rgba(18, 20, 24, 0.55)';
+          ctx.lineWidth = outline ? Math.max(1.6, 2.0 * z) : Math.max(0.7, 0.9 * z);
+          ctx.beginPath();
+          ctx.moveTo(b0.x, b0.y);
+          ctx.lineTo(b1.x, b1.y);
+          ctx.lineTo(t1.x, t1.y);
+          ctx.lineTo(t0.x, t0.y);
+          ctx.closePath();
+          ctx.stroke();
+        };
+
+        const drawGableWall = (luEnd: number, hasDoorAndDiamond: boolean) => {
+          const b0 = isoPt(luEnd, v0, 0);
+          const b1 = isoPt(luEnd, v1, 0);
+          const e1 = isoPt(luEnd, v1, wallH);
+          const pk = isoPt(luEnd, vMid, wallH + peakH);
+          const e0 = isoPt(luEnd, v0, wallH);
+          const midX = (b0.x + b1.x) * 0.5;
+          const isSunlit = midX < centerPt.x;
+
+          // Pentagon gable face
+          ctx.fillStyle = isSunlit ? '#914B28' : '#69341A';
+          ctx.beginPath();
+          ctx.moveTo(b0.x, b0.y);
+          ctx.lineTo(b1.x, b1.y);
+          ctx.lineTo(e1.x, e1.y);
+          ctx.lineTo(pk.x, pk.y);
+          ctx.lineTo(e0.x, e0.y);
+          ctx.closePath();
+          ctx.fill();
+
+          // Vertical planks clipped to pentagon
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(b0.x, b0.y);
+          ctx.lineTo(b1.x, b1.y);
+          ctx.lineTo(e1.x, e1.y);
+          ctx.lineTo(pk.x, pk.y);
+          ctx.lineTo(e0.x, e0.y);
+          ctx.closePath();
+          ctx.clip();
+
+          ctx.strokeStyle = 'rgba(34, 15, 7, 0.38)';
+          ctx.lineWidth = Math.max(0.6, 0.8 * z);
+          for (let i = 1; i < 10; i++) {
+            const lvP = v0 + (v1 - v0) * (i / 10);
+            const pb = isoPt(luEnd, lvP, 0);
+            const pt = isoPt(luEnd, lvP, wallH + peakH);
+            ctx.beginPath();
+            ctx.moveTo(pb.x, pb.y);
+            ctx.lineTo(pt.x, pt.y);
+            ctx.stroke();
+          }
+          ctx.restore();
+
+          // Timber framing: sill, tie beam, corner posts
+          ctx.strokeStyle = '#3D3730';
+          ctx.lineWidth = Math.max(1.5, 2.2 * z);
+          ctx.beginPath();
+          ctx.moveTo(b0.x, b0.y);
+          ctx.lineTo(b1.x, b1.y);
+          ctx.moveTo(e0.x, e0.y);
+          ctx.lineTo(e1.x, e1.y);
+          ctx.moveTo(b0.x, b0.y);
+          ctx.lineTo(e0.x, e0.y);
+          ctx.moveTo(b1.x, b1.y);
+          ctx.lineTo(e1.x, e1.y);
+          ctx.stroke();
+
+          if (hasDoorAndDiamond) {
+            // Dark recessed doorway on the front-ish half (lv ∈ [0.24, 0.58])
+            const d0 = isoPt(luEnd, 0.24, 0.4);
+            const d1 = isoPt(luEnd, 0.58, 0.4);
+            const d2 = isoPt(luEnd, 0.58, 9.6);
+            const d3 = isoPt(luEnd, 0.24, 9.6);
+            ctx.fillStyle = '#241B15';
+            ctx.beginPath();
+            ctx.moveTo(d0.x, d0.y);
+            ctx.lineTo(d1.x, d1.y);
+            ctx.lineTo(d2.x, d2.y);
+            ctx.lineTo(d3.x, d3.y);
+            ctx.closePath();
+            ctx.fill();
+            ctx.strokeStyle = '#3D3730';
+            ctx.lineWidth = Math.max(1.3, 1.8 * z);
+            ctx.stroke();
+
+            // Tilted diamond window (◇) on the opposite half (lv = 0.04, elev = 7.2)
+            const dwLv = 0.04;
+            const dwEl = 7.2;
+            const dmT = isoPt(luEnd, dwLv, dwEl + 3.0);
+            const dmR = isoPt(luEnd, dwLv - 0.1, dwEl);
+            const dmB = isoPt(luEnd, dwLv, dwEl - 3.0);
+            const dmL = isoPt(luEnd, dwLv + 0.1, dwEl);
+            ctx.fillStyle = '#2B2620';
+            ctx.beginPath();
+            ctx.moveTo(dmT.x, dmT.y);
+            ctx.lineTo(dmR.x, dmR.y);
+            ctx.lineTo(dmB.x, dmB.y);
+            ctx.lineTo(dmL.x, dmL.y);
+            ctx.closePath();
+            ctx.fill();
+
+            const igT = isoPt(luEnd, dwLv, dwEl + 1.9);
+            const igR = isoPt(luEnd, dwLv - 0.065, dwEl);
+            const igB = isoPt(luEnd, dwLv, dwEl - 1.9);
+            const igL = isoPt(luEnd, dwLv + 0.065, dwEl);
+            ctx.fillStyle = running ? '#EBC76A' : '#595040';
+            ctx.beginPath();
+            ctx.moveTo(igT.x, igT.y);
+            ctx.lineTo(igR.x, igR.y);
+            ctx.lineTo(igB.x, igB.y);
+            ctx.lineTo(igL.x, igL.y);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.strokeStyle = '#3D3730';
+            ctx.lineWidth = Math.max(0.8, 1.0 * z);
+            ctx.beginPath();
+            ctx.moveTo(igT.x, igT.y);
+            ctx.lineTo(igB.x, igB.y);
+            ctx.moveTo(igL.x, igL.y);
+            ctx.lineTo(igR.x, igR.y);
+            ctx.stroke();
+          }
+
+          if (outline) {
+            ctx.strokeStyle = outline;
+            ctx.lineWidth = Math.max(1.6, 2.0 * z);
+            ctx.beginPath();
+            ctx.moveTo(b0.x, b0.y);
+            ctx.lineTo(b1.x, b1.y);
+            ctx.lineTo(e1.x, e1.y);
+            ctx.lineTo(pk.x, pk.y);
+            ctx.lineTo(e0.x, e0.y);
+            ctx.closePath();
+            ctx.stroke();
+          }
+        };
+
+        // Render visible walls based on depth test
+        if (isoPt(uMid, v0, 0).depth > centerDepth) drawLongWall(v0);
+        if (isoPt(uMid, v1, 0).depth > centerDepth) drawLongWall(v1);
+        if (isoPt(u0, vMid, 0).depth > centerDepth) drawGableWall(u0, false);
+        if (isoPt(u1, vMid, 0).depth > centerDepth) drawGableWall(u1, true);
+
+        // Dark slate-teal gable roof with standing-seam ribs & timber trim
+        const rA = isoPt(u0 - 0.04, vMid, wallH + peakH);
+        const rB = isoPt(u1 + 0.04, vMid, wallH + peakH);
+        const e0A = isoPt(u0 - 0.04, v0 - 0.04, wallH - 0.6);
+        const e0B = isoPt(u1 + 0.04, v0 - 0.04, wallH - 0.6);
+        const e1A = isoPt(u0 - 0.04, v1 + 0.04, wallH - 0.6);
+        const e1B = isoPt(u1 + 0.04, v1 + 0.04, wallH - 0.6);
+
+        const drawRoofSlope = (eA: typeof rA, eB: typeof rB, lvEave: number, slopeCol: string) => {
+          ctx.fillStyle = slopeCol;
+          ctx.beginPath();
+          ctx.moveTo(eA.x, eA.y);
+          ctx.lineTo(eB.x, eB.y);
+          ctx.lineTo(rB.x, rB.y);
+          ctx.lineTo(rA.x, rA.y);
+          ctx.closePath();
+          ctx.fill();
+
+          // Ribbed standing seams
+          ctx.strokeStyle = '#4B6A78';
+          ctx.lineWidth = Math.max(0.8, 1.1 * z);
+          for (let i = 1; i <= 7; i++) {
+            const frac = i / 8;
+            const luR = u0 - 0.03 + (u1 - u0 + 0.06) * frac;
+            const pE = isoPt(luR, lvEave, wallH - 0.6);
+            const pR = isoPt(luR, vMid, wallH + peakH);
+            ctx.beginPath();
+            ctx.moveTo(pE.x, pE.y);
+            ctx.lineTo(pR.x, pR.y);
+            ctx.stroke();
+          }
+
+          // Dark timber eave & verge trim
+          ctx.strokeStyle = '#3E3831';
+          ctx.lineWidth = Math.max(1.5, 2.2 * z);
+          ctx.beginPath();
+          ctx.moveTo(eA.x, eA.y);
+          ctx.lineTo(eB.x, eB.y);
+          ctx.moveTo(eA.x, eA.y);
+          ctx.lineTo(rA.x, rA.y);
+          ctx.moveTo(eB.x, eB.y);
+          ctx.lineTo(rB.x, rB.y);
+          ctx.stroke();
+        };
+
+        const slope0Depth = isoPt(uMid, v0, wallH).depth;
+        const slope1Depth = isoPt(uMid, v1, wallH).depth;
+        if (slope0Depth < slope1Depth) {
+          drawRoofSlope(e0A, e0B, v0 - 0.04, '#273B45');
+          drawRoofSlope(e1A, e1B, v1 + 0.04, '#344C57');
+        } else {
+          drawRoofSlope(e1A, e1B, v1 + 0.04, '#273B45');
+          drawRoofSlope(e0A, e0B, v0 - 0.04, '#344C57');
+        }
+
+        // Ridge timber beam
+        ctx.strokeStyle = '#4A433B';
+        ctx.lineWidth = Math.max(2.0, 2.8 * z);
+        ctx.beginPath();
+        ctx.moveTo(rA.x, rA.y);
+        ctx.lineTo(rB.x, rB.y);
+        ctx.stroke();
+
+        // Dark recessed intake slot on roof where the log chute feeds in
+        const in0 = isoPt(0.22, 0.0, wallH + 4.4);
+        const in1 = isoPt(0.46, 0.0, wallH + 4.4);
+        const in2 = isoPt(0.46, 0.24, wallH + 7.2);
+        const in3 = isoPt(0.22, 0.24, wallH + 7.2);
+        ctx.fillStyle = '#1E1B18';
+        ctx.beginPath();
+        ctx.moveTo(in0.x, in0.y);
+        ctx.lineTo(in1.x, in1.y);
+        ctx.lineTo(in2.x, in2.y);
+        ctx.lineTo(in3.x, in3.y);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#3E3831';
+        ctx.lineWidth = Math.max(1.0, 1.4 * z);
+        ctx.stroke();
+      };
+
+      const drawClerestoryAndSawDrums = () => {
+        // Raised clerestory monitor housing along roof ridge
+        const cU0 = -0.54;
+        const cU1 = 0.22;
+        const cV0 = 0.04;
+        const cV1 = 0.68;
+        const cUMid = (cU0 + cU1) * 0.5;
+        const cVMid = (cV0 + cV1) * 0.5;
+        const cBase = wallH + 3.2;
+        const cTop = 23.4;
+        const cCenterDepth = isoPt(cUMid, cVMid, cBase).depth;
+        const cCenterPt = isoPt(cUMid, cVMid, cBase);
+
+        const drawClerestoryWall = (pA_u: number, pA_v: number, pB_u: number, pB_v: number) => {
+          const bA = isoPt(pA_u, pA_v, cBase);
+          const bB = isoPt(pB_u, pB_v, cBase);
+          const tB = isoPt(pB_u, pB_v, cTop);
+          const tA = isoPt(pA_u, pA_v, cTop);
+          const isSun = (bA.x + bB.x) * 0.5 < cCenterPt.x;
+          ctx.fillStyle = isSun ? '#A65D36' : '#784023';
+          ctx.beginPath();
+          ctx.moveTo(bA.x, bA.y);
+          ctx.lineTo(bB.x, bB.y);
+          ctx.lineTo(tB.x, tB.y);
+          ctx.lineTo(tA.x, tA.y);
+          ctx.closePath();
+          ctx.fill();
+
+          // Horizontal wooden cladding lines on clerestory
+          ctx.strokeStyle = 'rgba(32, 16, 8, 0.38)';
+          ctx.lineWidth = Math.max(0.6, 0.8 * z);
+          for (const el of [cBase + 2.0, cBase + 4.1]) {
+            const lA = isoPt(pA_u, pA_v, el);
+            const lB = isoPt(pB_u, pB_v, el);
+            ctx.beginPath();
+            ctx.moveTo(lA.x, lA.y);
+            ctx.lineTo(lB.x, lB.y);
+            ctx.stroke();
+          }
+
+          ctx.strokeStyle = '#3B342D';
+          ctx.lineWidth = Math.max(1.0, 1.3 * z);
+          ctx.beginPath();
+          ctx.moveTo(bA.x, bA.y);
+          ctx.lineTo(bB.x, bB.y);
+          ctx.lineTo(tB.x, tB.y);
+          ctx.lineTo(tA.x, tA.y);
+          ctx.closePath();
+          ctx.stroke();
+        };
+
+        if (isoPt(cUMid, cV0, cBase).depth > cCenterDepth) drawClerestoryWall(cU0, cV0, cU1, cV0);
+        if (isoPt(cUMid, cV1, cBase).depth > cCenterDepth) drawClerestoryWall(cU0, cV1, cU1, cV1);
+        if (isoPt(cU0, cVMid, cBase).depth > cCenterDepth) drawClerestoryWall(cU0, cV0, cU0, cV1);
+        if (isoPt(cU1, cVMid, cBase).depth > cCenterDepth) drawClerestoryWall(cU1, cV0, cU1, cV1);
+
+        // Clerestory dark slate top deck
+        const ct0 = isoPt(cU0, cV0, cTop);
+        const ct1 = isoPt(cU1, cV0, cTop);
+        const ct2 = isoPt(cU1, cV1, cTop);
+        const ct3 = isoPt(cU0, cV1, cTop);
+        ctx.fillStyle = '#314752';
+        ctx.beginPath();
+        ctx.moveTo(ct0.x, ct0.y);
+        ctx.lineTo(ct1.x, ct1.y);
+        ctx.lineTo(ct2.x, ct2.y);
+        ctx.lineTo(ct3.x, ct3.y);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#3E3831';
+        ctx.lineWidth = Math.max(1.2, 1.6 * z);
+        ctx.stroke();
+
+        // Twin parallel vertical circular saw-wheel drums rising out of the clerestory
+        const drumLu = -0.16;
+        const drumElev = cTop - 0.4;
+        const pU0 = isoPt(drumLu, vMid, drumElev);
+        const pU1 = isoPt(drumLu + 1, vMid, drumElev);
+        const duX = pU1.x - pU0.x;
+        const duY = pU1.y - pU0.y;
+        const duLen = Math.hypot(duX, duY) || 1;
+        const uDirX = duX / duLen;
+        const uDirY = duY / duLen;
+        const drumR = 14.5 * z;
+        const spinAngle = running ? timeSec * 2.4 : 0.15;
+
+        const drumPt = (c: { x: number; y: number }, ang: number, rad: number) => ({
+          x: c.x + Math.cos(ang) * uDirX * rad,
+          y: c.y + Math.cos(ang) * uDirY * rad - Math.sin(ang) * rad,
+        });
+
+        const drawSawDrum = (drumLv: number, isFrontDrum: boolean) => {
+          const halfT = 0.078;
+          const pA = isoPt(drumLu, drumLv - halfT, drumElev);
+          const pB = isoPt(drumLu, drumLv + halfT, drumElev);
+          const cBack = pA.depth < pB.depth ? pA : pB;
+          const cFront = pA.depth < pB.depth ? pB : pA;
+
+          const steps = 20;
+          // 1. Curved outer iron/slate shroud band
+          const bandGrad = ctx.createLinearGradient(
+            cFront.x - drumR,
+            cFront.y - drumR,
+            cFront.x + drumR,
+            cFront.y
+          );
+          bandGrad.addColorStop(0, '#6B7278');
+          bandGrad.addColorStop(0.5, '#4A5056');
+          bandGrad.addColorStop(1, '#2D3238');
+          ctx.fillStyle = bandGrad;
+          ctx.beginPath();
+          for (let i = 0; i <= steps; i++) {
+            const ang = (i / steps) * Math.PI;
+            const pt = drumPt(cFront, ang, drumR);
+            if (i === 0) ctx.moveTo(pt.x, pt.y);
+            else ctx.lineTo(pt.x, pt.y);
+          }
+          for (let i = steps; i >= 0; i--) {
+            const ang = (i / steps) * Math.PI;
+            const pt = drumPt(cBack, ang, drumR);
+            ctx.lineTo(pt.x, pt.y);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = '#1E2226';
+          ctx.lineWidth = Math.max(0.8, 1.0 * z);
+          ctx.stroke();
+
+          // Rim ribs across the shroud thickness
+          ctx.strokeStyle = 'rgba(20, 24, 28, 0.42)';
+          ctx.lineWidth = Math.max(0.7, 0.9 * z);
+          for (let i = 1; i < 8; i++) {
+            const ang = (i / 8) * Math.PI;
+            const pf = drumPt(cFront, ang, drumR);
+            const pb = drumPt(cBack, ang, drumR);
+            ctx.beginPath();
+            ctx.moveTo(pf.x, pf.y);
+            ctx.lineTo(pb.x, pb.y);
+            ctx.stroke();
+          }
+
+          // 2. Beveled outer rim ring on front circular face
+          ctx.fillStyle = '#9E9689';
+          ctx.beginPath();
+          for (let i = 0; i <= steps; i++) {
+            const pt = drumPt(cFront, (i / steps) * Math.PI, drumR);
+            if (i === 0) ctx.moveTo(pt.x, pt.y);
+            else ctx.lineTo(pt.x, pt.y);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = '#2B2620';
+          ctx.lineWidth = Math.max(0.8, 1.0 * z);
+          ctx.stroke();
+
+          // 3. Recessed timber plank face + spinning radial planks & iron hub
+          ctx.save();
+          ctx.beginPath();
+          for (let i = 0; i <= steps; i++) {
+            const pt = drumPt(cFront, (i / steps) * Math.PI, drumR * 0.84);
+            if (i === 0) ctx.moveTo(pt.x, pt.y);
+            else ctx.lineTo(pt.x, pt.y);
+          }
+          ctx.closePath();
+          ctx.fillStyle = '#7D7162';
+          ctx.fill();
+          ctx.clip();
+
+          // Alternating shaded plank segments + rotating spokes
+          for (let s = 0; s < 10; s++) {
+            const a0 = spinAngle + (s / 10) * Math.PI * 2;
+            const a1 = spinAngle + ((s + 0.5) / 10) * Math.PI * 2;
+            const p1 = drumPt(cFront, a0, drumR * 0.9);
+            const p2 = drumPt(cFront, a1, drumR * 0.9);
+            ctx.fillStyle = s % 2 === 0 ? 'rgba(42, 34, 26, 0.24)' : 'rgba(180, 165, 145, 0.14)';
+            ctx.beginPath();
+            ctx.moveTo(cFront.x, cFront.y);
+            ctx.lineTo(p1.x, p1.y);
+            ctx.lineTo(p2.x, p2.y);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.strokeStyle = '#383028';
+            ctx.lineWidth = Math.max(0.8, 1.0 * z);
+            ctx.beginPath();
+            ctx.moveTo(cFront.x, cFront.y);
+            ctx.lineTo(p1.x, p1.y);
+            ctx.stroke();
+          }
+
+          // Inner iron band & center axle hub
+          ctx.strokeStyle = '#403B36';
+          ctx.lineWidth = Math.max(1.1, 1.4 * z);
+          ctx.beginPath();
+          for (let i = 0; i <= steps; i++) {
+            const pt = drumPt(cFront, (i / steps) * Math.PI, drumR * 0.48);
+            if (i === 0) ctx.moveTo(pt.x, pt.y);
+            else ctx.lineTo(pt.x, pt.y);
+          }
+          ctx.stroke();
+          ctx.restore();
+
+          // Dark timber slot lip at base of drum
+          const slotL = drumPt(cFront, Math.PI, drumR * 1.03);
+          const slotR = drumPt(cFront, 0, drumR * 1.03);
+          ctx.strokeStyle = '#2B251F';
+          ctx.lineWidth = Math.max(1.4, 2.0 * z);
+          ctx.beginPath();
+          ctx.moveTo(slotL.x, slotL.y);
+          ctx.lineTo(slotR.x, slotR.y);
+          ctx.stroke();
+
+          // 4. Curved slate-teal side guard hood on the rear-left arc of the front drum
+          if (isFrontDrum) {
+            const guardStart = Math.PI * 0.62;
+            const guardEnd = Math.PI;
+            ctx.fillStyle = '#344C57';
+            ctx.beginPath();
+            ctx.moveTo(cFront.x, cFront.y);
+            for (let i = 0; i <= 8; i++) {
+              const ang = guardStart + (guardEnd - guardStart) * (i / 8);
+              const pt = drumPt(cFront, ang, drumR * 1.04);
+              ctx.lineTo(pt.x, pt.y);
+            }
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.strokeStyle = '#4B6A78';
+            ctx.lineWidth = Math.max(0.8, 1.0 * z);
+            for (let i = 1; i <= 2; i++) {
+              const ang = guardStart + (guardEnd - guardStart) * (i / 3);
+              const pt = drumPt(cFront, ang, drumR * 1.0);
+              ctx.beginPath();
+              ctx.moveTo(cFront.x, cFront.y);
+              ctx.lineTo(pt.x, pt.y);
+              ctx.stroke();
+            }
+
+            ctx.strokeStyle = '#2B3034';
+            ctx.lineWidth = Math.max(1.2, 1.6 * z);
+            ctx.beginPath();
+            ctx.moveTo(cFront.x, cFront.y);
+            for (let i = 0; i <= 8; i++) {
+              const ang = guardStart + (guardEnd - guardStart) * (i / 8);
+              const pt = drumPt(cFront, ang, drumR * 1.04);
+              ctx.lineTo(pt.x, pt.y);
+            }
+            ctx.closePath();
+            ctx.stroke();
+
+            // Center iron hub cap
+            ctx.fillStyle = '#6B6257';
+            ctx.strokeStyle = '#2B251F';
+            ctx.lineWidth = Math.max(0.9, 1.1 * z);
+            ctx.beginPath();
+            ctx.arc(cFront.x, cFront.y - 1.2 * z, 2.8 * z, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
+        };
+
+        const drums = [0.2, 0.52];
+        drums.sort((a, b2) => isoPt(drumLu, a, drumElev).depth - isoPt(drumLu, b2, drumElev).depth);
+        drawSawDrum(drums[0], false);
+        drawSawDrum(drums[1], true);
+      };
+
+      drawYardAndApron();
+      if (chuteBehindShed) {
+        drawLogChuteAndTrestle();
+        drawMillShedAndRoof();
+        drawClerestoryAndSawDrums();
+      } else {
+        drawMillShedAndRoof();
+        drawClerestoryAndSawDrums();
+        drawLogChuteAndTrestle();
+      }
+
+      topLabelY = isoPt(-0.16, vMid, 23).y - 19 * z;
+      break;
+    }
+
+    case 'stone_cutter': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#686E75', '#8E969E');
+      const box = drawIsoBoxTextured(ctx, {
+        cx: sx,
+        cy: sy,
+        wTiles: dispW * 0.78,
+        hTiles: dispH * 0.75,
+        heightPx: 15,
+        z,
+        topCol: '#98A0A8',
+        leftCol: '#767D85',
+        rightCol: '#595F66',
+        texture: 'stone',
+        outline,
+      });
+      drawGableRoof(ctx, box, 7, z, '#5F666E', '#828A94', false);
+      topLabelY = box.topPt.y - 10 * z;
+      break;
+    }
+
+    case 'furnace':
+    case 'iron_smelter':
+    case 'steel_furnace': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#383330', '#544D48');
+      const isPrimitive = b.defId === 'furnace';
+      const isSteel = b.defId === 'steel_furnace';
+
+      // Kiln / Smelter Main Body
+      const box = drawIsoBoxTextured(ctx, {
+        cx: sx - 4 * z,
+        cy: sy + 2 * z,
+        wTiles: dispW * 0.68,
+        hTiles: dispH * 0.68,
+        heightPx: isPrimitive ? 14 : isSteel ? 20 : 17,
+        z,
+        topCol: def.roofColor,
+        leftCol: def.color,
+        rightCol: shadeHex(def.color, -24),
+        texture: isPrimitive ? 'brick' : 'metal',
+        outline,
+      });
+
+      if (isPrimitive) {
+        // Heavy stone foundation trim and iron reinforcing straps
+        ctx.strokeStyle = '#262220';
+        ctx.lineWidth = Math.max(1, 1.8 * z);
+        ctx.beginPath();
+        ctx.moveTo(box.leftPt.x, box.leftPt.y + 4 * z);
+        ctx.lineTo(box.botPt.x, box.botPt.y + 4 * z);
+        ctx.lineTo(box.rightPt.x, box.rightPt.y + 4 * z);
+        ctx.stroke();
+
+        // Arched firebox with glowing orange-yellow hearth flame
+        const fireX = box.botPt.x - 7 * z;
+        const fireY = box.botPt.y + 4 * z;
+        ctx.fillStyle = '#1A1412';
+        ctx.beginPath();
+        ctx.arc(fireX + 3.5 * z, fireY, 4 * z, Math.PI, 0);
+        ctx.lineTo(fireX + 7.5 * z, fireY + 5 * z);
+        ctx.lineTo(fireX - 0.5 * z, fireY + 5 * z);
+        ctx.closePath();
+        ctx.fill();
+
+        if (running) {
+          const flamePulse = 0.75 + Math.sin(timeSec * 9) * 0.25;
+          ctx.fillStyle = `rgba(255, 140, 40, ${flamePulse})`;
+          ctx.beginPath();
+          ctx.ellipse(fireX + 3.5 * z, fireY + 2.5 * z, 3 * z, 2.5 * z, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = `rgba(255, 230, 110, ${flamePulse})`;
+          ctx.beginPath();
+          ctx.arc(fireX + 3.5 * z, fireY + 3.2 * z, 1.5 * z, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Tapered stone chimney with smoke
+        drawChimney(ctx, box.roofCenter.x - 2 * z, box.roofCenter.y - 2 * z, 5, 18, z, running, timeSec, b.x, '#3C3632');
+
+        // Piles of coal & raw ore by the kiln door
+        ctx.fillStyle = '#22252A';
+        ctx.beginPath();
+        ctx.arc(sx + 10 * z, sy + 6 * z, 3 * z, 0, Math.PI * 2);
+        ctx.arc(sx + 13 * z, sy + 7 * z, 2.2 * z, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // High industrial blast cupola + cooling water pipes
+        drawGableRoof(ctx, box, 7, z, '#383E46', def.color, true, false);
+        drawIsoCylinder(ctx, sx + 10 * z, sy - 2 * z, isSteel ? 9 : 8, 4.5, isSteel ? 28 : 23, z, '#4F555E', '#6B737E', 5);
+
+        // Molten metal runoff trough
+        if (running) {
+          const molten = 0.8 + Math.sin(timeSec * 8) * 0.2;
+          ctx.strokeStyle = `rgba(255, 110, 30, ${molten})`;
+          ctx.lineWidth = Math.max(1.8, 2.5 * z);
+          ctx.beginPath();
+          ctx.moveTo(sx + 8 * z, sy + 6 * z);
+          ctx.lineTo(sx + 16 * z, sy + 10 * z);
+          ctx.stroke();
+          ctx.fillStyle = `rgba(255, 210, 80, ${molten})`;
+          ctx.fillRect(sx + 15 * z, sy + 8.5 * z, 3.5 * z, 3.5 * z);
+        }
+
+        // Twin exhaust chimneys puffing industrial smog
+        drawChimney(ctx, box.roofCenter.x - 4 * z, box.roofCenter.y - 4 * z, 4.5, 18, z, running, timeSec, b.x, '#2A2E35');
+        drawChimney(ctx, sx + 10 * z, sy - 26 * z, 3.5, 10, z, running, timeSec, b.x + 3, '#353B44');
+      }
+
+      topLabelY = sy - 40 * z;
+      break;
+    }
+
+    case 'brickworks':
+    case 'glass_factory': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#5E534C', '#827369');
+      const box = drawIsoBoxTextured(ctx, {
+        cx: sx - 4 * z,
+        cy: sy + 1 * z,
+        wTiles: dispW * 0.68,
+        hTiles: dispH * 0.72,
+        heightPx: 14,
+        z,
+        topCol: def.roofColor,
+        leftCol: def.color,
+        rightCol: shadeHex(def.color, -20),
+        texture: b.defId === 'glass_factory' ? 'glass' : 'brick',
+        outline,
+      });
+      drawGableRoof(ctx, box, 8, z, def.roofColor, def.color, true);
+      // Beehive brick kiln beside hall
+      drawIsoCylinder(
+        ctx,
+        sx + 10 * z,
+        sy + 2 * z,
+        7.5,
+        4,
+        11,
+        z,
+        b.defId === 'glass_factory' ? '#58788C' : '#9C4B38',
+        '#B55C45',
+        7
+      );
+      drawChimney(ctx, sx + 8 * z, sy - 14 * z, 3.5, 10, z, running, timeSec, b.y);
+      topLabelY = box.topPt.y - 12 * z;
+      break;
+    }
+
+    case 'oil_refinery':
+    case 'chemical_plant': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#434B54', '#687482');
+      const box = drawIsoBoxTextured(ctx, {
+        cx: sx - 8 * z,
+        cy: sy + 2 * z,
+        wTiles: dispW * 0.52,
+        hTiles: dispH * 0.65,
+        heightPx: 16,
+        z,
+        topCol: def.roofColor,
+        leftCol: def.color,
+        rightCol: shadeHex(def.color, -22),
+        texture: 'metal',
+        outline,
+      });
+      // Twin distillation columns + spherical chemical tank
+      drawIsoCylinder(ctx, sx + 10 * z, sy - 2 * z, 5, 3, 28, z, '#7B8794', '#A2B0BF', 3);
+      drawIsoCylinder(ctx, sx + 18 * z, sy + 2 * z, 4.5, 2.6, 22, z, '#697582', '#8D9AA8', 3);
+      if (running) {
+        ctx.fillStyle = '#F59E0B';
+        ctx.beginPath();
+        ctx.arc(sx + 10 * z, sy - 35 * z, (2.5 + Math.sin(timeSec * 12) * 0.8) * z, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      topLabelY = sy - 38 * z;
+      break;
+    }
+
+    case 'textile_mill':
+    case 'clothing_factory':
+    case 'machinery_factory': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#4C5259', '#6F7882');
+      const box = drawIsoBoxTextured(ctx, {
+        cx: sx,
+        cy: sy,
+        wTiles: dispW * 0.86,
+        hTiles: dispH * 0.82,
+        heightPx: 17,
+        z,
+        topCol: def.roofColor,
+        leftCol: def.color,
+        rightCol: shadeHex(def.color, -22),
+        texture: b.defId === 'machinery_factory' ? 'metal' : 'brick',
+        outline,
+      });
+      drawSawtoothRoof(ctx, box, z, shadeHex(def.roofColor, -18));
+      drawChimney(ctx, box.topPt.x + 6 * z, box.topPt.y + 4 * z, 4, 14, z, running, timeSec, b.x);
+      drawWindowRow(ctx, box.leftPt.x, box.leftPt.y, box.botPt.x, box.botPt.y, 3, 5, 3.5, 4.5, z, running);
+      topLabelY = box.topPt.y - 16 * z;
+      break;
+    }
+
+    case 'food_processing_facility':
+    case 'tool_workshop':
+    case 'furniture_factory':
+    case 'construction_materials_factory':
+    case 'electronics_factory':
+    case 'vehicle_factory':
+    case 'advanced_component_factory': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#464D56', '#6C7682');
+      const tex: WallTexture =
+        b.defId === 'electronics_factory' || b.defId === 'advanced_component_factory'
+          ? 'glass'
+          : b.defId === 'furniture_factory'
+          ? 'wood'
+          : b.defId === 'vehicle_factory'
+          ? 'metal'
+          : 'brick';
+      const hPx = b.defId === 'advanced_component_factory' || b.defId === 'vehicle_factory' ? 22 : 17;
+      const box = drawIsoBoxTextured(ctx, {
+        cx: sx,
+        cy: sy,
+        wTiles: dispW * 0.86,
+        hTiles: dispH * 0.84,
+        heightPx: hPx,
+        z,
+        topCol: def.roofColor,
+        leftCol: def.color,
+        rightCol: shadeHex(def.color, -22),
+        texture: tex,
+        outline,
+      });
+      if (b.defId === 'furniture_factory' || b.defId === 'tool_workshop') {
+        drawGableRoof(ctx, box, 8, z, def.roofColor, def.color, true);
+      } else if (b.defId === 'advanced_component_factory') {
+        drawIsoCylinder(ctx, box.roofCenter.x, box.roofCenter.y, 12, 6, 8, z, '#5D6C82', '#7DB9DE', 5);
+      } else {
+        drawSawtoothRoof(ctx, box, z, shadeHex(def.roofColor, -15));
+      }
+      drawWindowRow(ctx, box.leftPt.x, box.leftPt.y, box.botPt.x, box.botPt.y, 3, 5, 4, 4.5, z, running);
+      drawWindowRow(ctx, box.botPt.x, box.botPt.y, box.rightPt.x, box.rightPt.y, 2, 5, 4, 4.5, z, running);
+      topLabelY = box.topPt.y - 14 * z;
+      break;
+    }
+
+    // --- AGRICULTURE ---
+    case 'wheat_farm':
+    case 'vegetable_farm':
+    case 'large_automated_farm': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#5E4B32', '#7D6646');
+      // Ploughed crop rows across the field
+      const cropCol = b.defId === 'vegetable_farm' ? '#589C46' : '#D9AE48';
+      ctx.strokeStyle = cropCol;
+      ctx.lineWidth = Math.max(1.5, 2.4 * z);
+      for (let r = -2; r <= 2; r++) {
+        const ox = r * 7 * z;
+        const oy = r * 3.5 * z;
+        ctx.beginPath();
+        ctx.moveTo(sx - 18 * z + ox, sy + oy);
+        ctx.lineTo(sx + 8 * z + ox, sy - 13 * z + oy);
+        ctx.stroke();
+      }
+      // Corner timber barn
+      const barn = drawIsoBoxTextured(ctx, {
+        cx: sx - 12 * z,
+        cy: sy - 8 * z,
+        wTiles: 0.8,
+        hTiles: 0.75,
+        heightPx: 11,
+        z,
+        topCol: '#A8523E',
+        leftCol: '#8A4232',
+        rightCol: '#693124',
+        texture: 'wood',
+        outline,
+      });
+      drawGableRoof(ctx, barn, 7, z, '#B85A44', '#8A4232', true);
+      if (b.defId === 'large_automated_farm') {
+        drawIsoCylinder(ctx, sx + 14 * z, sy - 10 * z, 6, 3.2, 20, z, '#9BA4AD', '#CFD6DE', 5);
+      }
+      topLabelY = barn.topPt.y - 10 * z;
+      break;
+    }
+
+    case 'fruit_orchard': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#4E733B', '#6A9450');
+      // Neat grid of fruit trees
+      const treePts = [
+        [-12, -4],
+        [4, -10],
+        [-4, 4],
+        [12, -2],
+      ];
+      for (const [tx, ty] of treePts) {
+        const px = sx + tx * z;
+        const py = sy + ty * z;
+        ctx.fillStyle = '#5C3D28';
+        ctx.fillRect(px - 1.5 * z, py - 6 * z, 3 * z, 7 * z);
+        ctx.fillStyle = '#3E7A3E';
+        ctx.beginPath();
+        ctx.arc(px, py - 10 * z, 6.5 * z, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#D9534F';
+        ctx.beginPath();
+        ctx.arc(px - 2 * z, py - 11 * z, 1.4 * z, 0, Math.PI * 2);
+        ctx.arc(px + 2.5 * z, py - 9 * z, 1.4 * z, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      topLabelY = sy - 22 * z;
+      break;
+    }
+
+    case 'livestock_farm':
+    case 'dairy_farm': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#5B7842', '#826A4E');
+      const barn = drawIsoBoxTextured(ctx, {
+        cx: sx - 8 * z,
+        cy: sy - 6 * z,
+        wTiles: 0.95,
+        hTiles: 0.85,
+        heightPx: 13,
+        z,
+        topCol: b.defId === 'dairy_farm' ? '#C7C1B5' : '#964C3A',
+        leftCol: b.defId === 'dairy_farm' ? '#8C857A' : '#783B2D',
+        rightCol: b.defId === 'dairy_farm' ? '#6B655C' : '#592B20',
+        texture: 'wood',
+        outline,
+      });
+      drawGableRoof(ctx, barn, 8, z, '#8F4938', '#C7C1B5', true);
+      // Grazing cows/livestock dots in pasture
+      for (const [cxOff, cyOff] of [
+        [10, 4],
+        [16, -2],
+        [4, 8],
+      ]) {
+        ctx.fillStyle = b.defId === 'dairy_farm' ? '#F4F1EA' : '#7D5438';
+        ctx.fillRect(sx + cxOff * z, sy + cyOff * z, 4 * z, 2.8 * z);
+      }
+      topLabelY = barn.topPt.y - 10 * z;
+      break;
+    }
+
+    case 'mill': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#584C3C', '#786852');
+      // Octagonal dressed-stone windmill tower with tapered profile
+      drawIsoCylinder(ctx, sx, sy + 3 * z, 12, 6.5, 26, z, '#C4B9A5', '#7A5438', 9);
+
+      // Wooden observation gallery & balcony ring
+      ctx.strokeStyle = '#4A3220';
+      ctx.lineWidth = Math.max(1.2, 1.8 * z);
+      ctx.beginPath();
+      ctx.ellipse(sx, sy - 14 * z, 13 * z, 7 * z, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Conical cap roof with iron weather vane
+      ctx.fillStyle = '#6E482C';
+      ctx.beginPath();
+      ctx.moveTo(sx - 9 * z, sy - 17 * z);
+      ctx.lineTo(sx, sy - 28 * z);
+      ctx.lineTo(sx + 9 * z, sy - 17 * z);
+      ctx.closePath();
+      ctx.fill();
+
+      // Spinning 4-blade canvas sails with wooden lattice framing
+      ctx.save();
+      ctx.translate(sx, sy - 20 * z);
+      ctx.rotate(running ? timeSec * 1.8 : 0.4);
+      // Central iron axle hub
+      ctx.fillStyle = '#261F1A';
+      ctx.beginPath();
+      ctx.arc(0, 0, 3 * z, 0, Math.PI * 2);
+      ctx.fill();
+
+      for (let i = 0; i < 4; i++) {
+        ctx.rotate(Math.PI / 2);
+        // Spar
+        ctx.strokeStyle = '#4D321D';
+        ctx.lineWidth = Math.max(1.4, 2.2 * z);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(0, -18 * z);
+        ctx.stroke();
+
+        // Canvas sail sheet
+        ctx.fillStyle = 'rgba(244, 241, 234, 0.88)';
+        ctx.fillRect(1.0 * z, -17 * z, 4.5 * z, 13 * z);
+
+        // Lattice cross ribs
+        ctx.strokeStyle = 'rgba(60, 40, 24, 0.65)';
+        ctx.lineWidth = Math.max(0.6, 0.9 * z);
+        for (let r = 0; r < 4; r++) {
+          const ry = -16 * z + r * 3.5 * z;
+          ctx.beginPath();
+          ctx.moveTo(1.0 * z, ry);
+          ctx.lineTo(5.5 * z, ry);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+
+      // Sacks of grain / flour on wooden pallet outside
+      ctx.fillStyle = '#E6DCB8';
+      ctx.beginPath();
+      ctx.ellipse(sx + 9 * z, sy + 7 * z, 3 * z, 2 * z, 0, 0, Math.PI * 2);
+      ctx.ellipse(sx + 12 * z, sy + 8 * z, 2.5 * z, 1.8 * z, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      topLabelY = sy - 42 * z;
+      break;
+    }
+
+    case 'bakery':
+    case 'butcher': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#584C3C', '#786852');
+      const box = drawIsoBoxTextured(ctx, {
+        cx: sx,
+        cy: sy,
+        wTiles: dispW * 0.78,
+        hTiles: dispH * 0.78,
+        heightPx: 16,
+        z,
+        topCol: def.roofColor,
+        leftCol: def.color,
+        rightCol: shadeHex(def.color, -22),
+        texture: 'brick',
+        outline,
+      });
+      // Warm terracotta gable roof
+      drawGableRoof(ctx, box, 8.5, z, '#A6543D', def.color, true);
+
+      // Outdoor curved brick bread oven attached to side wall
+      const ovenX = box.rightPt.x - 2 * z;
+      const ovenY = box.rightPt.y + 2 * z;
+      ctx.fillStyle = '#7A4535';
+      ctx.beginPath();
+      ctx.arc(ovenX, ovenY - 2 * z, 5 * z, Math.PI, 0);
+      ctx.lineTo(ovenX + 5 * z, ovenY + 3 * z);
+      ctx.lineTo(ovenX - 5 * z, ovenY + 3 * z);
+      ctx.closePath();
+      ctx.fill();
+
+      // Glowing oven opening with bread loaves
+      if (running) {
+        const ovenGlow = 0.7 + Math.sin(timeSec * 7) * 0.3;
+        ctx.fillStyle = `rgba(255, 140, 40, ${ovenGlow})`;
+        ctx.fillRect(ovenX - 2.5 * z, ovenY - 1 * z, 5 * z, 3 * z);
+      }
+
+      // Stone chimney with rising bakery smoke
+      drawChimney(ctx, box.roofCenter.x + 3 * z, box.roofCenter.y - 3 * z, 4, 13, z, running, timeSec, b.x, '#4A4036');
+
+      // Lit bakery shop windows
+      drawWindowRow(ctx, box.leftPt.x, box.leftPt.y, box.botPt.x, box.botPt.y, 2, 5, 4, 4, z, true);
+
+      // Wooden flour crates by the door
+      ctx.fillStyle = '#6E482C';
+      ctx.fillRect(box.botPt.x - 8 * z, box.botPt.y + 4 * z, 4 * z, 3.5 * z);
+
+      topLabelY = box.topPt.y - 12 * z;
+      break;
+    }
+
+    case 'greenhouse': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#4E6E4A', '#73827A');
+      const box = drawIsoBoxTextured(ctx, {
+        cx: sx,
+        cy: sy,
+        wTiles: dispW * 0.84,
+        hTiles: dispH * 0.84,
+        heightPx: 14,
+        z,
+        topCol: '#9FD0DE',
+        leftCol: '#699DAE',
+        rightCol: '#527E8C',
+        texture: 'glass',
+        outline,
+      });
+      drawGableRoof(ctx, box, 8, z, '#B6E0EB', '#7CAEC0', true, false);
+      topLabelY = box.topPt.y - 10 * z;
+      break;
+    }
+
+    // --- STORAGE ---
+    case 'grain_silo': {
+      drawPad(ctx, sx, sy, 1, 1, z, '#5B5952', '#7D7A70');
+      drawIsoCylinder(ctx, sx, sy + 2 * z, 11, 5.8, 26, z, '#B5AA96', '#D4C8B2', 8);
+      topLabelY = sy - 35 * z;
+      break;
+    }
+
+    case 'liquid_storage_tank': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#4D555E', '#6D7885');
+      drawIsoCylinder(ctx, sx, sy + 4 * z, 18, 9.5, 22, z, '#B8C2CC', '#DCE2E8', 4);
+      topLabelY = sy - 28 * z;
+      break;
+    }
+
+    case 'small_warehouse':
+    case 'large_warehouse':
+    case 'industrial_storage':
+    case 'refrigerated_storage':
+    case 'distribution_center': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#4E4B47', '#736D66');
+      const box = drawIsoBoxTextured(ctx, {
+        cx: sx,
+        cy: sy,
+        wTiles: dispW * 0.86,
+        hTiles: dispH * 0.82,
+        heightPx: b.defId === 'industrial_storage' ? 24 : 18,
+        z,
+        topCol: def.roofColor,
+        leftCol: def.color,
+        rightCol: shadeHex(def.color, -22),
+        texture: b.defId === 'small_warehouse' ? 'wood' : 'metal',
+        outline,
+      });
+      drawGableRoof(ctx, box, 8, z, def.roofColor, def.color, true);
+      // Loading bay shutter doors
+      ctx.fillStyle = '#2B333E';
+      ctx.fillRect(box.botPt.x - 10 * z, box.botPt.y + 5 * z, 7 * z, 9 * z);
+      ctx.fillRect(box.botPt.x + 3 * z, box.botPt.y + 5 * z, 7 * z, 9 * z);
+      topLabelY = box.topPt.y - 10 * z;
+      break;
+    }
+
+    // --- RAIL STATION ---
+    case 'train_station': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#5E554B', '#8C7D6B');
+      // Track through platform
+      ctx.strokeStyle = '#B8C1CC';
+      ctx.lineWidth = Math.max(1.5, 2 * z);
+      ctx.beginPath();
+      ctx.moveTo(sx - 24 * z, sy - 6 * z);
+      ctx.lineTo(sx + 24 * z, sy + 18 * z);
+      ctx.stroke();
+
+      const depot = drawIsoBoxTextured(ctx, {
+        cx: sx - 6 * z,
+        cy: sy - 6 * z,
+        wTiles: 1.2,
+        hTiles: 0.8,
+        heightPx: 16,
+        z,
+        topCol: '#8F624D',
+        leftCol: '#69493A',
+        rightCol: '#4F362B',
+        texture: 'brick',
+        outline,
+      });
+      drawGableRoof(ctx, depot, 9, z, '#9E6B52', '#69493A', true);
+      drawWindowRow(ctx, depot.leftPt.x, depot.leftPt.y, depot.botPt.x, depot.botPt.y, 3, 5, 3.5, 4.5, z, true);
+      topLabelY = depot.topPt.y - 12 * z;
+      break;
+    }
+
+    // --- RESIDENTIAL ---
+    case 'small_house':
+    case 'medium_house':
+    case 'worker_housing':
+    case 'large_house': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#4B593C', '#695846');
+      const isSmall = b.defId === 'small_house';
+      const isLarge = b.defId === 'large_house';
+      const hPx = isLarge ? 19 : isSmall ? 13 : 15;
+
+      const box = drawIsoBoxTextured(ctx, {
+        cx: sx,
+        cy: sy,
+        wTiles: dispW * 0.72,
+        hTiles: dispH * 0.72,
+        heightPx: hPx,
+        z,
+        topCol: def.roofColor,
+        leftCol: def.color,
+        rightCol: shadeHex(def.color, -18),
+        texture: isSmall ? 'wood' : 'brick',
+        outline,
+      });
+
+      // Pitched shingle / slate roof
+      drawGableRoof(ctx, box, isSmall ? 8.5 : 10, z, def.roofColor, def.color, true);
+
+      // Cobblestone chimney with cozy wood smoke
+      drawChimney(ctx, box.roofCenter.x + (isSmall ? 2 : 4) * z, box.roofCenter.y - 3 * z, 3.2, 9, z, true, timeSec, b.x);
+
+      // Warm glowing evening windows
+      drawWindowRow(ctx, box.leftPt.x, box.leftPt.y, box.botPt.x, box.botPt.y, 2, 4, 3.5, 4, z, true);
+      drawWindowRow(ctx, box.botPt.x, box.botPt.y, box.rightPt.x, box.rightPt.y, 2, 4, 3.5, 4, z, true);
+
+      // Small wooden front entrance step & flower planter box
+      ctx.fillStyle = '#6E482C';
+      ctx.fillRect(box.botPt.x - 2 * z, box.botPt.y + 4 * z, 4 * z, 2 * z);
+      if (isSmall) {
+        ctx.fillStyle = '#86B88A';
+        ctx.fillRect(box.botPt.x - 7 * z, box.botPt.y + 1 * z, 3 * z, 1.5 * z);
+      }
+
+      topLabelY = box.topPt.y - 12 * z;
+      break;
+    }
+
+    case 'apartment_building':
+    case 'advanced_residential_complex': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#444B53', '#68727E');
+      const isAdvanced = b.defId === 'advanced_residential_complex';
+      const hPx = isAdvanced ? 44 : 32;
+
+      const box = drawIsoBoxTextured(ctx, {
+        cx: sx,
+        cy: sy,
+        wTiles: dispW * 0.78,
+        hTiles: dispH * 0.78,
+        heightPx: hPx,
+        z,
+        topCol: def.roofColor,
+        leftCol: def.color,
+        rightCol: shadeHex(def.color, -22),
+        texture: isAdvanced ? 'glass' : 'brick',
+        outline,
+      });
+
+      // Rooftop industrial wooden water tank on timber stilts
+      const tankX = box.roofCenter.x - 2 * z;
+      const tankY = box.roofCenter.y - 4 * z;
+      // Stilt legs
+      ctx.strokeStyle = '#281E16';
+      ctx.lineWidth = Math.max(0.8, 1.2 * z);
+      ctx.beginPath();
+      ctx.moveTo(tankX - 4 * z, tankY + 4 * z);
+      ctx.lineTo(tankX - 4 * z, tankY + 1 * z);
+      ctx.moveTo(tankX + 4 * z, tankY + 4 * z);
+      ctx.lineTo(tankX + 4 * z, tankY + 1 * z);
+      ctx.stroke();
+      // Wooden vat cylinder
+      drawIsoCylinder(ctx, tankX, tankY - 1 * z, 6, 3.2, 9, z, '#8C6747', '#5C4028', 4);
+
+      // Multi-story warm apartment windows
+      const floors = isAdvanced ? 4 : 3;
+      for (let f = 0; f < floors; f++) {
+        drawWindowRow(ctx, box.leftPt.x, box.leftPt.y, box.botPt.x, box.botPt.y, 3, 4 + f * 7, 3.5, 4, z, true);
+        drawWindowRow(ctx, box.botPt.x, box.botPt.y, box.rightPt.x, box.rightPt.y, 3, 4 + f * 7, 3.5, 4, z, true);
+      }
+
+      // Exterior iron fire escape ladder on left side wall
+      ctx.strokeStyle = 'rgba(20, 24, 30, 0.75)';
+      ctx.lineWidth = Math.max(0.8, 1.1 * z);
+      ctx.beginPath();
+      ctx.moveTo(box.leftPt.x + 3 * z, box.leftPt.y + 4 * z);
+      ctx.lineTo(box.leftPt.x + 3 * z, box.leftPt.y + hPx * z - 2 * z);
+      ctx.moveTo(box.leftPt.x + 6 * z, box.leftPt.y + 4 * z);
+      ctx.lineTo(box.leftPt.x + 6 * z, box.leftPt.y + hPx * z - 2 * z);
+      for (let r = 0; r < 6; r++) {
+        const ry = box.leftPt.y + 6 * z + r * 4 * z;
+        ctx.moveTo(box.leftPt.x + 3 * z, ry);
+        ctx.lineTo(box.leftPt.x + 6 * z, ry);
+      }
+      ctx.stroke();
+
+      topLabelY = box.topPt.y - 18 * z;
+      break;
+    }
+
+    // --- COMMERCIAL ---
+    case 'market': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#7D705F', '#9C8D79');
+      // Colorful market stalls
+      const stalls: [number, number, string][] = [
+        [-10, -4, '#C45A45'],
+        [8, -8, '#D49B38'],
+        [-6, 6, '#4D7EA8'],
+        [10, 4, '#5E9154'],
+      ];
+      for (const [ox, oy, col] of stalls) {
+        const st = drawIsoBoxTextured(ctx, {
+          cx: sx + ox * z,
+          cy: sy + oy * z,
+          wTiles: 0.65,
+          hTiles: 0.55,
+          heightPx: 7,
+          z,
+          topCol: col,
+          leftCol: '#8C7052',
+          rightCol: '#69533C',
+          texture: 'wood',
+          noShadow: true,
+        });
+        drawGableRoof(ctx, st, 4, z, col, '#E8E2D5', true, false);
+      }
+      topLabelY = sy - 20 * z;
+      break;
+    }
+
+    case 'general_store':
+    case 'bakery_shop':
+    case 'grocery_store':
+    case 'furniture_store':
+    case 'clothing_store':
+    case 'shopping_center': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#69625A', '#8C8378');
+      const box = drawIsoBoxTextured(ctx, {
+        cx: sx,
+        cy: sy,
+        wTiles: dispW * 0.8,
+        hTiles: dispH * 0.78,
+        heightPx: b.defId === 'shopping_center' ? 22 : 14,
+        z,
+        topCol: def.roofColor,
+        leftCol: def.color,
+        rightCol: shadeHex(def.color, -20),
+        texture: b.defId === 'shopping_center' ? 'glass' : 'brick',
+        outline,
+      });
+      drawGableRoof(ctx, box, 7, z, def.roofColor, def.color, true);
+      // Striped shop awning
+      ctx.fillStyle = def.accentColor;
+      ctx.fillRect(box.leftPt.x + 3 * z, box.leftPt.y + 8 * z, (box.botPt.x - box.leftPt.x) * 0.8, 3 * z);
+      drawWindowRow(ctx, box.leftPt.x, box.leftPt.y, box.botPt.x, box.botPt.y, 2, 3, 4.5, 4.5, z, true);
+      topLabelY = box.topPt.y - 10 * z;
+      break;
+    }
+
+    // --- INFRASTRUCTURE ---
+    case 'coal_power_plant':
+    case 'advanced_power_plant': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#43484F', '#666E78');
+      const hall = drawIsoBoxTextured(ctx, {
+        cx: sx - 8 * z,
+        cy: sy + 2 * z,
+        wTiles: dispW * 0.56,
+        hTiles: dispH * 0.7,
+        heightPx: 18,
+        z,
+        topCol: def.roofColor,
+        leftCol: def.color,
+        rightCol: shadeHex(def.color, -22),
+        texture: 'brick',
+        outline,
+      });
+      drawGableRoof(ctx, hall, 6, z, '#5B626B', def.color, true, false);
+      // Twin cooling towers
+      drawIsoCylinder(ctx, sx + 12 * z, sy - 4 * z, 7.5, 4, 24, z, '#8C949E', '#5E656E');
+      drawChimney(ctx, hall.roofCenter.x, hall.roofCenter.y, 4.5, 18, z, true, timeSec, b.x);
+      topLabelY = sy - 38 * z;
+      break;
+    }
+
+    case 'wind_turbine': {
+      drawPad(ctx, sx, sy, 1, 1, z, '#5E6E58', '#7D8F76');
+      // Tapered tower
+      ctx.fillStyle = '#DCE2E8';
+      ctx.beginPath();
+      ctx.moveTo(sx - 3.5 * z, sy);
+      ctx.lineTo(sx - 1.5 * z, sy - 38 * z);
+      ctx.lineTo(sx + 1.5 * z, sy - 38 * z);
+      ctx.lineTo(sx + 3.5 * z, sy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.save();
+      ctx.translate(sx, sy - 38 * z);
+      ctx.rotate(timeSec * 3.2);
+      ctx.strokeStyle = '#F4F1EA';
+      ctx.lineWidth = Math.max(1.8, 2.5 * z);
+      for (let a = 0; a < 3; a++) {
+        ctx.rotate((Math.PI * 2) / 3);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(0, -15 * z);
+        ctx.stroke();
+      }
+      ctx.restore();
+      topLabelY = sy - 54 * z;
+      break;
+    }
+
+    case 'solar_panel': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#4E5863', '#6E7A87');
+      for (let r = 0; r < 2; r++) {
+        for (let c = 0; c < 2; c++) {
+          const px = sx + (c - 0.5) * 18 * z - (r - 0.5) * 10 * z;
+          const py = sy + (c - 0.5) * 9 * z + (r - 0.5) * 6 * z;
+          drawIsoBoxTextured(ctx, {
+            cx: px,
+            cy: py,
+            wTiles: 0.6,
+            hTiles: 0.5,
+            heightPx: 4,
+            z,
+            topCol: '#2F5B8C',
+            leftCol: '#4B5561',
+            rightCol: '#363E47',
+            texture: 'glass',
+            noShadow: true,
+          });
+        }
+      }
+      topLabelY = sy - 18 * z;
+      break;
+    }
+
+    case 'water_wheel': {
+      const hx = waterWheelPos ? waterWheelPos.hx : sx - 14 * z;
+      const hy = waterWheelPos ? waterWheelPos.hy : sy - 7 * z;
+      const wx = waterWheelPos ? waterWheelPos.wx : sx + 14 * z;
+      const wy = waterWheelPos ? waterWheelPos.wy : sy + 7 * z;
+      const inWater = waterWheelPos ? waterWheelPos.inWater : true;
+      const spinning = inWater && running;
+
+      // Isometric axis vector from house to wheel
+      const ddx = wx - hx;
+      const ddy = wy - hy;
+      const sameSign = ddx * ddy >= 0;
+      // Wheel plane horizontal tangent (perpendicular iso diagonal)
+      const perpX = 0.894;
+      const perpY = sameSign ? -0.447 : 0.447;
+      // Axle direction normalized with positive downward y so back->front rim order is always right
+      const axX = sameSign ? 0.894 : -0.894;
+      const axY = 0.447;
+
+      const wheelCx = wx;
+      const wheelCy = wy - 5.5 * z;
+      const R = 13.5 * z;
+      const rInner = 9.2 * z;
+      const halfThick = 3.8 * z;
+      const spinAngle = spinning ? timeSec * 2.2 : 0.35;
+
+      const drawHousePart = () => {
+        drawPad(ctx, hx, hy, 1, 1, z, '#5B503E', '#786850');
+        const box = drawIsoBoxTextured(ctx, {
+          cx: hx,
+          cy: hy,
+          wTiles: 0.74,
+          hTiles: 0.74,
+          heightPx: 14,
+          z,
+          topCol: '#A8754E',
+          leftCol: '#8A5A36',
+          rightCol: '#694326',
+          texture: 'brick',
+          outline,
+        });
+        drawGableRoof(ctx, box, 8, z, '#7D5438', '#5E3D26', !sameSign);
+        // Brass/copper generator dynamo housing & insulator on roof
+        drawIsoCylinder(
+          ctx,
+          box.roofCenter.x + 3 * z,
+          box.roofCenter.y - 2 * z,
+          3.4,
+          1.9,
+          5.5,
+          z,
+          '#9E6B3B',
+          '#E5B756'
+        );
+        ctx.fillStyle = spinning ? '#F5C969' : '#7A8694';
+        ctx.beginPath();
+        ctx.arc(box.roofCenter.x + 3 * z, box.roofCenter.y - 8 * z, 1.8 * z, 0, Math.PI * 2);
+        ctx.fill();
+        return box.topPt.y - 12 * z;
+      };
+
+      const drawAxleShaft = () => {
+        const startX = hx + ddx * 0.28;
+        const startY = hy + ddy * 0.28 - 6 * z;
+        ctx.strokeStyle = '#2B3138';
+        ctx.lineWidth = Math.max(2.6, 3.8 * z);
+        ctx.beginPath();
+        ctx.moveTo(startX, startY);
+        ctx.lineTo(wheelCx, wheelCy);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#6B7682';
+        ctx.lineWidth = Math.max(1.4, 2.0 * z);
+        ctx.beginPath();
+        ctx.moveTo(startX, startY);
+        ctx.lineTo(wheelCx, wheelCy);
+        ctx.stroke();
+      };
+
+      const drawWheelPart = () => {
+        // Animated water wake & ripples around the wheel when in water
+        if (inWater) {
+          const pulse = spinning ? (timeSec * 1.4) % 1 : 0;
+          ctx.strokeStyle = `rgba(176, 226, 255, ${spinning ? 0.55 - pulse * 0.35 : 0.25})`;
+          ctx.lineWidth = Math.max(1, 1.3 * z);
+          ctx.beginPath();
+          ctx.ellipse(
+            wx,
+            wy + 1.5 * z,
+            (11 + pulse * 5) * z,
+            (5.5 + pulse * 2.5) * z,
+            0,
+            0,
+            Math.PI * 2
+          );
+          ctx.stroke();
+
+          if (spinning) {
+            // Secondary ripple
+            const p2 = (pulse + 0.5) % 1;
+            ctx.strokeStyle = `rgba(210, 240, 255, ${0.48 - p2 * 0.35})`;
+            ctx.beginPath();
+            ctx.ellipse(
+              wx,
+              wy + 1.5 * z,
+              (10 + p2 * 6) * z,
+              (5 + p2 * 3) * z,
+              0,
+              0,
+              Math.PI * 2
+            );
+            ctx.stroke();
+          }
+        }
+
+        const backCx = wheelCx - axX * halfThick;
+        const backCy = wheelCy - axY * halfThick;
+        const frontCx = wheelCx + axX * halfThick;
+        const frontCy = wheelCy + axY * halfThick;
+
+        const rimPt = (cx0: number, cy0: number, ang: number, rad: number) => ({
+          x: cx0 + Math.cos(ang) * rad * perpX,
+          y: cy0 + Math.cos(ang) * rad * perpY - Math.sin(ang) * rad,
+        });
+
+        const drawWheelFace = (cx0: number, cy0: number, timberCol: string, rimCol: string) => {
+          // 8 radial spokes
+          ctx.strokeStyle = timberCol;
+          ctx.lineWidth = Math.max(1.4, 2.0 * z);
+          for (let i = 0; i < 8; i++) {
+            const a = spinAngle + (i * Math.PI) / 4;
+            const pOut = rimPt(cx0, cy0, a, R * 0.92);
+            ctx.beginPath();
+            ctx.moveTo(cx0, cy0);
+            ctx.lineTo(pOut.x, pOut.y);
+            ctx.stroke();
+          }
+
+          // Outer wheel ring (sampled 24-gon in isometric 3D projection)
+          ctx.strokeStyle = rimCol;
+          ctx.lineWidth = Math.max(2, 2.8 * z);
+          ctx.beginPath();
+          for (let s = 0; s <= 24; s++) {
+            const a = (s / 24) * Math.PI * 2;
+            const p = rimPt(cx0, cy0, a, R);
+            if (s === 0) ctx.moveTo(p.x, p.y);
+            else ctx.lineTo(p.x, p.y);
+          }
+          ctx.stroke();
+
+          ctx.strokeStyle = timberCol;
+          ctx.lineWidth = Math.max(1.2, 1.8 * z);
+          ctx.beginPath();
+          for (let s = 0; s <= 24; s++) {
+            const a = (s / 24) * Math.PI * 2;
+            const p = rimPt(cx0, cy0, a, R * 0.84);
+            if (s === 0) ctx.moveTo(p.x, p.y);
+            else ctx.lineTo(p.x, p.y);
+          }
+          ctx.stroke();
+        };
+
+        // 1. Back wheel rim & spokes
+        drawWheelFace(backCx, backCy, '#5E3B22', '#3B424A');
+
+        // 2. 8 wooden paddle blades spanning between back and front rims
+        for (let i = 0; i < 8; i++) {
+          const a = spinAngle + (i * Math.PI) / 4;
+          const bOut = rimPt(backCx, backCy, a, R);
+          const bIn = rimPt(backCx, backCy, a, rInner);
+          const fOut = rimPt(frontCx, frontCy, a, R);
+          const fIn = rimPt(frontCx, frontCy, a, rInner);
+
+          const dipped = bOut.y > wy - 1 * z || fOut.y > wy - 1 * z;
+          ctx.fillStyle = dipped ? '#6B4326' : '#9E6B40';
+          ctx.strokeStyle = '#2B1B10';
+          ctx.lineWidth = Math.max(0.8, 1.0 * z);
+          ctx.beginPath();
+          ctx.moveTo(bOut.x, bOut.y);
+          ctx.lineTo(fOut.x, fOut.y);
+          ctx.lineTo(fIn.x, fIn.y);
+          ctx.lineTo(bIn.x, bIn.y);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+
+        // 3. Front wheel rim & spokes
+        drawWheelFace(frontCx, frontCy, '#A8754E', '#4F5963');
+
+        // 4. Water surface splash & submersion mask over the lower arc in river water
+        if (inWater) {
+          ctx.fillStyle = 'rgba(42, 102, 146, 0.56)';
+          ctx.beginPath();
+          ctx.ellipse(wx, wy + 4.5 * z, 14 * z, 6.2 * z, 0, 0, Math.PI);
+          ctx.fill();
+
+          // Churning whitewater foam streaks where paddles cut the water
+          ctx.strokeStyle = spinning ? 'rgba(218, 244, 255, 0.85)' : 'rgba(175, 222, 248, 0.45)';
+          ctx.lineWidth = Math.max(1.2, 1.7 * z);
+          const foamShift = spinning ? Math.sin(timeSec * 8) * 1.5 * z : 0;
+          ctx.beginPath();
+          ctx.moveTo(wx - 10 * z, wy + 2.5 * z + foamShift * 0.4);
+          ctx.quadraticCurveTo(wx, wy + 4.2 * z - foamShift * 0.3, wx + 10 * z, wy + 2.2 * z);
+          ctx.stroke();
+
+          if (spinning) {
+            ctx.fillStyle = 'rgba(230, 248, 255, 0.85)';
+            for (let d = 0; d < 3; d++) {
+              const phase = (timeSec * 3.6 + d * 0.33) % 1;
+              const dropX = wx + (d - 1) * 5.5 * z + Math.sin(timeSec * 4 + d) * 2 * z;
+              const dropY = wy + 1 * z - Math.sin(phase * Math.PI) * 5 * z;
+              ctx.beginPath();
+              ctx.arc(dropX, dropY, 1.1 * z, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        }
+
+        // 5. Outer wooden support piling & brass central hub
+        ctx.strokeStyle = '#4A3321';
+        ctx.lineWidth = Math.max(2, 2.8 * z);
+        ctx.beginPath();
+        ctx.moveTo(frontCx + axX * 2.5 * z, wy + 4 * z);
+        ctx.lineTo(frontCx + axX * 1.5 * z, frontCy);
+        ctx.stroke();
+
+        ctx.fillStyle = '#C49A57';
+        ctx.strokeStyle = '#2B2012';
+        ctx.lineWidth = Math.max(0.9, 1.1 * z);
+        ctx.beginPath();
+        ctx.arc(frontCx, frontCy, 2.7 * z, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      };
+
+      if (wy > hy) {
+        topLabelY = drawHousePart();
+        drawAxleShaft();
+        drawWheelPart();
+      } else {
+        drawWheelPart();
+        drawAxleShaft();
+        topLabelY = drawHousePart();
+      }
+      break;
+    }
+
+    case 'hydroelectric_plant': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#4E6B80', '#7395AD');
+      const dam = drawIsoBoxTextured(ctx, {
+        cx: sx,
+        cy: sy,
+        wTiles: dispW * 0.9,
+        hTiles: dispH * 0.55,
+        heightPx: 22,
+        z,
+        topCol: '#9EA8B3',
+        leftCol: '#737D87',
+        rightCol: '#596169',
+        texture: 'stone',
+        outline,
+      });
+      // Foaming spillway chutes
+      ctx.fillStyle = '#9CD0EB';
+      ctx.fillRect(dam.leftPt.x + 8 * z, dam.leftPt.y + 6 * z, 5 * z, 15 * z);
+      ctx.fillRect(dam.leftPt.x + 18 * z, dam.leftPt.y + 11 * z, 5 * z, 15 * z);
+      topLabelY = dam.topPt.y - 10 * z;
+      break;
+    }
+
+    case 'fusion_reactor': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#36404E', '#5D6E85');
+      const base = drawIsoBoxTextured(ctx, {
+        cx: sx,
+        cy: sy,
+        wTiles: dispW * 0.85,
+        hTiles: dispH * 0.85,
+        heightPx: 20,
+        z,
+        topCol: '#566982',
+        leftCol: '#3F4B5E',
+        rightCol: '#2E3745',
+        texture: 'metal',
+        outline,
+      });
+      drawIsoCylinder(ctx, base.roofCenter.x, base.roofCenter.y + 4 * z, 20, 10, 14, z, '#537396', '#76C7E8', 8);
+      topLabelY = base.topPt.y - 26 * z;
+      break;
+    }
+
+    case 'water_tower': {
+      drawPad(ctx, sx, sy, 1, 1, z, '#5A6169', '#7C8691');
+      // Steel legs
+      ctx.strokeStyle = '#6A737D';
+      ctx.lineWidth = Math.max(1.5, 2 * z);
+      ctx.beginPath();
+      ctx.moveTo(sx - 8 * z, sy);
+      ctx.lineTo(sx - 5 * z, sy - 18 * z);
+      ctx.moveTo(sx + 8 * z, sy);
+      ctx.lineTo(sx + 5 * z, sy - 18 * z);
+      ctx.moveTo(sx, sy + 4 * z);
+      ctx.lineTo(sx, sy - 18 * z);
+      ctx.stroke();
+      drawIsoCylinder(ctx, sx, sy - 17 * z, 10, 5.2, 11, z, '#698BA8', '#8AB4D8', 6);
+      topLabelY = sy - 36 * z;
+      break;
+    }
+
+    case 'water_treatment': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#4A5B69', '#6C8496');
+      drawIsoCylinder(ctx, sx - 10 * z, sy, 11, 6, 7, z, '#6C7D8C', '#4D8BB8');
+      drawIsoCylinder(ctx, sx + 12 * z, sy + 2 * z, 11, 6, 7, z, '#6C7D8C', '#5CA4D6');
+      topLabelY = sy - 16 * z;
+      break;
+    }
+
+    case 'electrical_substation': {
+      drawPad(ctx, sx, sy, 1, 1, z, '#4E545C', '#78808A');
+      drawIsoBoxTextured(ctx, {
+        cx: sx - 5 * z,
+        cy: sy,
+        wTiles: 0.45,
+        hTiles: 0.45,
+        heightPx: 11,
+        z,
+        topCol: '#738191',
+        leftCol: '#525C68',
+        rightCol: '#3D454F',
+        texture: 'metal',
+        outline,
+      });
+      drawIsoCylinder(ctx, sx + 7 * z, sy + 1 * z, 4, 2.2, 13, z, '#B87A3A', '#E5B756');
+      topLabelY = sy - 18 * z;
+      break;
+    }
+
+    case 'research_center': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#525A66', '#7A8596');
+      const box = drawIsoBoxTextured(ctx, {
+        cx: sx,
+        cy: sy,
+        wTiles: dispW * 0.82,
+        hTiles: dispH * 0.82,
+        heightPx: 18,
+        z,
+        topCol: '#6F849C',
+        leftCol: '#4D5C6E',
+        rightCol: '#394554',
+        texture: 'stone',
+        outline,
+      });
+      // Observatory brass dome
+      ctx.fillStyle = '#D49B38';
+      ctx.beginPath();
+      ctx.arc(box.roofCenter.x, box.roofCenter.y + 2 * z, 11 * z, Math.PI, 0);
+      ctx.fill();
+      ctx.strokeStyle = '#F4F1EA';
+      ctx.lineWidth = Math.max(1, 1.4 * z);
+      ctx.beginPath();
+      ctx.moveTo(box.roofCenter.x, box.roofCenter.y - 9 * z);
+      ctx.lineTo(box.roofCenter.x + 8 * z, box.roofCenter.y - 16 * z);
+      ctx.stroke();
+      drawWindowRow(ctx, box.leftPt.x, box.leftPt.y, box.botPt.x, box.botPt.y, 3, 5, 3.5, 5, z, true);
+      topLabelY = box.topPt.y - 18 * z;
+      break;
+    }
+
+    case 'hospital':
+    case 'fire_station':
+    case 'administration_building':
+    case 'maintenance_facility': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#575E66', '#7D8691');
+      const box = drawIsoBoxTextured(ctx, {
+        cx: sx,
+        cy: sy,
+        wTiles: dispW * 0.82,
+        hTiles: dispH * 0.8,
+        heightPx: 18,
+        z,
+        topCol: def.roofColor,
+        leftCol: def.color,
+        rightCol: shadeHex(def.color, -20),
+        texture: b.defId === 'hospital' || b.defId === 'administration_building' ? 'stone' : 'brick',
+        outline,
+      });
+      drawGableRoof(ctx, box, 8, z, def.roofColor, def.color, true);
+      if (b.defId === 'hospital') {
+        ctx.fillStyle = '#C94A4A';
+        ctx.fillRect(box.roofCenter.x - 1.5 * z, box.roofCenter.y - 9 * z, 3 * z, 8 * z);
+        ctx.fillRect(box.roofCenter.x - 4 * z, box.roofCenter.y - 6.5 * z, 8 * z, 3 * z);
+      } else if (b.defId === 'fire_station' || b.defId === 'administration_building') {
+        drawIsoBoxTextured(ctx, {
+          cx: box.roofCenter.x + 4 * z,
+          cy: box.roofCenter.y,
+          wTiles: 0.35,
+          hTiles: 0.35,
+          heightPx: 14,
+          z,
+          topCol: '#E5B756',
+          leftCol: def.color,
+          rightCol: shadeHex(def.color, -20),
+          texture: 'brick',
+          noShadow: true,
+        });
+      }
+      drawWindowRow(ctx, box.leftPt.x, box.leftPt.y, box.botPt.x, box.botPt.y, 3, 5, 3.5, 4.5, z, true);
+      topLabelY = box.topPt.y - 14 * z;
+      break;
+    }
+
+    // === 13 EXPANSION INDUSTRIAL MACHINES ===
+    case 'advanced_ore_extractor': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#36404A', '#566473');
+      // Heavy drill chassis & power unit
+      const chassis = drawLocalBox(-0.82, -0.78, 0.25, 0.78, 0, 12, '#5D6E80', '#465462', '#323C47', 'metal', outline);
+      // Side ore hopper
+      drawLocalBox(0.28, -0.7, 0.84, 0.15, 0, 9, '#C49A57', '#8C6B3A', '#664E29', 'metal');
+      // Lattice drill derrick over front-right well
+      const d0 = isoPt(0.15, 0.22, 0);
+      const d1 = isoPt(0.75, 0.22, 0);
+      const d2 = isoPt(0.75, 0.78, 0);
+      const d3 = isoPt(0.15, 0.78, 0);
+      const dTop = isoPt(0.45, 0.5, 32);
+      ctx.strokeStyle = '#9BA6AF';
+      ctx.lineWidth = Math.max(1.4, 2.0 * z);
+      ctx.beginPath();
+      for (const basePt of [d0, d1, d2, d3]) {
+        ctx.moveTo(basePt.x, basePt.y);
+        ctx.lineTo(dTop.x, dTop.y);
+      }
+      ctx.stroke();
+      // Vertical reciprocating drill auger
+      const drillYOffset = running ? Math.abs(Math.sin(timeSec * 6)) * 5 * z : 2 * z;
+      const dBase = isoPt(0.45, 0.5, 2);
+      ctx.strokeStyle = '#C49A57';
+      ctx.lineWidth = Math.max(2.2, 3.2 * z);
+      ctx.beginPath();
+      ctx.moveTo(dTop.x, dTop.y);
+      ctx.lineTo(dBase.x, dBase.y + drillYOffset * 0.35);
+      ctx.stroke();
+      if (running) {
+        ctx.fillStyle = '#E5B756';
+        ctx.beginPath();
+        ctx.arc(chassis.t00.x + 4 * z, chassis.t00.y + 3 * z, 2.1 * z, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      topLabelY = dTop.y - 8 * z;
+      break;
+    }
+
+    case 'industrial_crusher': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#3B414A', '#5D6673');
+      // Crusher steel frame
+      const frame = drawLocalBox(-0.82, -0.82, 0.82, 0.82, 0, 14, '#6A7585', '#525963', '#393E46', 'metal', outline);
+      // Open flared feed hopper on top
+      drawLocalBox(-0.62, -0.62, 0.62, 0.62, 14, 7, '#8793A3', '#5E6875', '#444C57', 'metal');
+      // Twin counter-rotating crushing rollers inside hopper
+      const rPhase = running ? timeSec * 5 : 0;
+      for (const uOff of [-0.22, 0.22]) {
+        const rp = isoPt(uOff, 0, 19);
+        ctx.save();
+        ctx.translate(rp.x, rp.y);
+        ctx.rotate(uOff < 0 ? rPhase : -rPhase);
+        ctx.fillStyle = '#C49A57';
+        ctx.fillRect(-3.5 * z, -2.2 * z, 7 * z, 4.4 * z);
+        ctx.strokeStyle = '#101419';
+        ctx.lineWidth = Math.max(0.8, 1 * z);
+        ctx.strokeRect(-3.5 * z, -2.2 * z, 7 * z, 4.4 * z);
+        ctx.restore();
+      }
+      topLabelY = frame.topY - 10 * z;
+      break;
+    }
+
+    case 'ore_separator': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#313E47', '#4D6170');
+      const mainH = drawLocalBox(-1.25, -0.82, 0.25, 0.82, 0, 16, '#5B7485', '#3F525E', '#2D3C45', 'metal', outline);
+      // Centrifuge cylindrical separator drums
+      const cA = isoPt(0.7, -0.32, 0);
+      const cB = isoPt(0.7, 0.38, 0);
+      drawIsoCylinder(ctx, cA.x, cA.y, 9, 5, 19, z, '#4E6B7D', '#86B88A', 4);
+      drawIsoCylinder(ctx, cB.x, cB.y, 9, 5, 16, z, '#455F70', '#86B88A', 3);
+      // Overhead transfer pipe + rotating beacon
+      const p0 = isoPt(-0.3, 0, 16);
+      const p1 = isoPt(0.7, 0, 18);
+      ctx.strokeStyle = '#9BA6AF';
+      ctx.lineWidth = Math.max(2, 2.8 * z);
+      ctx.beginPath();
+      ctx.moveTo(p0.x, p0.y);
+      ctx.lineTo(p1.x, p1.y);
+      ctx.stroke();
+      if (running) {
+        const pulse = (Math.sin(timeSec * 5) + 1) * 0.5;
+        ctx.fillStyle = `rgba(134, 184, 138, ${0.5 + 0.5 * pulse})`;
+        ctx.beginPath();
+        ctx.arc(mainH.t11.x, mainH.t11.y - 3 * z, 2.8 * z, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      topLabelY = mainH.topY - 10 * z;
+      break;
+    }
+
+    case 'advanced_smelter': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#3B2F2B', '#614C45');
+      // Heavy induction furnace hall
+      const hall = drawLocalBox(-1.28, -1.28, 0.38, 1.1, 0, 20, '#755C54', '#4D3D38', '#382B27', 'metal', outline);
+      // Twin blast cupola stacks on back
+      const stA = isoPt(-0.8, -0.8, 20);
+      const stB = isoPt(-0.1, -0.8, 20);
+      drawChimney(ctx, stA.x - 2 * z, stA.y, 4.5, 16, z, running, timeSec, b.x, '#4A3933');
+      drawChimney(ctx, stB.x - 2 * z, stB.y, 4.5, 14, z, running, timeSec, b.y, '#4A3933');
+      // Molten slag/metal crucible bay on front-right
+      const cruc = isoPt(0.85, 0.45, 0);
+      drawIsoCylinder(ctx, cruc.x, cruc.y, 11, 6, 12, z, '#523F39', running ? '#E87E38' : '#3B2F2B');
+      if (running) {
+        const glow = 0.55 + Math.sin(timeSec * 6) * 0.2;
+        ctx.fillStyle = `rgba(240, 140, 62, ${glow})`;
+        ctx.beginPath();
+        ctx.ellipse(cruc.x, cruc.y - 12 * z, 8 * z, 4 * z, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      topLabelY = hall.topY - 18 * z;
+      break;
+    }
+
+    case 'chemical_refinery': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#2D3E3B', '#4B6964');
+      // Reactor control block
+      const ctrl = drawLocalBox(-1.25, -1.25, -0.15, 0.25, 0, 18, '#55827A', '#3A5954', '#29403C', 'metal', outline);
+      // 3 distillation & reagent columns
+      const cols = [
+        isoPt(0.55, -0.75, 0),
+        isoPt(0.85, 0.05, 0),
+        isoPt(0.35, 0.75, 0),
+      ];
+      cols.forEach((cp, idx) => {
+        drawIsoCylinder(
+          ctx,
+          cp.x,
+          cp.y,
+          8 - idx * 0.8,
+          4.2 - idx * 0.4,
+          24 - idx * 3,
+          z,
+          '#476A64',
+          running ? '#7BE3D9' : '#65857F',
+          3
+        );
+      });
+      // Interconnecting overhead chemical manifolds
+      ctx.strokeStyle = '#7BE3D9';
+      ctx.lineWidth = Math.max(1.4, 2 * z);
+      ctx.beginPath();
+      ctx.moveTo(ctrl.t10.x, ctrl.t10.y + 4 * z);
+      ctx.lineTo(cols[0].x, cols[0].y - 18 * z);
+      ctx.lineTo(cols[1].x, cols[1].y - 16 * z);
+      ctx.lineTo(cols[2].x, cols[2].y - 14 * z);
+      ctx.stroke();
+      topLabelY = ctrl.topY - 14 * z;
+      break;
+    }
+
+    case 'crystal_processor': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#2A3642', '#465B70');
+      // Determine recipe-specific crystal glow tint
+      let glowHex = '#6EE0D8'; // Default Crystallis turquoise
+      if (b.recipeId?.includes('xenocrystal')) glowHex = '#B16EE8';
+      else if (b.recipeId?.includes('azurite')) glowHex = '#4BA3E3';
+      else if (b.recipeId?.includes('voltarite')) glowHex = '#F2B84B';
+      else if (b.recipeId?.includes('aurorite')) glowHex = '#7AD49B';
+
+      // Octagonal-like containment dais & harmonic emitter pillars
+      const base = drawLocalBox(-1.2, -1.2, 1.2, 1.2, 0, 10, '#4E6B87', '#364A5E', '#273545', 'metal', outline);
+      // 4 corner laser/harmonic pylons surrounding central resonance chamber
+      for (const [pu, pv] of [
+        [-0.85, -0.85],
+        [0.85, -0.85],
+        [0.85, 0.85],
+        [-0.85, 0.85],
+      ]) {
+        const pPt = isoPt(pu, pv, 10);
+        const pTop = isoPt(pu * 0.72, pv * 0.72, 26);
+        ctx.strokeStyle = '#7A93AD';
+        ctx.lineWidth = Math.max(2.0, 2.8 * z);
+        ctx.beginPath();
+        ctx.moveTo(pPt.x, pPt.y);
+        ctx.lineTo(pTop.x, pTop.y);
+        ctx.stroke();
+        ctx.fillStyle = glowHex;
+        ctx.beginPath();
+        ctx.arc(pTop.x, pTop.y, 2.3 * z, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Central crystal prism suspended in chamber
+      const cCenter = isoPt(0, 0, 18);
+      const pulseScale = running ? 1 + Math.sin(timeSec * 4.5) * 0.14 : 0.9;
+      if (running) {
+        ctx.save();
+        ctx.globalAlpha = 0.28 + Math.sin(timeSec * 4.5) * 0.12;
+        ctx.fillStyle = glowHex;
+        ctx.beginPath();
+        ctx.ellipse(cCenter.x, cCenter.y, 14 * z * pulseScale, 9 * z * pulseScale, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      const prismH = 12 * z * pulseScale;
+      const prismW = 6 * z * pulseScale;
+      ctx.fillStyle = glowHex;
+      ctx.strokeStyle = '#E5E9EC';
+      ctx.lineWidth = Math.max(0.8, 1.1 * z);
+      ctx.beginPath();
+      ctx.moveTo(cCenter.x, cCenter.y - prismH);
+      ctx.lineTo(cCenter.x + prismW, cCenter.y);
+      ctx.lineTo(cCenter.x, cCenter.y + prismH * 0.45);
+      ctx.lineTo(cCenter.x - prismW, cCenter.y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      topLabelY = base.topY - 22 * z;
+      break;
+    }
+
+    case 'electronic_fabricator': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#243635', '#416360');
+      const cleanRoom = drawLocalBox(-1.25, -1.25, 1.25, 1.25, 0, 17, '#46736E', '#2F4D4A', '#223836', 'glass', outline);
+      // Roof HVAC / lithography alignment arrays
+      drawLocalBox(-0.85, -0.85, 0.25, 0.25, 17, 5, '#6C8F8B', '#4B6663', '#384D4A', 'metal');
+      drawLocalBox(0.4, -0.7, 0.95, 0.7, 17, 4, '#242E38', '#35414B', '#1D252D', 'metal');
+      // Precision etching LED strip along roof
+      if (running) {
+        const scan = ((timeSec * 1.8) % 1) * 1.6 - 0.8;
+        const s0 = isoPt(-0.8, scan, 17.5);
+        const s1 = isoPt(0.8, scan, 17.5);
+        ctx.strokeStyle = '#86B88A';
+        ctx.lineWidth = Math.max(1.5, 2.2 * z);
+        ctx.beginPath();
+        ctx.moveTo(s0.x, s0.y);
+        ctx.lineTo(s1.x, s1.y);
+        ctx.stroke();
+      }
+      topLabelY = cleanRoom.topY - 12 * z;
+      break;
+    }
+
+    case 'alloy_foundry': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#3B404A', '#5F6878');
+      const bay = drawLocalBox(-1.25, -1.25, 1.25, 0.4, 0, 19, '#737D8F', '#4F5663', '#3A404A', 'metal', outline);
+      // Heavy arc-furnace drum on front apron
+      const arcPos = isoPt(0, 0.82, 0);
+      drawIsoCylinder(ctx, arcPos.x, arcPos.y, 13, 7, 13, z, '#5B6370', running ? '#C49A57' : '#737D8F', 3);
+      // Twin roof exhaust vents
+      const exA = isoPt(-0.7, -0.7, 19);
+      const exB = isoPt(0.5, -0.7, 19);
+      drawChimney(ctx, exA.x, exA.y, 4, 12, z, running, timeSec, b.x, '#464C57');
+      drawChimney(ctx, exB.x, exB.y, 4, 12, z, running, timeSec, b.y, '#464C57');
+      topLabelY = bay.topY - 16 * z;
+      break;
+    }
+
+    case 'energy_cell_manufacturer': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#2D3C45', '#4D6775');
+      const plant = drawLocalBox(-1.25, -1.25, 0.65, 1.25, 0, 17, '#587E91', '#3B5663', '#2A3E47', 'metal', outline);
+      // Twin high-voltage capacitor banks on right
+      const capA = isoPt(0.95, -0.55, 0);
+      const capB = isoPt(0.95, 0.55, 0);
+      drawIsoCylinder(ctx, capA.x, capA.y, 7, 3.8, 22, z, '#3D5A69', running ? '#F2B84B' : '#7FA0B0');
+      drawIsoCylinder(ctx, capB.x, capB.y, 7, 3.8, 22, z, '#3D5A69', running ? '#6EE0D8' : '#7FA0B0');
+      topLabelY = plant.topY - 14 * z;
+      break;
+    }
+
+    case 'quantum_assembly_plant': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#253140', '#4A6382');
+      const mainQ = drawLocalBox(-1.25, -1.25, 1.25, 1.25, 0, 15, '#466182', '#314359', '#222F40', 'metal', outline);
+      // Cryogenic cooling dome in center
+      const qCenter = isoPt(0, 0, 15);
+      drawIsoCylinder(ctx, qCenter.x, qCenter.y, 16, 8.5, 14, z, '#3A5370', running ? '#8CE0F5' : '#65809E', 5);
+      // Phase ring
+      ctx.strokeStyle = running ? '#7BE3D9' : '#687580';
+      ctx.lineWidth = Math.max(1.4, 2 * z);
+      ctx.beginPath();
+      ctx.ellipse(qCenter.x, qCenter.y - 10 * z, 20 * z, 9 * z, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      topLabelY = mainQ.topY - 22 * z;
+      break;
+    }
+
+    case 'fusion_core_factory': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#2C283B', '#544B73');
+      // 4x4 containment complex
+      const fBase = drawLocalBox(-1.7, -1.7, 1.7, 1.7, 0, 14, '#564E75', '#3D3752', '#2B273B', 'metal', outline);
+      // Central toroidal plasma containment ring
+      const fCtr = isoPt(0, 0, 18);
+      ctx.strokeStyle = running ? '#B16EE8' : '#686085';
+      ctx.lineWidth = Math.max(3.5, 5.5 * z);
+      ctx.beginPath();
+      ctx.ellipse(fCtr.x, fCtr.y, 26 * z, 13 * z, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = running ? '#E5B8FF' : '#9BA6AF';
+      ctx.lineWidth = Math.max(1.2, 1.8 * z);
+      ctx.beginPath();
+      ctx.ellipse(fCtr.x, fCtr.y, 26 * z, 13 * z, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      // Magnetic core column
+      drawIsoCylinder(ctx, fCtr.x, fCtr.y + 4 * z, 9, 5, 18, z, '#433A61', running ? '#C48CF2' : '#766E94', 4);
+      topLabelY = fBase.topY - 24 * z;
+      break;
+    }
+
+    case 'robotics_assembly_plant': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#2B3640', '#506478');
+      const rHall = drawLocalBox(-1.25, -1.25, 1.25, 0.35, 0, 18, '#62798F', '#465666', '#333E4A', 'glass', outline);
+      // Open automated assembly bay in front with articulated robotic arms
+      const armBase = isoPt(0, 0.78, 2);
+      const armSwing = running ? Math.sin(timeSec * 3.2) * 8 * z : 2 * z;
+      const jointX = armBase.x + armSwing * 0.6;
+      const jointY = armBase.y - 16 * z;
+      const tipX = armBase.x + armSwing;
+      const tipY = armBase.y - 8 * z;
+      ctx.strokeStyle = '#D9913B';
+      ctx.lineWidth = Math.max(2.2, 3.2 * z);
+      ctx.beginPath();
+      ctx.moveTo(armBase.x, armBase.y);
+      ctx.lineTo(jointX, jointY);
+      ctx.lineTo(tipX, tipY);
+      ctx.stroke();
+      ctx.fillStyle = '#E5E9EC';
+      ctx.beginPath();
+      ctx.arc(jointX, jointY, 2.5 * z, 0, Math.PI * 2);
+      ctx.fill();
+      topLabelY = rHall.topY - 14 * z;
+      break;
+    }
+
+    case 'advanced_reactor_factory': {
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#1F2F33', '#3D5C63');
+      // 4x4 heavy megastructure yard
+      const mega = drawLocalBox(-1.75, -1.75, 1.75, 1.75, 0, 16, '#436970', '#2E494E', '#1F3236', 'metal', outline);
+      // Twin cooling containment towers + central reactor vessel gantry
+      const tL = isoPt(-0.95, -0.95, 16);
+      const tR = isoPt(0.95, -0.95, 16);
+      drawIsoCylinder(ctx, tL.x, tL.y, 11, 5.8, 18, z, '#3B585E', '#86B88A');
+      drawIsoCylinder(ctx, tR.x, tR.y, 11, 5.8, 18, z, '#3B585E', '#86B88A');
+      const coreCtr = isoPt(0, 0.45, 16);
+      drawIsoCylinder(
+        ctx,
+        coreCtr.x,
+        coreCtr.y,
+        14,
+        7.5,
+        22,
+        z,
+        '#2C444A',
+        running ? '#6EE0D8' : '#53767D',
+        6
+      );
+      if (running) {
+        const pulse = 0.5 + Math.sin(timeSec * 4) * 0.25;
+        ctx.strokeStyle = `rgba(110, 224, 216, ${pulse})`;
+        ctx.lineWidth = Math.max(1.5, 2.2 * z);
+        ctx.beginPath();
+        ctx.ellipse(coreCtr.x, coreCtr.y - 16 * z, 18 * z, 9 * z, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      topLabelY = mega.topY - 26 * z;
+      break;
+    }
+
+    default: {
+      const box = drawIsoBoxTextured(ctx, {
+        cx: sx,
+        cy: sy,
+        wTiles: dispW * 0.82,
+        hTiles: dispH * 0.82,
+        heightPx: 18,
+        z,
+        topCol: def.roofColor,
+        leftCol: def.color,
+        rightCol: shadeHex(def.color, -22),
+        texture: 'brick',
+        outline,
+      });
+      drawGableRoof(ctx, box, 7, z, def.roofColor, def.color, true);
+      topLabelY = box.topPt.y - 10 * z;
+    }
+  }
+
+  return topLabelY;
+}
