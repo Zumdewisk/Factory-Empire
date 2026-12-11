@@ -1,0 +1,964 @@
+import { drawChimney, shadeHex } from './buildingRenderer';
+import { BuildingDesignContext } from './designPrimitives';
+
+export function drawStorageRetailHousing(d: BuildingDesignContext): number | null {
+  const {
+    ctx,
+    z,
+    b,
+    running,
+    timeSec,
+    outline,
+    isoPt,
+    drawLocalPoly,
+    drawLocalBox,
+    drawLocalGable,
+    drawLocalSawtooth,
+    drawLocalPipe,
+    drawLocalVentFan,
+    drawLocalWallPanel,
+    drawLocalCrate,
+    drawPadBase,
+    drawCylinderAt,
+  } = d;
+
+  switch (b.defId) {
+    // ================= STORAGE (7) =================
+    case 'grain_silo': {
+      // 1x1 Vertical steel grain silo + elevator auger tube + discharge chute + grain sacks
+      drawPadBase('#555046', '#7A7263');
+
+      const cylParts: Array<{ depth: number; draw: () => number }> = [
+        {
+          depth: isoPt(-0.08, -0.06, 0).depth,
+          draw: () => {
+            const p = drawCylinderAt(-0.08, -0.06, 0, 10.5, 5.6, 26, '#B8AE9A', '#D6CCB8', 8);
+            // Corrugation seam rings around silo
+            if (z >= 0.55) {
+              ctx.strokeStyle = 'rgba(26, 28, 32, 0.32)';
+              ctx.lineWidth = Math.max(0.7, 0.9 * z);
+              for (const hOff of [7, 14, 21]) {
+                ctx.beginPath();
+                ctx.ellipse(p.x, p.y - hOff * z, 10.2 * z, 5.1 * z, 0, 0.1, Math.PI - 0.1);
+                ctx.stroke();
+              }
+            }
+            return p.y - 34 * z;
+          },
+        },
+        {
+          depth: isoPt(0.28, 0.24, 0).depth,
+          draw: () => {
+            // Side grain auger elevator leg
+            const base = isoPt(0.28, 0.24, 0);
+            const top = isoPt(0.22, 0.18, 31);
+            drawLocalPipe(
+              [
+                [0.28, 0.24, 2],
+                [0.24, 0.2, 31],
+                [-0.08, -0.06, 33],
+              ],
+              2.2,
+              '#858E99',
+              '#C4CDD6'
+            );
+            // Discharge hopper box at base
+            drawLocalBox(0.16, 0.14, 0.38, 0.36, 0, 5, '#9E7852', '#7A5A3C', '#5C432B', 'wood');
+            return Math.min(base.y, top.y) - 4 * z;
+          },
+        },
+      ];
+      cylParts.sort((a, c) => a.depth - c.depth);
+      let topY = Infinity;
+      for (const p of cylParts) topY = Math.min(topY, p.draw());
+
+      // Grain sack pallet
+      drawLocalCrate(-0.28, 0.3, 0, 0.2, 3.5, '#C4B188');
+      return topY - 4 * z;
+    }
+
+    case 'liquid_storage_tank': {
+      // 2x2 Pressurized cylindrical tank inside concrete bund + safety spiral catwalk + manifold valves
+      drawPadBase('#3D464F', '#5E6B78');
+      // Containment bund curb
+      drawLocalBox(-0.88, -0.88, 0.88, 0.88, 0, 2.5, '#68737E', '#505963', '#3A414A', 'stone', outline);
+
+      // Tank cylinder
+      const tankPt = drawCylinderAt(-0.08, -0.08, 2.5, 17, 9.2, 22, '#B6C0CA', '#DCE2E8', 4.5);
+
+      // Hazard / level band around tank
+      if (z >= 0.55) {
+        ctx.strokeStyle = '#C49A57';
+        ctx.lineWidth = Math.max(1.2, 1.8 * z);
+        ctx.beginPath();
+        ctx.ellipse(tankPt.x, tankPt.y - 13 * z, 16.8 * z, 8.6 * z, 0, 0.15, Math.PI - 0.15);
+        ctx.stroke();
+      }
+
+      // Rooftop inspection rail & vent valve
+      drawLocalBox(-0.26, -0.24, 0.12, 0.12, 27.5, 3, '#7E8A96', '#58636E', '#3E4750', 'metal');
+      drawLocalPipe(
+        [
+          [-0.08, -0.08, 29],
+          [0.54, -0.08, 24],
+          [0.54, 0.54, 4],
+          [0.78, 0.54, 4],
+        ],
+        2.1,
+        '#9BA6AF',
+        '#DCE2E8'
+      );
+
+      // Pump & gauge skid on front-right apron
+      drawLocalBox(0.46, 0.34, 0.8, 0.72, 2.5, 5.5, '#647280', '#48535E', '#323A42', 'metal');
+      const vPt = isoPt(0.64, 0.54, 9);
+      ctx.fillStyle = '#C46F65';
+      ctx.beginPath();
+      ctx.arc(vPt.x, vPt.y, 1.8 * z, 0, Math.PI * 2);
+      ctx.fill();
+
+      return tankPt.y - 31 * z;
+    }
+
+    case 'small_warehouse': {
+      // 2x2 Timber & masonry warehouse with raised dock, twin bay doors, crates & lantern
+      drawPadBase('#4A453F', '#6B6359');
+      // Raised stone dock deck
+      drawLocalBox(-0.84, -0.82, 0.84, 0.82, 0, 3, '#7C746B', '#5E574F', '#47423C', 'stone');
+      const hall = drawLocalBox(-0.82, -0.8, 0.82, 0.42, 3, 15, '#91785E', '#6E5A46', '#524232', 'wood', outline);
+      const roofY = drawLocalGable(-0.84, -0.82, 0.84, 0.44, 18, 8, '#7A634C', '#6E5A46', true, '#4D3D2E');
+
+      // Dual shutter bay doors on front (+v) wall
+      drawLocalWallPanel(-0.56, 0.425, -0.1, 0.425, 3, 13, '#2D353E', '#171D24');
+      drawLocalWallPanel(0.12, 0.425, 0.58, 0.425, 3, 13, '#2D353E', '#171D24');
+
+      // Dock apron crates & barrels
+      drawLocalCrate(-0.58, 0.62, 3, 0.24, 4.5, '#B38656');
+      drawLocalCrate(-0.3, 0.64, 3, 0.2, 3.8, '#916B43');
+      drawLocalCrate(0.56, 0.6, 3, 0.22, 4.2, '#86B88A');
+
+      // Dock lamp glow
+      const lampPt = isoPt(0, 0.45, 15);
+      ctx.fillStyle = running ? '#E5B756' : '#687580';
+      ctx.beginPath();
+      ctx.arc(lampPt.x, lampPt.y, 1.8 * z, 0, Math.PI * 2);
+      ctx.fill();
+
+      return Math.min(hall.topY, roofY) - 6 * z;
+    }
+
+    case 'large_warehouse': {
+      // 3x2 Freight warehouse: twin sawtooth bays + 3 loading shutters + roof fans + yard pallet racks
+      drawPadBase('#43474D', '#676D75');
+      drawLocalBox(-1.38, -0.88, 1.38, 0.88, 0, 2.8, '#6B727A', '#52585E', '#3C4147', 'stone');
+      const hall = drawLocalBox(-1.34, -0.84, 1.34, 0.46, 2.8, 17, '#7D746A', '#5D564E', '#443E38', 'metal', outline);
+      const roofY = drawLocalSawtooth(-1.34, -0.84, 1.34, 0.46, 19.8, 3, 6.5, '#686158', '#8FA9BA', true);
+
+      // 3 freight bay doors along front wall
+      for (const uPos of [-0.9, 0, 0.9]) {
+        drawLocalWallPanel(uPos - 0.28, 0.465, uPos + 0.28, 0.465, 2.8, 13.5, '#252D36', '#101419');
+      }
+
+      // Roof exhaust ventilators
+      drawLocalVentFan(-0.7, -0.2, 23, 3.4, '#35414B', '#9BA6AF');
+      drawLocalVentFan(0.7, -0.2, 23, 3.4, '#35414B', '#9BA6AF');
+
+      // Apron pallets & tarp stacks
+      drawLocalCrate(-1.05, 0.68, 2.8, 0.26, 4.5, '#C49A57');
+      drawLocalCrate(0.18, 0.68, 2.8, 0.24, 4.0, '#78A987');
+      drawLocalCrate(1.05, 0.66, 2.8, 0.28, 5.0, '#8A6746');
+
+      return Math.min(hall.topY, roofY) - 6 * z;
+    }
+
+    case 'industrial_storage': {
+      // 3x3 Era 5 Automated High-Bay Depot: dual racked bays + traveling overhead crane + control pod
+      drawPadBase('#2F3740', '#4F5C6B');
+      drawLocalBox(-1.38, -1.38, 1.38, 1.38, 0, 2.5, '#545F6B', '#3E4750', '#2B3238', 'stone');
+
+      // High-bay main storage hall (back/left)
+      const hall = drawLocalBox(-1.34, -1.34, 0.48, 0.62, 2.5, 24, '#667485', '#46505C', '#323A44', 'metal', outline);
+      drawLocalBox(-1.2, -1.2, 0.34, 0.46, 26.5, 3.5, '#798899', '#53606E', '#3A444F', 'metal');
+
+      // Right-hand automated crane yard with animated trolley
+      drawLocalBox(0.56, -1.28, 1.3, 1.24, 2.5, 2, '#414B56', '#303740', '#22282E', 'metal');
+      // Gantry pillars & bridge rails
+      for (const lv of [-1.18, 1.14]) {
+        drawLocalPipe(
+          [
+            [0.62, lv, 4.5],
+            [0.62, lv, 22],
+            [1.24, lv, 22],
+            [1.24, lv, 4.5],
+          ],
+          1.9,
+          '#C49A57',
+          '#E5C27D'
+        );
+      }
+      drawLocalPipe(
+        [
+          [0.62, -1.18, 22],
+          [0.62, 1.14, 22],
+        ],
+        1.6,
+        '#9BA6AF'
+      );
+      drawLocalPipe(
+        [
+          [1.24, -1.18, 22],
+          [1.24, 1.14, 22],
+        ],
+        1.6,
+        '#9BA6AF'
+      );
+
+      // Moving overhead bridge trolley
+      const trolleyV = running ? Math.sin(timeSec * 1.4) * 0.78 : 0.1;
+      drawLocalBox(0.58, trolleyV - 0.18, 1.28, trolleyV + 0.18, 21.5, 3.2, '#D9A84E', '#B38534', '#856122', 'metal');
+
+      // Stacked shipping containers on front yard
+      drawLocalBox(-1.12, 0.76, -0.42, 1.2, 2.5, 6.5, '#86B88A', '#628C66', '#466649', 'metal');
+      drawLocalBox(-0.26, 0.78, 0.38, 1.2, 2.5, 6.5, '#C49A57', '#94723D', '#6B522B', 'metal');
+      drawLocalBox(0.68, -0.32, 1.18, 0.38, 4.5, 6.0, '#7498B3', '#526F85', '#3B5161', 'metal');
+
+      return hall.topY - 8 * z;
+    }
+
+    case 'refrigerated_storage': {
+      // 2x2 Insulated Cold Storage: bright insulated metal shell, dock seals, twin condenser fans + frost lines
+      drawPadBase('#3D4D59', '#5F778A');
+      drawLocalBox(-0.86, -0.86, 0.86, 0.86, 0, 2.5, '#687E8F', '#4E606E', '#384652', 'stone');
+      const cold = drawLocalBox(-0.82, -0.82, 0.82, 0.56, 2.5, 16.5, '#B4CCD9', '#7593A6', '#566E7D', 'metal', outline);
+      // Insulated parapet roof trim
+      drawLocalBox(-0.84, -0.84, 0.84, 0.58, 19, 2.2, '#DCE9F0', '#96B2C4', '#6E8899', 'metal');
+
+      // Dual rooftop industrial chiller condenser banks with spinning fans
+      drawLocalBox(-0.62, -0.58, 0.62, 0.18, 21.2, 4, '#7E909E', '#586773', '#3F4B54', 'metal');
+      drawLocalVentFan(-0.32, -0.2, 25.4, 4.2, '#35414B', '#9CCAE8');
+      drawLocalVentFan(0.32, -0.2, 25.4, 4.2, '#35414B', '#9CCAE8');
+
+      // Insulated vertical coolant lines
+      drawLocalPipe(
+        [
+          [0.6, 0.18, 22],
+          [0.85, 0.18, 22],
+          [0.85, 0.18, 3],
+        ],
+        1.8,
+        '#76C7E8',
+        '#C4EBFA'
+      );
+
+      // Dock seal bay doors on front
+      drawLocalWallPanel(-0.56, 0.565, -0.1, 0.565, 2.5, 13, '#1D252D', '#5CA4D6');
+      drawLocalWallPanel(0.12, 0.565, 0.58, 0.565, 2.5, 13, '#1D252D', '#5CA4D6');
+
+      return cold.topY - 8 * z;
+    }
+
+    case 'distribution_center': {
+      // 3x2 Logistics Distribution Center: central dispatch tower, left/right covered dock wings, sorted crates
+      drawPadBase('#424952', '#646F7D');
+      drawLocalBox(-1.4, -0.88, 1.4, 0.88, 0, 2.6, '#626C78', '#4A525C', '#353B42', 'stone');
+
+      // Central tall dispatch hall
+      const center = drawLocalBox(-0.52, -0.78, 0.52, 0.56, 2.6, 20, '#8A7B61', '#665C4B', '#4A4336', 'metal', outline);
+      const centerRoof = drawLocalGable(-0.56, -0.82, 0.56, 0.6, 22.6, 7, '#6D7A87', '#58616B', true);
+
+      // Left & right shipping wings
+      const leftW = drawLocalBox(-1.32, -0.68, -0.52, 0.5, 2.6, 13, '#76828F', '#58616B', '#414850', 'metal');
+      const rightW = drawLocalBox(0.52, -0.68, 1.32, 0.5, 2.6, 13, '#76828F', '#58616B', '#414850', 'metal');
+
+      // Overhanging dock awnings on both wings
+      for (const [uA, uB] of [
+        [-1.3, -0.56],
+        [0.56, 1.3],
+      ]) {
+        const a0 = isoPt(uA, 0.5, 11);
+        const a1 = isoPt(uB, 0.5, 11);
+        const a2 = isoPt(uB, 0.72, 8.5);
+        const a3 = isoPt(uA, 0.72, 8.5);
+        drawLocalPoly([a0, a1, a2, a3], '#C49A57', '#1D252D', 0.8);
+      }
+
+      // Beacon light on dispatch gable peak
+      const bPt = isoPt(0, -0.1, 29.8);
+      ctx.fillStyle = running ? '#86B88A' : '#687580';
+      ctx.beginPath();
+      ctx.arc(bPt.x, bPt.y, 2.0 * z, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Crates on apron
+      drawLocalCrate(-1.02, 0.72, 2.6, 0.24, 4, '#C49A57');
+      drawLocalCrate(0.95, 0.72, 2.6, 0.24, 4, '#86B88A');
+
+      return Math.min(center.topY, centerRoof, leftW.topY, rightW.topY) - 6 * z;
+    }
+
+    // ================= COMMERCIAL (6) =================
+    case 'general_store': {
+      // 1x1 Classic General Store: timber porch, striped shop awning, display crates & barrel
+      drawPadBase('#5B5349', '#7D7265');
+      const shop = drawLocalBox(-0.4, -0.4, 0.4, 0.34, 0, 14, '#B55B45', '#8C6D4F', '#6B523B', 'wood', outline);
+      const roofY = drawLocalGable(-0.43, -0.43, 0.43, 0.37, 14, 7, '#A6523D', '#8C6D4F', true);
+
+      // Front awning
+      const aw0 = isoPt(-0.36, 0.34, 8.5);
+      const aw1 = isoPt(0.36, 0.34, 8.5);
+      const aw2 = isoPt(0.36, 0.48, 5.8);
+      const aw3 = isoPt(-0.36, 0.48, 5.8);
+      drawLocalPoly([aw0, aw1, aw2, aw3], '#C49A57', '#1D252D', 0.8);
+
+      // Lit storefront window & crates
+      drawLocalWallPanel(-0.24, 0.345, 0.24, 0.345, 2.5, 6.8, '#E5C27D', '#2D2218');
+      drawLocalCrate(-0.24, 0.44, 0, 0.16, 3.2, '#9C734B');
+      drawLocalCrate(0.22, 0.44, 0, 0.16, 3.2, '#78A987');
+
+      return Math.min(shop.topY, roofY) - 8 * z;
+    }
+
+    case 'bakery_shop': {
+      // 1x1 Brick Pastry Boutique (distinct from Bakery factory): warm glazed storefront, scalloped awning, brass sign
+      drawPadBase('#61564A', '#857666');
+      const box = drawLocalBox(-0.38, -0.4, 0.38, 0.34, 0, 14.5, '#C78E5A', '#A1744F', '#7A5639', 'brick', outline);
+      const roofY = drawLocalGable(-0.42, -0.42, 0.42, 0.38, 14.5, 7.5, '#B8724B', '#A1744F', true);
+
+      // Chimney puffing warm bread scent
+      const chPt = isoPt(-0.18, -0.18, 18);
+      drawChimney(ctx, chPt.x, chPt.y, 3.2, 9, z, running, timeSec, b.x, '#594235');
+
+      // Awning + lit pastry window + outdoor bread display cart
+      const aw0 = isoPt(-0.34, 0.34, 8.5);
+      const aw1 = isoPt(0.34, 0.34, 8.5);
+      const aw2 = isoPt(0.34, 0.48, 6);
+      const aw3 = isoPt(-0.34, 0.48, 6);
+      drawLocalPoly([aw0, aw1, aw2, aw3], '#C46F65', '#1D252D', 0.8);
+      drawLocalWallPanel(-0.26, 0.345, 0.26, 0.345, 2.5, 7, '#F2C977', '#38261B');
+      drawLocalCrate(0.18, 0.44, 0, 0.18, 3.0, '#D49B38');
+
+      return Math.min(box.topY, roofY, chPt.y - 10 * z) - 6 * z;
+    }
+
+    case 'grocery_store': {
+      // 2x2 Neighborhood Grocery: glass-front market hall, green produce awning, outdoor produce stalls, chiller box
+      drawPadBase('#525C50', '#748271');
+      const hall = drawLocalBox(-0.84, -0.82, 0.84, 0.46, 0, 16, '#82A67D', '#5C7A58', '#42593F', 'brick', outline);
+      const roofY = drawLocalGable(-0.86, -0.84, 0.86, 0.48, 16, 7.5, '#688764', '#5C7A58', true);
+
+      // Rooftop refrigeration unit
+      drawLocalBox(0.24, -0.58, 0.68, -0.12, 17, 4, '#8A95A1', '#65707A', '#4A535C', 'metal');
+      drawLocalVentFan(0.46, -0.35, 21.2, 3.3, '#35414B', '#9BA6AF');
+
+      // Glass display facade & green striped canopy
+      drawLocalWallPanel(-0.62, 0.465, 0.62, 0.465, 2, 8.5, '#E8CA82', '#263024');
+      const aw0 = isoPt(-0.74, 0.46, 10.5);
+      const aw1 = isoPt(0.74, 0.46, 10.5);
+      const aw2 = isoPt(0.74, 0.68, 7.5);
+      const aw3 = isoPt(-0.74, 0.68, 7.5);
+      drawLocalPoly([aw0, aw1, aw2, aw3], '#78A987', '#1D252D', 0.8);
+
+      // Outdoor fresh produce crates (apples, greens, wheat)
+      drawLocalCrate(-0.56, 0.66, 0, 0.24, 3.6, '#C46F65');
+      drawLocalCrate(-0.18, 0.66, 0, 0.24, 3.6, '#86B88A');
+      drawLocalCrate(0.22, 0.66, 0, 0.24, 3.6, '#C49A57');
+
+      return Math.min(hall.topY, roofY) - 6 * z;
+    }
+
+    case 'furniture_store': {
+      // 2x2 Furniture Showroom: large vitrine glass bay, warm timber beams, rooftop showroom sign & terrace
+      drawPadBase('#594D43', '#7D6D5E');
+      const main = drawLocalBox(-0.84, -0.82, 0.84, 0.56, 0, 17, '#A67554', '#7D583F', '#5E412D', 'wood', outline);
+      const roofY = drawLocalGable(-0.86, -0.84, 0.86, 0.58, 17, 8, '#8C6245', '#7D583F', true, '#4D3422');
+
+      // Double-height lit showroom glass panels
+      drawLocalWallPanel(-0.64, 0.565, -0.06, 0.565, 2, 13, '#DFBE7B', '#3D2B1E');
+      drawLocalWallPanel(0.08, 0.565, 0.64, 0.565, 2, 13, '#DFBE7B', '#3D2B1E');
+
+      // Showroom timber sign board over entrance
+      drawLocalBox(-0.42, 0.46, 0.42, 0.62, 13.5, 4, '#C49A57', '#9C7842', '#70552D', 'wood');
+
+      // Outdoor display bench & wooden cabinet crate
+      drawLocalBox(-0.52, 0.68, 0.04, 0.86, 0, 3.5, '#C49668', '#966D46', '#6E4F32', 'wood');
+      drawLocalCrate(0.46, 0.72, 0, 0.24, 4.5, '#B58356');
+
+      return Math.min(main.topY, roofY) - 6 * z;
+    }
+
+    case 'clothing_store': {
+      // 2x1 Apparel Boutique: slate-blue mansard townhouse, tailored display windows, canopy & awning
+      drawPadBase('#4A535E', '#6C798A');
+      const shop = drawLocalBox(-0.88, -0.38, 0.88, 0.34, 0, 15.5, '#7391AD', '#4F657A', '#394A59', 'brick', outline);
+      const roofY = drawLocalGable(-0.9, -0.4, 0.9, 0.36, 15.5, 6.5, '#58718A', '#4F657A', true);
+
+      // Boutique canopy & illuminated vitrine windows
+      drawLocalWallPanel(-0.68, 0.345, -0.1, 0.345, 2, 9.5, '#E5C27D', '#1D252D');
+      drawLocalWallPanel(0.1, 0.345, 0.68, 0.345, 2, 9.5, '#E5C27D', '#1D252D');
+      const aw0 = isoPt(-0.78, 0.34, 10.5);
+      const aw1 = isoPt(0.78, 0.34, 10.5);
+      const aw2 = isoPt(0.78, 0.47, 7.8);
+      const aw3 = isoPt(-0.78, 0.47, 7.8);
+      drawLocalPoly([aw0, aw1, aw2, aw3], '#C49A57', '#1D252D', 0.8);
+
+      return Math.min(shop.topY, roofY) - 8 * z;
+    }
+
+    case 'shopping_center': {
+      // 3x2 Era 4 Grand Emporium: stepped limestone & glass atrium, vaulted glass skylight, portico & rooftop HVAC
+      drawPadBase('#434A52', '#687380');
+      drawLocalBox(-1.4, -0.9, 1.4, 0.9, 0, 2.5, '#78828F', '#59616B', '#3E444D', 'stone');
+
+      // Main 2-tier emporium block
+      const hall = drawLocalBox(-1.32, -0.82, 1.32, 0.62, 2.5, 21, '#8B97A6', '#636D7A', '#464E59', 'glass', outline);
+      // Vaulted skylight gallery along roof center
+      const skyY = drawLocalSawtooth(-0.96, -0.52, 0.96, 0.32, 23.5, 3, 5.5, '#596675', '#9BC8DE', true);
+
+      // Projecting grand front portico
+      drawLocalBox(-0.62, 0.54, 0.62, 0.84, 2.5, 11.5, '#C49A57', '#78828F', '#555D69', 'stone');
+      drawLocalWallPanel(-0.46, 0.845, 0.46, 0.845, 2.5, 10.5, '#E5C27D', '#1D252D');
+
+      // Twin rooftop HVAC units
+      drawLocalVentFan(-1.08, -0.4, 24, 3.2, '#35414B', '#9BA6AF');
+      drawLocalVentFan(1.08, -0.4, 24, 3.2, '#35414B', '#9BA6AF');
+
+      return Math.min(hall.topY, skyY) - 6 * z;
+    }
+
+    // ================= RESIDENTIAL (2) =================
+    case 'worker_housing': {
+      // 2x2 Worker Barracks: dual parallel brick rowhouse wings flanking a cobblestone courtyard
+      drawPadBase('#4E4B46', '#706B63');
+      // Wing A (back-left) & Wing B (front-right) sorted back-to-front by center depth
+      const wings: Array<{ depth: number; draw: () => number }> = [
+        {
+          depth: isoPt(0, -0.46, 0).depth,
+          draw: () => {
+            const wA = drawLocalBox(-0.84, -0.82, 0.84, -0.14, 0, 15, '#8A7566', '#7A685B', '#594C43', 'brick', outline);
+            const rA = drawLocalGable(-0.86, -0.84, 0.86, -0.12, 15, 7, '#594C43', '#7A685B', true);
+            const chA = isoPt(-0.35, -0.48, 20);
+            drawChimney(ctx, chA.x, chA.y, 3.2, 8, z, true, timeSec, b.x, '#4A3F38');
+            drawLocalWallPanel(-0.56, -0.135, -0.16, -0.135, 4, 8, '#E5C27D', '#2D241E');
+            drawLocalWallPanel(0.16, -0.135, 0.56, -0.135, 4, 8, '#E5C27D', '#2D241E');
+            return Math.min(wA.topY, rA, chA.y - 9 * z);
+          },
+        },
+        {
+          depth: isoPt(0, 0.46, 0).depth,
+          draw: () => {
+            const wB = drawLocalBox(-0.84, 0.16, 0.84, 0.82, 0, 15, '#8A7566', '#7A685B', '#594C43', 'brick', outline);
+            const rB = drawLocalGable(-0.86, 0.14, 0.86, 0.84, 15, 7, '#594C43', '#7A685B', true);
+            const chB = isoPt(0.35, 0.48, 20);
+            drawChimney(ctx, chB.x, chB.y, 3.2, 8, z, true, timeSec, b.y, '#4A3F38');
+            drawLocalWallPanel(-0.56, 0.825, -0.16, 0.825, 4, 8, '#E5C27D', '#2D241E');
+            drawLocalWallPanel(0.16, 0.825, 0.56, 0.825, 4, 8, '#E5C27D', '#2D241E');
+            return Math.min(wB.topY, rB, chB.y - 9 * z);
+          },
+        },
+      ];
+      wings.sort((a, c) => a.depth - c.depth);
+      let topY = Infinity;
+      for (const w of wings) topY = Math.min(topY, w.draw());
+      return topY - 6 * z;
+    }
+
+    case 'advanced_residential_complex': {
+      // 3x3 Era 6 Arcology Complex: stepped terraced podium + lush green sky-gardens + dual glass towers + skybridge + spire
+      drawPadBase('#2F3842', '#526273');
+      // Stepped plaza podium
+      drawLocalBox(-1.38, -1.38, 1.38, 1.38, 0, 8, '#6B798A', '#4E5A69', '#38414D', 'stone', outline);
+      // Green terraced planter beds on podium rim
+      drawLocalBox(-1.26, 0.84, -0.2, 1.24, 8, 2.2, '#86B88A', '#5D8561', '#426145', 'none');
+      drawLocalBox(0.2, 0.84, 1.26, 1.24, 8, 2.2, '#86B88A', '#5D8561', '#426145', 'none');
+
+      // Twin Arcology Towers sorted back-to-front
+      const towers: Array<{ depth: number; draw: () => number }> = [
+        {
+          depth: isoPt(-0.55, -0.55, 0).depth,
+          draw: () => {
+            const t1 = drawLocalBox(-1.12, -1.12, 0.08, 0.04, 8, 36, '#6EB5D9', '#4A6982', '#344B5E', 'glass', outline);
+            drawLocalBox(-0.96, -0.96, -0.1, -0.12, 44, 6, '#87C4E3', '#537691', '#3B566B', 'metal');
+            // Solar louver terrace
+            drawLocalBox(-0.82, -0.82, -0.24, -0.24, 50, 2.5, '#C49A57', '#8F6E3C', '#694F2A', 'metal');
+            return t1.topY - 10 * z;
+          },
+        },
+        {
+          depth: isoPt(0.55, 0.35, 0).depth,
+          draw: () => {
+            const t2 = drawLocalBox(0.18, -0.32, 1.16, 0.72, 8, 28, '#6EB5D9', '#435E75', '#2E4354', 'glass', outline);
+            drawLocalBox(0.3, -0.2, 1.04, 0.6, 36, 4, '#86B88A', '#5B8560', '#416145', 'none');
+            return t2.topY - 6 * z;
+          },
+        },
+      ];
+      towers.sort((a, c) => a.depth - c.depth);
+      let topY = Infinity;
+      for (const tw of towers) topY = Math.min(topY, tw.draw());
+
+      // Elevated glazed skybridge connecting both towers at mid-height
+      drawLocalBox(-0.22, -0.24, 0.38, 0.24, 24, 5.5, '#9BC8DE', '#5B8096', '#415E70', 'glass');
+
+      // Gentle rooftop beacon pulse
+      const spPt = isoPt(-0.52, -0.52, 56);
+      drawLocalPipe(
+        [
+          [-0.52, -0.52, 52.5],
+          [-0.52, -0.52, 56],
+        ],
+        1.5,
+        '#E5E9EC'
+      );
+      ctx.fillStyle = '#86B88A';
+      ctx.beginPath();
+      ctx.arc(spPt.x, spPt.y, 1.9 * z, 0, Math.PI * 2);
+      ctx.fill();
+
+      return topY - 4 * z;
+    }
+
+    default:
+      return null;
+  }
+}
+
+export function drawCivicUtilityPower(d: BuildingDesignContext): number | null {
+  const {
+    ctx,
+    z,
+    b,
+    running,
+    timeSec,
+    outline,
+    isoPt,
+    drawLocalPoly,
+    drawLocalBox,
+    drawLocalGable,
+    drawLocalPipe,
+    drawLocalVentFan,
+    drawLocalWallPanel,
+    drawLocalCrate,
+    drawPadBase,
+    drawCylinderAt,
+  } = d;
+
+  switch (b.defId) {
+    // ================= UTILITY & POWER (5) =================
+    case 'water_treatment': {
+      // 2x2 Water Treatment Facility: twin concrete clarifier basins with rotating skimmer bridges + pump house
+      drawPadBase('#3D4D59', '#5E788C');
+      const items: Array<{ depth: number; draw: () => number }> = [
+        {
+          depth: isoPt(-0.38, -0.38, 0).depth,
+          draw: () => {
+            // Filtration pump house in rear-left
+            const h = drawLocalBox(-0.84, -0.84, 0.04, -0.1, 0, 15, '#6595AD', '#46687A', '#324B59', 'metal', outline);
+            const gY = drawLocalGable(-0.86, -0.86, 0.06, -0.08, 15, 6, '#50778C', '#46687A', true);
+            return Math.min(h.topY, gY);
+          },
+        },
+        {
+          depth: isoPt(0.42, -0.38, 0).depth,
+          draw: () => {
+            const p = drawCylinderAt(0.42, -0.38, 0, 11.5, 6.2, 8, '#6D7D8C', '#4D8BB8');
+            // Rotating skimmer arm
+            const ang = running ? timeSec * 1.1 : 0.4;
+            ctx.strokeStyle = '#E5E9EC';
+            ctx.lineWidth = Math.max(1.2, 1.8 * z);
+            ctx.beginPath();
+            ctx.moveTo(p.x, p.y - 8 * z);
+            ctx.lineTo(p.x + Math.cos(ang) * 10 * z, p.y - 8 * z + Math.sin(ang) * 5 * z);
+            ctx.stroke();
+            return p.y - 12 * z;
+          },
+        },
+        {
+          depth: isoPt(-0.26, 0.44, 0).depth,
+          draw: () => {
+            const p = drawCylinderAt(-0.26, 0.44, 0, 12, 6.5, 8, '#6D7D8C', '#5CA4D6');
+            const ang = running ? -timeSec * 1.1 + 1.2 : 1.0;
+            ctx.strokeStyle = '#E5E9EC';
+            ctx.lineWidth = Math.max(1.2, 1.8 * z);
+            ctx.beginPath();
+            ctx.moveTo(p.x, p.y - 8 * z);
+            ctx.lineTo(p.x + Math.cos(ang) * 10.5 * z, p.y - 8 * z + Math.sin(ang) * 5.2 * z);
+            ctx.stroke();
+            return p.y - 12 * z;
+          },
+        },
+      ];
+      items.sort((a, c) => a.depth - c.depth);
+      let topY = Infinity;
+      for (const it of items) topY = Math.min(topY, it.draw());
+
+      // Interconnecting transfer pipes
+      drawLocalPipe(
+        [
+          [0.02, -0.45, 7],
+          [0.42, -0.38, 7],
+          [0.42, 0.42, 7],
+          [-0.26, 0.44, 7],
+        ],
+        2.0,
+        '#76C7E8',
+        '#BFE8FA'
+      );
+      return topY - 4 * z;
+    }
+
+    case 'electrical_substation': {
+      // 1x1 High-voltage substation: gravel yard, finned step-down transformer, 3 ceramic bushings & busbar gantry
+      drawPadBase('#3D444C', '#636D78');
+      const xfmr = drawLocalBox(-0.34, -0.34, 0.16, 0.16, 0, 11.5, '#738191', '#525C68', '#3B424B', 'metal', outline);
+
+      // 3 ceramic high-voltage insulator columns sorted back-to-front
+      const bushings = [-0.2, 0, 0.2]
+        .map((off) => ({ off, depth: isoPt(off, -0.05, 11.5).depth }))
+        .sort((a, c) => a.depth - c.depth);
+      for (const bsh of bushings) {
+        drawCylinderAt(bsh.off, -0.05, 11.5, 2.3, 1.3, 6.5, '#B87A3A', '#E5B756');
+      }
+
+      // Steel busbar gantry portal & auxiliary relay cabinet
+      drawLocalBox(0.2, 0.12, 0.42, 0.38, 0, 8, '#5E6873', '#444C54', '#2F353B', 'metal');
+      drawLocalPipe(
+        [
+          [-0.36, 0.34, 0],
+          [-0.36, 0.34, 19],
+          [0.36, 0.34, 19],
+          [0.36, 0.34, 0],
+        ],
+        1.6,
+        '#9BA6AF',
+        '#DCE2E8'
+      );
+
+      // Live voltage status indicator
+      const indPt = isoPt(0.3, 0.25, 8.5);
+      ctx.fillStyle = running ? '#E5B756' : '#687580';
+      ctx.beginPath();
+      ctx.arc(indPt.x, indPt.y, 1.7 * z, 0, Math.PI * 2);
+      ctx.fill();
+
+      return xfmr.topY - 12 * z;
+    }
+
+    case 'hydroelectric_plant': {
+      // 2x2 Hydroelectric Dam: stepped concrete dam wall + intake trash gates + turbine powerhouse + foaming spillway
+      drawPadBase('#3B5366', '#618299');
+
+      // Concrete gravity dam body across u axis
+      const dam = drawLocalBox(-0.88, -0.62, 0.88, 0.08, 0, 22, '#9EA8B3', '#737D87', '#555E66', 'stone', outline);
+
+      // Intake gatehouse piers on dam crest
+      for (const uGate of [-0.55, 0, 0.55]) {
+        drawLocalBox(uGate - 0.14, -0.52, uGate + 0.14, -0.04, 22, 5, '#788491', '#58626E', '#3E464F', 'metal');
+      }
+
+      // Lower riverfront turbine generator hall
+      drawLocalBox(-0.8, 0.12, 0.8, 0.72, 0, 10, '#6B7D8C', '#4D5C69', '#38434D', 'metal');
+      // Brass turbine generator domes on powerhouse deck
+      const gA = drawCylinderAt(-0.36, 0.42, 10, 5.2, 2.8, 5.5, '#8F6A3B', running ? '#E5B756' : '#C49A57', 2);
+      const gB = drawCylinderAt(0.36, 0.42, 10, 5.2, 2.8, 5.5, '#8F6A3B', running ? '#E5B756' : '#C49A57', 2);
+
+      // Twin animated spillway water chutes cascading down front face
+      for (const uChute of [-0.42, 0.42]) {
+        const cTop0 = isoPt(uChute - 0.12, 0.08, 19);
+        const cTop1 = isoPt(uChute + 0.12, 0.08, 19);
+        const cBot1 = isoPt(uChute + 0.12, 0.2, 9);
+        const cBot0 = isoPt(uChute - 0.12, 0.2, 9);
+        drawLocalPoly([cTop0, cTop1, cBot1, cBot0], running ? '#8DD0EE' : '#5E93AD');
+        if (running) {
+          const pulse = (timeSec * 2.5 + uChute) % 1;
+          const foamY = cTop0.y + (cBot0.y - cTop0.y) * pulse;
+          const foamX = cTop0.x + (cBot0.x - cTop0.x) * pulse;
+          ctx.fillStyle = 'rgba(232, 248, 255, 0.75)';
+          ctx.beginPath();
+          ctx.ellipse(foamX + 2 * z, foamY, 4 * z, 1.8 * z, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      return Math.min(dam.topY, gA.y, gB.y) - 8 * z;
+    }
+
+    case 'advanced_power_plant': {
+      // 3x2 Era 5 Turbine Power Station: long gas-turbine hall + HRSG heat recovery boilers + twin stacks + transformer yard
+      drawPadBase('#343D47', '#556373');
+      // Main insulated turbine hall
+      const hall = drawLocalBox(-1.34, -0.82, 0.56, 0.36, 0, 17.5, '#697887', '#46515C', '#323B45', 'metal', outline);
+      // Twin cylindrical turbine air-intake housings on roof
+      drawLocalBox(-1.14, -0.62, -0.36, 0.12, 17.5, 5, '#8091A1', '#596775', '#404B57', 'metal');
+      drawLocalVentFan(-0.92, -0.25, 22.8, 3.6, '#35414B', '#C49A57');
+      drawLocalVentFan(-0.56, -0.25, 22.8, 3.6, '#35414B', '#C49A57');
+
+      // HRSG exhaust stack drums & chimneys on back-right
+      const stA = isoPt(0.18, -0.45, 17.5);
+      const stB = isoPt(0.18, 0.1, 17.5);
+      drawChimney(ctx, stA.x, stA.y, 4.4, 19, z, running, timeSec, b.x, '#4A545E');
+      drawChimney(ctx, stB.x, stB.y, 4.4, 19, z, running, timeSec, b.y, '#4A545E');
+
+      // Step-up HV transformer & radiator bank on right apron
+      drawLocalBox(0.72, -0.68, 1.32, 0.42, 0, 12, '#738191', '#525C68', '#3B424B', 'metal');
+      drawCylinderAt(1.02, -0.14, 12, 3.6, 2.0, 5, '#B87A3A', '#E5B756');
+
+      // Fuel supply pipe manifold on front apron
+      drawLocalPipe(
+        [
+          [-1.1, 0.62, 3.5],
+          [0.45, 0.62, 3.5],
+          [0.45, 0.36, 3.5],
+        ],
+        2.2,
+        '#C49A57',
+        '#E5C27D'
+      );
+
+      return Math.min(hall.topY, stA.y - 20 * z) - 6 * z;
+    }
+
+    case 'fusion_reactor': {
+      // 3x3 Era 7 Fusion Reactor: containment deck + magnetic tokamak torus + 4 cryo cooling pods + plasma core dome
+      drawPadBase('#27313D', '#4B5D73');
+      const deck = drawLocalBox(-1.36, -1.36, 1.36, 1.36, 0, 11, '#5D708C', '#3F4B5E', '#2D3645', 'metal', outline);
+
+      // 4 cryo-cooling pods at corners sorted back-to-front
+      const pods = [
+        [-0.92, -0.92],
+        [0.92, -0.92],
+        [-0.92, 0.92],
+        [0.92, 0.92],
+      ]
+        .map(([lu, lv]) => ({ lu, lv, depth: isoPt(lu, lv, 11).depth }))
+        .sort((a, c) => a.depth - c.depth);
+      for (const p of pods) {
+        drawCylinderAt(p.lu, p.lv, 11, 6.2, 3.4, 13, '#465A73', running ? '#76C7E8' : '#637A96', 2.5);
+      }
+
+      // Central Tokamak magnetic torus & plasma containment dome
+      const ctr = isoPt(0, 0, 16);
+      const pulse = running ? 0.65 + Math.sin(timeSec * 4.5) * 0.25 : 0.25;
+      ctx.strokeStyle = running ? `rgba(118, 199, 232, ${pulse})` : '#5A6D82';
+      ctx.lineWidth = Math.max(3.4, 5.2 * z);
+      ctx.beginPath();
+      ctx.ellipse(ctr.x, ctr.y, 22 * z, 11 * z, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Torus structural D-coil ribs
+      ctx.strokeStyle = '#9BA6AF';
+      ctx.lineWidth = Math.max(1.1, 1.5 * z);
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2;
+        const rx = Math.cos(a) * 22 * z;
+        const ry = Math.sin(a) * 11 * z;
+        ctx.beginPath();
+        ctx.moveTo(ctr.x + rx * 0.72, ctr.y + ry * 0.72 - 3 * z);
+        ctx.lineTo(ctr.x + rx * 1.08, ctr.y + ry * 1.08 + 2 * z);
+        ctx.stroke();
+      }
+
+      const dome = drawCylinderAt(0, 0, 11, 12.5, 6.8, 16, '#4B698A', running ? '#8CE0F5' : '#6884A3', 6);
+      return Math.min(deck.topY, dome.y - 24 * z) - 6 * z;
+    }
+
+    // ================= CIVIC BUILDINGS (4) =================
+    case 'hospital': {
+      // 2x2 City Hospital: dual limestone wings, red cross emblem, ambulance bay canopy, rooftop HVAC
+      drawPadBase('#4E565E', '#74808C');
+      const main = drawLocalBox(-0.84, -0.84, 0.84, 0.34, 0, 19, '#D8D3C9', '#C7C2B8', '#A39E94', 'stone', outline);
+      const wing = drawLocalBox(-0.84, 0.34, 0.14, 0.82, 0, 15, '#D8D3C9', '#B8B3A8', '#969187', 'stone');
+
+      // Terracotta medical trim parapet
+      drawLocalBox(-0.86, -0.86, 0.86, 0.36, 19, 2.5, '#A64642', '#823431', '#612523', 'brick');
+
+      // Ambulance bay canopy on front-right apron
+      const amb0 = isoPt(0.16, 0.34, 9);
+      const amb1 = isoPt(0.82, 0.34, 9);
+      const amb2 = isoPt(0.82, 0.78, 7.5);
+      const amb3 = isoPt(0.16, 0.78, 7.5);
+      drawLocalPoly([amb0, amb1, amb2, amb3], '#C46F65', '#1D252D', 0.8);
+
+      // Rooftop red cross helipad & HVAC chiller
+      const crossCtr = isoPt(-0.12, -0.25, 22);
+      ctx.fillStyle = '#C94A4A';
+      ctx.fillRect(crossCtr.x - 1.7 * z, crossCtr.y - 5.2 * z, 3.4 * z, 10.4 * z);
+      ctx.fillRect(crossCtr.x - 5.2 * z, crossCtr.y - 1.7 * z, 10.4 * z, 3.4 * z);
+
+      drawLocalVentFan(0.54, -0.25, 21.8, 3.2, '#35414B', '#9BA6AF');
+      drawLocalWallPanel(-0.64, 0.825, -0.06, 0.825, 5, 11, '#F7D278', '#3A3E42');
+      drawLocalWallPanel(0.24, 0.345, 0.68, 0.345, 11, 16, '#F7D278', '#3A3E42');
+
+      return Math.min(main.topY, wing.topY) - 8 * z;
+    }
+
+    case 'fire_station': {
+      // 2x2 Fire Station: brick apparatus hall, dual red engine bay doors, tall hose-drying bell tower, paved apron
+      drawPadBase('#524A46', '#7A6F69');
+      // Paved front apron
+      drawLocalBox(-0.86, 0.24, 0.86, 0.86, 0, 1.8, '#6B727A', '#51575E', '#3B4046', 'stone');
+
+      // Apparatus hall & tall hose tower sorted back-to-front
+      const hall = drawLocalBox(-0.82, -0.82, 0.28, 0.36, 0, 16.5, '#B85249', '#8F3F38', '#6B2D28', 'brick', outline);
+      const roofY = drawLocalGable(-0.84, -0.84, 0.3, 0.38, 16.5, 6.5, '#9C463E', '#8F3F38', true);
+
+      // Hose drying tower on right
+      const tower = drawLocalBox(0.28, -0.82, 0.84, -0.22, 0, 29, '#B85249', '#8F3F38', '#6B2D28', 'brick', outline);
+      const towerRoof = drawLocalGable(0.26, -0.84, 0.86, -0.2, 29, 6, '#56626E', '#8F3F38', true);
+
+      // Dual bright crimson engine bay doors
+      drawLocalWallPanel(-0.68, 0.365, -0.32, 0.365, 1.8, 11.5, '#C44D43', '#1D252D');
+      drawLocalWallPanel(-0.2, 0.365, 0.16, 0.365, 1.8, 11.5, '#C44D43', '#1D252D');
+
+      // Amber station beacon on tower
+      const bPt = isoPt(0.56, -0.52, 35.5);
+      ctx.fillStyle = running ? '#E5B756' : '#C49A57';
+      ctx.beginPath();
+      ctx.arc(bPt.x, bPt.y, 2.1 * z, 0, Math.PI * 2);
+      ctx.fill();
+
+      return Math.min(hall.topY, roofY, tower.topY, towerRoof) - 6 * z;
+    }
+
+    case 'administration_building': {
+      // 2x2 Town Administration: neoclassical stone hall, front colonnade portico, clock tower cupola & plaza
+      drawPadBase('#4D5259', '#737B85');
+      drawLocalBox(-0.88, -0.88, 0.88, 0.88, 0, 2.5, '#8A8377', '#6E685E', '#524D45', 'stone');
+      const hall = drawLocalBox(-0.8, -0.74, 0.8, 0.42, 2.5, 18, '#566475', '#73685A', '#574E43', 'stone', outline);
+      const roofY = drawLocalGable(-0.82, -0.76, 0.82, 0.44, 20.5, 7, '#4B5869', '#73685A', true);
+
+      // Front columned entrance portico
+      drawLocalBox(-0.46, 0.42, 0.46, 0.72, 2.5, 11, '#A39887', '#8A8071', '#696155', 'stone');
+      for (const uCol of [-0.36, -0.12, 0.12, 0.36]) {
+        drawLocalPipe(
+          [
+            [uCol, 0.68, 2.5],
+            [uCol, 0.68, 13.5],
+          ],
+          1.8,
+          '#D8D2C5'
+        );
+      }
+
+      // Central civic clock tower cupola & brass spire
+      const cupola = drawLocalBox(-0.24, -0.38, 0.24, 0.1, 25, 10, '#C49A57', '#73685A', '#574E43', 'stone');
+      const dome = drawCylinderAt(0, -0.14, 35, 6.2, 3.4, 5, '#C49A57', '#E5C27D', 5);
+      // Warm civic windows
+      drawLocalWallPanel(-0.68, 0.425, -0.5, 0.425, 7, 13, '#F7D278', '#2C2822');
+      drawLocalWallPanel(0.5, 0.425, 0.68, 0.425, 7, 13, '#F7D278', '#2C2822');
+
+      return Math.min(hall.topY, roofY, cupola.topY, dome.y - 10 * z) - 6 * z;
+    }
+
+    case 'maintenance_facility': {
+      // 2x2 Maintenance Workshop: steel service bay + yellow jib crane + compressed air tank + parts racks
+      drawPadBase('#474945', '#6B6D67');
+      drawLocalBox(-0.86, -0.86, 0.86, 0.86, 0, 2, '#62666B', '#4A4D52', '#35373B', 'stone');
+      const bay = drawLocalBox(-0.82, -0.82, 0.24, 0.42, 2, 16, '#827E72', '#5C5B54', '#42423D', 'metal', outline);
+      const roofY = drawLocalGable(-0.84, -0.84, 0.26, 0.44, 18, 6.5, '#6B685E', '#5C5B54', true);
+
+      // Service bay shutter door & skylight strip
+      drawLocalWallPanel(-0.56, 0.425, 0.04, 0.425, 2, 12.5, '#252D36', '#101419');
+
+      // Right-hand outdoor maintenance apron: compressed air tank + parts rack + jib crane
+      const tank = drawCylinderAt(0.56, -0.45, 2, 5.2, 2.8, 13, '#587891', '#85A3B8', 2);
+      drawLocalCrate(0.56, 0.52, 2, 0.28, 4.5, '#C49A57');
+
+      // Articulated amber service jib crane on front-right
+      const jBase = isoPt(0.54, 0.08, 2);
+      const swing = running ? Math.sin(timeSec * 2.2) * 5 * z : 2 * z;
+      ctx.strokeStyle = '#C49A57';
+      ctx.lineWidth = Math.max(2.0, 2.8 * z);
+      ctx.beginPath();
+      ctx.moveTo(jBase.x, jBase.y);
+      ctx.lineTo(jBase.x, jBase.y - 17 * z);
+      ctx.lineTo(jBase.x + swing + 6 * z, jBase.y - 16 * z);
+      ctx.stroke();
+
+      return Math.min(bay.topY, roofY, tank.y - 15 * z) - 6 * z;
+    }
+
+    case 'train_station': {
+      // 2x2 Freight & Passenger Rail Depot: recessed steel track bed with sleepers, stone platform, brick ticket/freight hall, canopy & semaphore
+      drawPadBase('#4C4640', '#786B5D');
+
+      // Raised stone freight platform on back half (lv in [-0.85, 0.25])
+      drawLocalBox(-0.88, -0.86, 0.88, 0.22, 0, 3.2, '#857C70', '#696157', '#4D473F', 'stone');
+
+      // Gravel ballast + steel rails + sleepers running along front track corridor (lv in [0.24, 0.86])
+      const b0 = isoPt(-0.92, 0.28, 0.4);
+      const b1 = isoPt(0.92, 0.28, 0.4);
+      const b2 = isoPt(0.92, 0.86, 0.4);
+      const b3 = isoPt(-0.92, 0.86, 0.4);
+      drawLocalPoly([b0, b1, b2, b3], '#3C352E');
+
+      // Wooden sleepers
+      ctx.strokeStyle = '#2B1F16';
+      ctx.lineWidth = Math.max(1.4, 2.0 * z);
+      for (let i = -3; i <= 3; i++) {
+        const uS = i * 0.26;
+        const sA = isoPt(uS, 0.34, 0.6);
+        const sB = isoPt(uS, 0.8, 0.6);
+        ctx.beginPath();
+        ctx.moveTo(sA.x, sA.y);
+        ctx.lineTo(sB.x, sB.y);
+        ctx.stroke();
+      }
+      // Twin steel rails
+      for (const vRail of [0.44, 0.7]) {
+        const rA = isoPt(-0.94, vRail, 0.9);
+        const rB = isoPt(0.94, vRail, 0.9);
+        ctx.strokeStyle = '#C8D0D8';
+        ctx.lineWidth = Math.max(1.3, 1.8 * z);
+        ctx.beginPath();
+        ctx.moveTo(rA.x, rA.y);
+        ctx.lineTo(rB.x, rB.y);
+        ctx.stroke();
+      }
+
+      // Brick station house & clock tower on platform
+      const depot = drawLocalBox(-0.82, -0.8, 0.36, 0.04, 3.2, 16, '#8F624D', '#69493A', '#4F362B', 'brick', outline);
+      const roofY = drawLocalGable(-0.85, -0.83, 0.39, 0.07, 19.2, 7.5, '#7A4F3D', '#69493A', true);
+
+      // Clock tower & signal lamp on right end of depot
+      const clk = drawLocalBox(0.08, -0.78, 0.42, -0.36, 19.2, 11, '#A6755D', '#69493A', '#4F362B', 'brick');
+      const clkPeak = drawLocalGable(0.06, -0.8, 0.44, -0.34, 30.2, 5, '#4A545E', '#69493A', true);
+      const clkFace = isoPt(0.25, -0.355, 25);
+      ctx.fillStyle = '#E5E9EC';
+      ctx.beginPath();
+      ctx.arc(clkFace.x, clkFace.y, 2.2 * z, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Wrought-iron overhanging platform awning
+      const c0 = isoPt(-0.82, 0.04, 12.5);
+      const c1 = isoPt(0.8, 0.04, 12.5);
+      const c2 = isoPt(0.8, 0.32, 10.5);
+      const c3 = isoPt(-0.82, 0.32, 10.5);
+      drawLocalPoly([c0, c1, c2, c3], '#46525E', '#1D252D', 0.8);
+
+      // Freight cargo crates + semaphore signal post
+      drawLocalCrate(0.62, -0.1, 3.2, 0.24, 4.5, '#C49A57');
+      drawLocalPipe(
+        [
+          [0.78, -0.58, 3.2],
+          [0.78, -0.58, 19],
+        ],
+        1.7,
+        '#9BA6AF'
+      );
+      const sigPt = isoPt(0.78, -0.58, 19.5);
+      ctx.fillStyle = running ? '#86B88A' : '#C49A57';
+      ctx.beginPath();
+      ctx.arc(sigPt.x, sigPt.y, 1.9 * z, 0, Math.PI * 2);
+      ctx.fill();
+
+      drawLocalWallPanel(-0.62, 0.045, -0.1, 0.045, 5, 10, '#F7D278', '#2C221C');
+
+      return Math.min(depot.topY, roofY, clk.topY, clkPeak) - 6 * z;
+    }
+
+    default:
+      return null;
+  }
+}
+
+export { shadeHex };

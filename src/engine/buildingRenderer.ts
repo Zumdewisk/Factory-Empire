@@ -1,5 +1,9 @@
 import { BUILDINGS } from '../data/buildings';
 import { BuildingInstance, Direction } from '../types/game';
+import { createDesignContext } from './designPrimitives';
+import { drawEra8Machine } from './designsEra8';
+import { drawProcessingOrManufacturing } from './designsProcessing';
+import { drawCivicUtilityPower, drawStorageRetailHousing } from './designsStorageCivic';
 import { getRotatedFootprint } from './placement';
 
 export const TILE_W = 64;
@@ -378,7 +382,7 @@ function drawSawtoothRoof(
   }
 }
 
-function drawIsoCylinder(
+export function drawIsoCylinder(
   ctx: CanvasRenderingContext2D,
   cx: number,
   cy: number,
@@ -439,7 +443,7 @@ function drawIsoCylinder(
   }
 }
 
-function drawChimney(
+export function drawChimney(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
@@ -497,7 +501,7 @@ function drawWindowRow(
   }
 }
 
-function drawPad(
+export function drawPad(
   ctx: CanvasRenderingContext2D,
   cx: number,
   cy: number,
@@ -581,6 +585,16 @@ export function drawDetailedBuilding(
     ctx.fillStyle = '#D49B38';
     ctx.fillRect(sx - 15 * z, box.topPt.y - 9 * z, 30 * z * b.constructionProgress, 3 * z);
     return box.topPt.y - 12 * z;
+  }
+
+  const designCtx = createDesignContext(ctx, sx, sy, z, b, def, dispW, dispH, camRot, running, timeSec, outline);
+  const modularTopY =
+    drawProcessingOrManufacturing(designCtx) ??
+    drawStorageRetailHousing(designCtx) ??
+    drawCivicUtilityPower(designCtx) ??
+    drawEra8Machine(designCtx);
+  if (modularTopY !== null) {
+    return modularTopY;
   }
 
   const dispDir = ((b.rotation + camRot) % 4) as Direction;
@@ -2376,26 +2390,6 @@ export function drawDetailedBuilding(
       break;
     }
 
-    case 'stone_cutter': {
-      drawPad(ctx, sx, sy, dispW, dispH, z, '#686E75', '#8E969E');
-      const box = drawIsoBoxTextured(ctx, {
-        cx: sx,
-        cy: sy,
-        wTiles: dispW * 0.78,
-        hTiles: dispH * 0.75,
-        heightPx: 15,
-        z,
-        topCol: '#98A0A8',
-        leftCol: '#767D85',
-        rightCol: '#595F66',
-        texture: 'stone',
-        outline,
-      });
-      drawGableRoof(ctx, box, 7, z, '#5F666E', '#828A94', false);
-      topLabelY = box.topPt.y - 10 * z;
-      break;
-    }
-
     case 'furnace':
     case 'iron_smelter':
     case 'steel_furnace': {
@@ -2522,8 +2516,7 @@ export function drawDetailedBuilding(
       break;
     }
 
-    case 'oil_refinery':
-    case 'chemical_plant': {
+    case 'oil_refinery': {
       drawPad(ctx, sx, sy, dispW, dispH, z, '#434B54', '#687482');
       const box = drawIsoBoxTextured(ctx, {
         cx: sx - 8 * z,
@@ -2548,73 +2541,6 @@ export function drawDetailedBuilding(
         ctx.fill();
       }
       topLabelY = sy - 38 * z;
-      break;
-    }
-
-    case 'textile_mill':
-    case 'clothing_factory':
-    case 'machinery_factory': {
-      drawPad(ctx, sx, sy, dispW, dispH, z, '#4C5259', '#6F7882');
-      const box = drawIsoBoxTextured(ctx, {
-        cx: sx,
-        cy: sy,
-        wTiles: dispW * 0.86,
-        hTiles: dispH * 0.82,
-        heightPx: 17,
-        z,
-        topCol: def.roofColor,
-        leftCol: def.color,
-        rightCol: shadeHex(def.color, -22),
-        texture: b.defId === 'machinery_factory' ? 'metal' : 'brick',
-        outline,
-      });
-      drawSawtoothRoof(ctx, box, z, shadeHex(def.roofColor, -18));
-      drawChimney(ctx, box.topPt.x + 6 * z, box.topPt.y + 4 * z, 4, 14, z, running, timeSec, b.x);
-      drawWindowRow(ctx, box.leftPt.x, box.leftPt.y, box.botPt.x, box.botPt.y, 3, 5, 3.5, 4.5, z, running);
-      topLabelY = box.topPt.y - 16 * z;
-      break;
-    }
-
-    case 'food_processing_facility':
-    case 'tool_workshop':
-    case 'furniture_factory':
-    case 'construction_materials_factory':
-    case 'electronics_factory':
-    case 'vehicle_factory':
-    case 'advanced_component_factory': {
-      drawPad(ctx, sx, sy, dispW, dispH, z, '#464D56', '#6C7682');
-      const tex: WallTexture =
-        b.defId === 'electronics_factory' || b.defId === 'advanced_component_factory'
-          ? 'glass'
-          : b.defId === 'furniture_factory'
-          ? 'wood'
-          : b.defId === 'vehicle_factory'
-          ? 'metal'
-          : 'brick';
-      const hPx = b.defId === 'advanced_component_factory' || b.defId === 'vehicle_factory' ? 22 : 17;
-      const box = drawIsoBoxTextured(ctx, {
-        cx: sx,
-        cy: sy,
-        wTiles: dispW * 0.86,
-        hTiles: dispH * 0.84,
-        heightPx: hPx,
-        z,
-        topCol: def.roofColor,
-        leftCol: def.color,
-        rightCol: shadeHex(def.color, -22),
-        texture: tex,
-        outline,
-      });
-      if (b.defId === 'furniture_factory' || b.defId === 'tool_workshop') {
-        drawGableRoof(ctx, box, 8, z, def.roofColor, def.color, true);
-      } else if (b.defId === 'advanced_component_factory') {
-        drawIsoCylinder(ctx, box.roofCenter.x, box.roofCenter.y, 12, 6, 8, z, '#5D6C82', '#7DB9DE', 5);
-      } else {
-        drawSawtoothRoof(ctx, box, z, shadeHex(def.roofColor, -15));
-      }
-      drawWindowRow(ctx, box.leftPt.x, box.leftPt.y, box.botPt.x, box.botPt.y, 3, 5, 4, 4.5, z, running);
-      drawWindowRow(ctx, box.botPt.x, box.botPt.y, box.rightPt.x, box.rightPt.y, 2, 5, 4, 4.5, z, running);
-      topLabelY = box.topPt.y - 14 * z;
       break;
     }
 
@@ -2784,8 +2710,7 @@ export function drawDetailedBuilding(
       break;
     }
 
-    case 'bakery':
-    case 'butcher': {
+    case 'bakery': {
       drawPad(ctx, sx, sy, dispW, dispH, z, '#584C3C', '#786852');
       const box = drawIsoBoxTextured(ctx, {
         cx: sx,
@@ -2855,83 +2780,9 @@ export function drawDetailedBuilding(
       break;
     }
 
-    // --- STORAGE ---
-    case 'grain_silo': {
-      drawPad(ctx, sx, sy, 1, 1, z, '#5B5952', '#7D7A70');
-      drawIsoCylinder(ctx, sx, sy + 2 * z, 11, 5.8, 26, z, '#B5AA96', '#D4C8B2', 8);
-      topLabelY = sy - 35 * z;
-      break;
-    }
-
-    case 'liquid_storage_tank': {
-      drawPad(ctx, sx, sy, dispW, dispH, z, '#4D555E', '#6D7885');
-      drawIsoCylinder(ctx, sx, sy + 4 * z, 18, 9.5, 22, z, '#B8C2CC', '#DCE2E8', 4);
-      topLabelY = sy - 28 * z;
-      break;
-    }
-
-    case 'small_warehouse':
-    case 'large_warehouse':
-    case 'industrial_storage':
-    case 'refrigerated_storage':
-    case 'distribution_center': {
-      drawPad(ctx, sx, sy, dispW, dispH, z, '#4E4B47', '#736D66');
-      const box = drawIsoBoxTextured(ctx, {
-        cx: sx,
-        cy: sy,
-        wTiles: dispW * 0.86,
-        hTiles: dispH * 0.82,
-        heightPx: b.defId === 'industrial_storage' ? 24 : 18,
-        z,
-        topCol: def.roofColor,
-        leftCol: def.color,
-        rightCol: shadeHex(def.color, -22),
-        texture: b.defId === 'small_warehouse' ? 'wood' : 'metal',
-        outline,
-      });
-      drawGableRoof(ctx, box, 8, z, def.roofColor, def.color, true);
-      // Loading bay shutter doors
-      ctx.fillStyle = '#2B333E';
-      ctx.fillRect(box.botPt.x - 10 * z, box.botPt.y + 5 * z, 7 * z, 9 * z);
-      ctx.fillRect(box.botPt.x + 3 * z, box.botPt.y + 5 * z, 7 * z, 9 * z);
-      topLabelY = box.topPt.y - 10 * z;
-      break;
-    }
-
-    // --- RAIL STATION ---
-    case 'train_station': {
-      drawPad(ctx, sx, sy, dispW, dispH, z, '#5E554B', '#8C7D6B');
-      // Track through platform
-      ctx.strokeStyle = '#B8C1CC';
-      ctx.lineWidth = Math.max(1.5, 2 * z);
-      ctx.beginPath();
-      ctx.moveTo(sx - 24 * z, sy - 6 * z);
-      ctx.lineTo(sx + 24 * z, sy + 18 * z);
-      ctx.stroke();
-
-      const depot = drawIsoBoxTextured(ctx, {
-        cx: sx - 6 * z,
-        cy: sy - 6 * z,
-        wTiles: 1.2,
-        hTiles: 0.8,
-        heightPx: 16,
-        z,
-        topCol: '#8F624D',
-        leftCol: '#69493A',
-        rightCol: '#4F362B',
-        texture: 'brick',
-        outline,
-      });
-      drawGableRoof(ctx, depot, 9, z, '#9E6B52', '#69493A', true);
-      drawWindowRow(ctx, depot.leftPt.x, depot.leftPt.y, depot.botPt.x, depot.botPt.y, 3, 5, 3.5, 4.5, z, true);
-      topLabelY = depot.topPt.y - 12 * z;
-      break;
-    }
-
     // --- RESIDENTIAL ---
     case 'small_house':
     case 'medium_house':
-    case 'worker_housing':
     case 'large_house': {
       drawPad(ctx, sx, sy, dispW, dispH, z, '#4B593C', '#695846');
       const isSmall = b.defId === 'small_house';
@@ -2974,11 +2825,10 @@ export function drawDetailedBuilding(
       break;
     }
 
-    case 'apartment_building':
-    case 'advanced_residential_complex': {
+    case 'apartment_building': {
       drawPad(ctx, sx, sy, dispW, dispH, z, '#444B53', '#68727E');
-      const isAdvanced = b.defId === 'advanced_residential_complex';
-      const hPx = isAdvanced ? 44 : 32;
+      const isAdvanced = false;
+      const hPx = 32;
 
       const box = drawIsoBoxTextured(ctx, {
         cx: sx,
@@ -3065,38 +2915,8 @@ export function drawDetailedBuilding(
       break;
     }
 
-    case 'general_store':
-    case 'bakery_shop':
-    case 'grocery_store':
-    case 'furniture_store':
-    case 'clothing_store':
-    case 'shopping_center': {
-      drawPad(ctx, sx, sy, dispW, dispH, z, '#69625A', '#8C8378');
-      const box = drawIsoBoxTextured(ctx, {
-        cx: sx,
-        cy: sy,
-        wTiles: dispW * 0.8,
-        hTiles: dispH * 0.78,
-        heightPx: b.defId === 'shopping_center' ? 22 : 14,
-        z,
-        topCol: def.roofColor,
-        leftCol: def.color,
-        rightCol: shadeHex(def.color, -20),
-        texture: b.defId === 'shopping_center' ? 'glass' : 'brick',
-        outline,
-      });
-      drawGableRoof(ctx, box, 7, z, def.roofColor, def.color, true);
-      // Striped shop awning
-      ctx.fillStyle = def.accentColor;
-      ctx.fillRect(box.leftPt.x + 3 * z, box.leftPt.y + 8 * z, (box.botPt.x - box.leftPt.x) * 0.8, 3 * z);
-      drawWindowRow(ctx, box.leftPt.x, box.leftPt.y, box.botPt.x, box.botPt.y, 2, 3, 4.5, 4.5, z, true);
-      topLabelY = box.topPt.y - 10 * z;
-      break;
-    }
-
     // --- INFRASTRUCTURE ---
-    case 'coal_power_plant':
-    case 'advanced_power_plant': {
+    case 'coal_power_plant': {
       drawPad(ctx, sx, sy, dispW, dispH, z, '#43484F', '#666E78');
       const hall = drawIsoBoxTextured(ctx, {
         cx: sx - 8 * z,
@@ -3420,49 +3240,6 @@ export function drawDetailedBuilding(
       break;
     }
 
-    case 'hydroelectric_plant': {
-      drawPad(ctx, sx, sy, dispW, dispH, z, '#4E6B80', '#7395AD');
-      const dam = drawIsoBoxTextured(ctx, {
-        cx: sx,
-        cy: sy,
-        wTiles: dispW * 0.9,
-        hTiles: dispH * 0.55,
-        heightPx: 22,
-        z,
-        topCol: '#9EA8B3',
-        leftCol: '#737D87',
-        rightCol: '#596169',
-        texture: 'stone',
-        outline,
-      });
-      // Foaming spillway chutes
-      ctx.fillStyle = '#9CD0EB';
-      ctx.fillRect(dam.leftPt.x + 8 * z, dam.leftPt.y + 6 * z, 5 * z, 15 * z);
-      ctx.fillRect(dam.leftPt.x + 18 * z, dam.leftPt.y + 11 * z, 5 * z, 15 * z);
-      topLabelY = dam.topPt.y - 10 * z;
-      break;
-    }
-
-    case 'fusion_reactor': {
-      drawPad(ctx, sx, sy, dispW, dispH, z, '#36404E', '#5D6E85');
-      const base = drawIsoBoxTextured(ctx, {
-        cx: sx,
-        cy: sy,
-        wTiles: dispW * 0.85,
-        hTiles: dispH * 0.85,
-        heightPx: 20,
-        z,
-        topCol: '#566982',
-        leftCol: '#3F4B5E',
-        rightCol: '#2E3745',
-        texture: 'metal',
-        outline,
-      });
-      drawIsoCylinder(ctx, base.roofCenter.x, base.roofCenter.y + 4 * z, 20, 10, 14, z, '#537396', '#76C7E8', 8);
-      topLabelY = base.topPt.y - 26 * z;
-      break;
-    }
-
     case 'water_tower': {
       drawPad(ctx, sx, sy, 1, 1, z, '#5A6169', '#7C8691');
       // Steel legs
@@ -3478,34 +3255,6 @@ export function drawDetailedBuilding(
       ctx.stroke();
       drawIsoCylinder(ctx, sx, sy - 17 * z, 10, 5.2, 11, z, '#698BA8', '#8AB4D8', 6);
       topLabelY = sy - 36 * z;
-      break;
-    }
-
-    case 'water_treatment': {
-      drawPad(ctx, sx, sy, dispW, dispH, z, '#4A5B69', '#6C8496');
-      drawIsoCylinder(ctx, sx - 10 * z, sy, 11, 6, 7, z, '#6C7D8C', '#4D8BB8');
-      drawIsoCylinder(ctx, sx + 12 * z, sy + 2 * z, 11, 6, 7, z, '#6C7D8C', '#5CA4D6');
-      topLabelY = sy - 16 * z;
-      break;
-    }
-
-    case 'electrical_substation': {
-      drawPad(ctx, sx, sy, 1, 1, z, '#4E545C', '#78808A');
-      drawIsoBoxTextured(ctx, {
-        cx: sx - 5 * z,
-        cy: sy,
-        wTiles: 0.45,
-        hTiles: 0.45,
-        heightPx: 11,
-        z,
-        topCol: '#738191',
-        leftCol: '#525C68',
-        rightCol: '#3D454F',
-        texture: 'metal',
-        outline,
-      });
-      drawIsoCylinder(ctx, sx + 7 * z, sy + 1 * z, 4, 2.2, 13, z, '#B87A3A', '#E5B756');
-      topLabelY = sy - 18 * z;
       break;
     }
 
@@ -3537,408 +3286,6 @@ export function drawDetailedBuilding(
       ctx.stroke();
       drawWindowRow(ctx, box.leftPt.x, box.leftPt.y, box.botPt.x, box.botPt.y, 3, 5, 3.5, 5, z, true);
       topLabelY = box.topPt.y - 18 * z;
-      break;
-    }
-
-    case 'hospital':
-    case 'fire_station':
-    case 'administration_building':
-    case 'maintenance_facility': {
-      drawPad(ctx, sx, sy, dispW, dispH, z, '#575E66', '#7D8691');
-      const box = drawIsoBoxTextured(ctx, {
-        cx: sx,
-        cy: sy,
-        wTiles: dispW * 0.82,
-        hTiles: dispH * 0.8,
-        heightPx: 18,
-        z,
-        topCol: def.roofColor,
-        leftCol: def.color,
-        rightCol: shadeHex(def.color, -20),
-        texture: b.defId === 'hospital' || b.defId === 'administration_building' ? 'stone' : 'brick',
-        outline,
-      });
-      drawGableRoof(ctx, box, 8, z, def.roofColor, def.color, true);
-      if (b.defId === 'hospital') {
-        ctx.fillStyle = '#C94A4A';
-        ctx.fillRect(box.roofCenter.x - 1.5 * z, box.roofCenter.y - 9 * z, 3 * z, 8 * z);
-        ctx.fillRect(box.roofCenter.x - 4 * z, box.roofCenter.y - 6.5 * z, 8 * z, 3 * z);
-      } else if (b.defId === 'fire_station' || b.defId === 'administration_building') {
-        drawIsoBoxTextured(ctx, {
-          cx: box.roofCenter.x + 4 * z,
-          cy: box.roofCenter.y,
-          wTiles: 0.35,
-          hTiles: 0.35,
-          heightPx: 14,
-          z,
-          topCol: '#E5B756',
-          leftCol: def.color,
-          rightCol: shadeHex(def.color, -20),
-          texture: 'brick',
-          noShadow: true,
-        });
-      }
-      drawWindowRow(ctx, box.leftPt.x, box.leftPt.y, box.botPt.x, box.botPt.y, 3, 5, 3.5, 4.5, z, true);
-      topLabelY = box.topPt.y - 14 * z;
-      break;
-    }
-
-    // === 13 EXPANSION INDUSTRIAL MACHINES ===
-    case 'advanced_ore_extractor': {
-      drawPad(ctx, sx, sy, dispW, dispH, z, '#36404A', '#566473');
-      // Heavy drill chassis & power unit
-      const chassis = drawLocalBox(-0.82, -0.78, 0.25, 0.78, 0, 12, '#5D6E80', '#465462', '#323C47', 'metal', outline);
-      // Side ore hopper
-      drawLocalBox(0.28, -0.7, 0.84, 0.15, 0, 9, '#C49A57', '#8C6B3A', '#664E29', 'metal');
-      // Lattice drill derrick over front-right well
-      const d0 = isoPt(0.15, 0.22, 0);
-      const d1 = isoPt(0.75, 0.22, 0);
-      const d2 = isoPt(0.75, 0.78, 0);
-      const d3 = isoPt(0.15, 0.78, 0);
-      const dTop = isoPt(0.45, 0.5, 32);
-      ctx.strokeStyle = '#9BA6AF';
-      ctx.lineWidth = Math.max(1.4, 2.0 * z);
-      ctx.beginPath();
-      for (const basePt of [d0, d1, d2, d3]) {
-        ctx.moveTo(basePt.x, basePt.y);
-        ctx.lineTo(dTop.x, dTop.y);
-      }
-      ctx.stroke();
-      // Vertical reciprocating drill auger
-      const drillYOffset = running ? Math.abs(Math.sin(timeSec * 6)) * 5 * z : 2 * z;
-      const dBase = isoPt(0.45, 0.5, 2);
-      ctx.strokeStyle = '#C49A57';
-      ctx.lineWidth = Math.max(2.2, 3.2 * z);
-      ctx.beginPath();
-      ctx.moveTo(dTop.x, dTop.y);
-      ctx.lineTo(dBase.x, dBase.y + drillYOffset * 0.35);
-      ctx.stroke();
-      if (running) {
-        ctx.fillStyle = '#E5B756';
-        ctx.beginPath();
-        ctx.arc(chassis.t00.x + 4 * z, chassis.t00.y + 3 * z, 2.1 * z, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      topLabelY = dTop.y - 8 * z;
-      break;
-    }
-
-    case 'industrial_crusher': {
-      drawPad(ctx, sx, sy, dispW, dispH, z, '#3B414A', '#5D6673');
-      // Crusher steel frame
-      const frame = drawLocalBox(-0.82, -0.82, 0.82, 0.82, 0, 14, '#6A7585', '#525963', '#393E46', 'metal', outline);
-      // Open flared feed hopper on top
-      drawLocalBox(-0.62, -0.62, 0.62, 0.62, 14, 7, '#8793A3', '#5E6875', '#444C57', 'metal');
-      // Twin counter-rotating crushing rollers inside hopper
-      const rPhase = running ? timeSec * 5 : 0;
-      for (const uOff of [-0.22, 0.22]) {
-        const rp = isoPt(uOff, 0, 19);
-        ctx.save();
-        ctx.translate(rp.x, rp.y);
-        ctx.rotate(uOff < 0 ? rPhase : -rPhase);
-        ctx.fillStyle = '#C49A57';
-        ctx.fillRect(-3.5 * z, -2.2 * z, 7 * z, 4.4 * z);
-        ctx.strokeStyle = '#101419';
-        ctx.lineWidth = Math.max(0.8, 1 * z);
-        ctx.strokeRect(-3.5 * z, -2.2 * z, 7 * z, 4.4 * z);
-        ctx.restore();
-      }
-      topLabelY = frame.topY - 10 * z;
-      break;
-    }
-
-    case 'ore_separator': {
-      drawPad(ctx, sx, sy, dispW, dispH, z, '#313E47', '#4D6170');
-      const mainH = drawLocalBox(-1.25, -0.82, 0.25, 0.82, 0, 16, '#5B7485', '#3F525E', '#2D3C45', 'metal', outline);
-      // Centrifuge cylindrical separator drums
-      const cA = isoPt(0.7, -0.32, 0);
-      const cB = isoPt(0.7, 0.38, 0);
-      drawIsoCylinder(ctx, cA.x, cA.y, 9, 5, 19, z, '#4E6B7D', '#86B88A', 4);
-      drawIsoCylinder(ctx, cB.x, cB.y, 9, 5, 16, z, '#455F70', '#86B88A', 3);
-      // Overhead transfer pipe + rotating beacon
-      const p0 = isoPt(-0.3, 0, 16);
-      const p1 = isoPt(0.7, 0, 18);
-      ctx.strokeStyle = '#9BA6AF';
-      ctx.lineWidth = Math.max(2, 2.8 * z);
-      ctx.beginPath();
-      ctx.moveTo(p0.x, p0.y);
-      ctx.lineTo(p1.x, p1.y);
-      ctx.stroke();
-      if (running) {
-        const pulse = (Math.sin(timeSec * 5) + 1) * 0.5;
-        ctx.fillStyle = `rgba(134, 184, 138, ${0.5 + 0.5 * pulse})`;
-        ctx.beginPath();
-        ctx.arc(mainH.t11.x, mainH.t11.y - 3 * z, 2.8 * z, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      topLabelY = mainH.topY - 10 * z;
-      break;
-    }
-
-    case 'advanced_smelter': {
-      drawPad(ctx, sx, sy, dispW, dispH, z, '#3B2F2B', '#614C45');
-      // Heavy induction furnace hall
-      const hall = drawLocalBox(-1.28, -1.28, 0.38, 1.1, 0, 20, '#755C54', '#4D3D38', '#382B27', 'metal', outline);
-      // Twin blast cupola stacks on back
-      const stA = isoPt(-0.8, -0.8, 20);
-      const stB = isoPt(-0.1, -0.8, 20);
-      drawChimney(ctx, stA.x - 2 * z, stA.y, 4.5, 16, z, running, timeSec, b.x, '#4A3933');
-      drawChimney(ctx, stB.x - 2 * z, stB.y, 4.5, 14, z, running, timeSec, b.y, '#4A3933');
-      // Molten slag/metal crucible bay on front-right
-      const cruc = isoPt(0.85, 0.45, 0);
-      drawIsoCylinder(ctx, cruc.x, cruc.y, 11, 6, 12, z, '#523F39', running ? '#E87E38' : '#3B2F2B');
-      if (running) {
-        const glow = 0.55 + Math.sin(timeSec * 6) * 0.2;
-        ctx.fillStyle = `rgba(240, 140, 62, ${glow})`;
-        ctx.beginPath();
-        ctx.ellipse(cruc.x, cruc.y - 12 * z, 8 * z, 4 * z, 0, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      topLabelY = hall.topY - 18 * z;
-      break;
-    }
-
-    case 'chemical_refinery': {
-      drawPad(ctx, sx, sy, dispW, dispH, z, '#2D3E3B', '#4B6964');
-      // Reactor control block
-      const ctrl = drawLocalBox(-1.25, -1.25, -0.15, 0.25, 0, 18, '#55827A', '#3A5954', '#29403C', 'metal', outline);
-      // 3 distillation & reagent columns
-      const cols = [
-        isoPt(0.55, -0.75, 0),
-        isoPt(0.85, 0.05, 0),
-        isoPt(0.35, 0.75, 0),
-      ];
-      cols.forEach((cp, idx) => {
-        drawIsoCylinder(
-          ctx,
-          cp.x,
-          cp.y,
-          8 - idx * 0.8,
-          4.2 - idx * 0.4,
-          24 - idx * 3,
-          z,
-          '#476A64',
-          running ? '#7BE3D9' : '#65857F',
-          3
-        );
-      });
-      // Interconnecting overhead chemical manifolds
-      ctx.strokeStyle = '#7BE3D9';
-      ctx.lineWidth = Math.max(1.4, 2 * z);
-      ctx.beginPath();
-      ctx.moveTo(ctrl.t10.x, ctrl.t10.y + 4 * z);
-      ctx.lineTo(cols[0].x, cols[0].y - 18 * z);
-      ctx.lineTo(cols[1].x, cols[1].y - 16 * z);
-      ctx.lineTo(cols[2].x, cols[2].y - 14 * z);
-      ctx.stroke();
-      topLabelY = ctrl.topY - 14 * z;
-      break;
-    }
-
-    case 'crystal_processor': {
-      drawPad(ctx, sx, sy, dispW, dispH, z, '#2A3642', '#465B70');
-      // Determine recipe-specific crystal glow tint
-      let glowHex = '#6EE0D8'; // Default Crystallis turquoise
-      if (b.recipeId?.includes('xenocrystal')) glowHex = '#B16EE8';
-      else if (b.recipeId?.includes('azurite')) glowHex = '#4BA3E3';
-      else if (b.recipeId?.includes('voltarite')) glowHex = '#F2B84B';
-      else if (b.recipeId?.includes('aurorite')) glowHex = '#7AD49B';
-
-      // Octagonal-like containment dais & harmonic emitter pillars
-      const base = drawLocalBox(-1.2, -1.2, 1.2, 1.2, 0, 10, '#4E6B87', '#364A5E', '#273545', 'metal', outline);
-      // 4 corner laser/harmonic pylons surrounding central resonance chamber
-      for (const [pu, pv] of [
-        [-0.85, -0.85],
-        [0.85, -0.85],
-        [0.85, 0.85],
-        [-0.85, 0.85],
-      ]) {
-        const pPt = isoPt(pu, pv, 10);
-        const pTop = isoPt(pu * 0.72, pv * 0.72, 26);
-        ctx.strokeStyle = '#7A93AD';
-        ctx.lineWidth = Math.max(2.0, 2.8 * z);
-        ctx.beginPath();
-        ctx.moveTo(pPt.x, pPt.y);
-        ctx.lineTo(pTop.x, pTop.y);
-        ctx.stroke();
-        ctx.fillStyle = glowHex;
-        ctx.beginPath();
-        ctx.arc(pTop.x, pTop.y, 2.3 * z, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      // Central crystal prism suspended in chamber
-      const cCenter = isoPt(0, 0, 18);
-      const pulseScale = running ? 1 + Math.sin(timeSec * 4.5) * 0.14 : 0.9;
-      if (running) {
-        ctx.save();
-        ctx.globalAlpha = 0.28 + Math.sin(timeSec * 4.5) * 0.12;
-        ctx.fillStyle = glowHex;
-        ctx.beginPath();
-        ctx.ellipse(cCenter.x, cCenter.y, 14 * z * pulseScale, 9 * z * pulseScale, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
-      const prismH = 12 * z * pulseScale;
-      const prismW = 6 * z * pulseScale;
-      ctx.fillStyle = glowHex;
-      ctx.strokeStyle = '#E5E9EC';
-      ctx.lineWidth = Math.max(0.8, 1.1 * z);
-      ctx.beginPath();
-      ctx.moveTo(cCenter.x, cCenter.y - prismH);
-      ctx.lineTo(cCenter.x + prismW, cCenter.y);
-      ctx.lineTo(cCenter.x, cCenter.y + prismH * 0.45);
-      ctx.lineTo(cCenter.x - prismW, cCenter.y);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      topLabelY = base.topY - 22 * z;
-      break;
-    }
-
-    case 'electronic_fabricator': {
-      drawPad(ctx, sx, sy, dispW, dispH, z, '#243635', '#416360');
-      const cleanRoom = drawLocalBox(-1.25, -1.25, 1.25, 1.25, 0, 17, '#46736E', '#2F4D4A', '#223836', 'glass', outline);
-      // Roof HVAC / lithography alignment arrays
-      drawLocalBox(-0.85, -0.85, 0.25, 0.25, 17, 5, '#6C8F8B', '#4B6663', '#384D4A', 'metal');
-      drawLocalBox(0.4, -0.7, 0.95, 0.7, 17, 4, '#242E38', '#35414B', '#1D252D', 'metal');
-      // Precision etching LED strip along roof
-      if (running) {
-        const scan = ((timeSec * 1.8) % 1) * 1.6 - 0.8;
-        const s0 = isoPt(-0.8, scan, 17.5);
-        const s1 = isoPt(0.8, scan, 17.5);
-        ctx.strokeStyle = '#86B88A';
-        ctx.lineWidth = Math.max(1.5, 2.2 * z);
-        ctx.beginPath();
-        ctx.moveTo(s0.x, s0.y);
-        ctx.lineTo(s1.x, s1.y);
-        ctx.stroke();
-      }
-      topLabelY = cleanRoom.topY - 12 * z;
-      break;
-    }
-
-    case 'alloy_foundry': {
-      drawPad(ctx, sx, sy, dispW, dispH, z, '#3B404A', '#5F6878');
-      const bay = drawLocalBox(-1.25, -1.25, 1.25, 0.4, 0, 19, '#737D8F', '#4F5663', '#3A404A', 'metal', outline);
-      // Heavy arc-furnace drum on front apron
-      const arcPos = isoPt(0, 0.82, 0);
-      drawIsoCylinder(ctx, arcPos.x, arcPos.y, 13, 7, 13, z, '#5B6370', running ? '#C49A57' : '#737D8F', 3);
-      // Twin roof exhaust vents
-      const exA = isoPt(-0.7, -0.7, 19);
-      const exB = isoPt(0.5, -0.7, 19);
-      drawChimney(ctx, exA.x, exA.y, 4, 12, z, running, timeSec, b.x, '#464C57');
-      drawChimney(ctx, exB.x, exB.y, 4, 12, z, running, timeSec, b.y, '#464C57');
-      topLabelY = bay.topY - 16 * z;
-      break;
-    }
-
-    case 'energy_cell_manufacturer': {
-      drawPad(ctx, sx, sy, dispW, dispH, z, '#2D3C45', '#4D6775');
-      const plant = drawLocalBox(-1.25, -1.25, 0.65, 1.25, 0, 17, '#587E91', '#3B5663', '#2A3E47', 'metal', outline);
-      // Twin high-voltage capacitor banks on right
-      const capA = isoPt(0.95, -0.55, 0);
-      const capB = isoPt(0.95, 0.55, 0);
-      drawIsoCylinder(ctx, capA.x, capA.y, 7, 3.8, 22, z, '#3D5A69', running ? '#F2B84B' : '#7FA0B0');
-      drawIsoCylinder(ctx, capB.x, capB.y, 7, 3.8, 22, z, '#3D5A69', running ? '#6EE0D8' : '#7FA0B0');
-      topLabelY = plant.topY - 14 * z;
-      break;
-    }
-
-    case 'quantum_assembly_plant': {
-      drawPad(ctx, sx, sy, dispW, dispH, z, '#253140', '#4A6382');
-      const mainQ = drawLocalBox(-1.25, -1.25, 1.25, 1.25, 0, 15, '#466182', '#314359', '#222F40', 'metal', outline);
-      // Cryogenic cooling dome in center
-      const qCenter = isoPt(0, 0, 15);
-      drawIsoCylinder(ctx, qCenter.x, qCenter.y, 16, 8.5, 14, z, '#3A5370', running ? '#8CE0F5' : '#65809E', 5);
-      // Phase ring
-      ctx.strokeStyle = running ? '#7BE3D9' : '#687580';
-      ctx.lineWidth = Math.max(1.4, 2 * z);
-      ctx.beginPath();
-      ctx.ellipse(qCenter.x, qCenter.y - 10 * z, 20 * z, 9 * z, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      topLabelY = mainQ.topY - 22 * z;
-      break;
-    }
-
-    case 'fusion_core_factory': {
-      drawPad(ctx, sx, sy, dispW, dispH, z, '#2C283B', '#544B73');
-      // 4x4 containment complex
-      const fBase = drawLocalBox(-1.7, -1.7, 1.7, 1.7, 0, 14, '#564E75', '#3D3752', '#2B273B', 'metal', outline);
-      // Central toroidal plasma containment ring
-      const fCtr = isoPt(0, 0, 18);
-      ctx.strokeStyle = running ? '#B16EE8' : '#686085';
-      ctx.lineWidth = Math.max(3.5, 5.5 * z);
-      ctx.beginPath();
-      ctx.ellipse(fCtr.x, fCtr.y, 26 * z, 13 * z, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.strokeStyle = running ? '#E5B8FF' : '#9BA6AF';
-      ctx.lineWidth = Math.max(1.2, 1.8 * z);
-      ctx.beginPath();
-      ctx.ellipse(fCtr.x, fCtr.y, 26 * z, 13 * z, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      // Magnetic core column
-      drawIsoCylinder(ctx, fCtr.x, fCtr.y + 4 * z, 9, 5, 18, z, '#433A61', running ? '#C48CF2' : '#766E94', 4);
-      topLabelY = fBase.topY - 24 * z;
-      break;
-    }
-
-    case 'robotics_assembly_plant': {
-      drawPad(ctx, sx, sy, dispW, dispH, z, '#2B3640', '#506478');
-      const rHall = drawLocalBox(-1.25, -1.25, 1.25, 0.35, 0, 18, '#62798F', '#465666', '#333E4A', 'glass', outline);
-      // Open automated assembly bay in front with articulated robotic arms
-      const armBase = isoPt(0, 0.78, 2);
-      const armSwing = running ? Math.sin(timeSec * 3.2) * 8 * z : 2 * z;
-      const jointX = armBase.x + armSwing * 0.6;
-      const jointY = armBase.y - 16 * z;
-      const tipX = armBase.x + armSwing;
-      const tipY = armBase.y - 8 * z;
-      ctx.strokeStyle = '#D9913B';
-      ctx.lineWidth = Math.max(2.2, 3.2 * z);
-      ctx.beginPath();
-      ctx.moveTo(armBase.x, armBase.y);
-      ctx.lineTo(jointX, jointY);
-      ctx.lineTo(tipX, tipY);
-      ctx.stroke();
-      ctx.fillStyle = '#E5E9EC';
-      ctx.beginPath();
-      ctx.arc(jointX, jointY, 2.5 * z, 0, Math.PI * 2);
-      ctx.fill();
-      topLabelY = rHall.topY - 14 * z;
-      break;
-    }
-
-    case 'advanced_reactor_factory': {
-      drawPad(ctx, sx, sy, dispW, dispH, z, '#1F2F33', '#3D5C63');
-      // 4x4 heavy megastructure yard
-      const mega = drawLocalBox(-1.75, -1.75, 1.75, 1.75, 0, 16, '#436970', '#2E494E', '#1F3236', 'metal', outline);
-      // Twin cooling containment towers + central reactor vessel gantry
-      const tL = isoPt(-0.95, -0.95, 16);
-      const tR = isoPt(0.95, -0.95, 16);
-      drawIsoCylinder(ctx, tL.x, tL.y, 11, 5.8, 18, z, '#3B585E', '#86B88A');
-      drawIsoCylinder(ctx, tR.x, tR.y, 11, 5.8, 18, z, '#3B585E', '#86B88A');
-      const coreCtr = isoPt(0, 0.45, 16);
-      drawIsoCylinder(
-        ctx,
-        coreCtr.x,
-        coreCtr.y,
-        14,
-        7.5,
-        22,
-        z,
-        '#2C444A',
-        running ? '#6EE0D8' : '#53767D',
-        6
-      );
-      if (running) {
-        const pulse = 0.5 + Math.sin(timeSec * 4) * 0.25;
-        ctx.strokeStyle = `rgba(110, 224, 216, ${pulse})`;
-        ctx.lineWidth = Math.max(1.5, 2.2 * z);
-        ctx.beginPath();
-        ctx.ellipse(coreCtr.x, coreCtr.y - 16 * z, 18 * z, 9 * z, 0, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      topLabelY = mega.topY - 26 * z;
       break;
     }
 

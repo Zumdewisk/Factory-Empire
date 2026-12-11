@@ -1890,25 +1890,113 @@ function drawConveyorTile(
       ]);
     }
   } else if (b.defId === 'loader' || b.defId === 'unloader') {
-    const def = BUILDINGS[b.defId];
-    drawIsoBoxTextured(ctx, {
-      cx: sx,
-      cy: dyDeck + 1.5 * z,
-      wTiles: 0.56,
-      hTiles: 0.56,
-      heightPx: 9,
-      z,
-      topCol: def.roofColor,
-      leftCol: def.color,
-      rightCol: shadeHex(def.color, -22),
-      texture: 'metal',
-      outline: def.accentColor,
-      noShadow: true,
-    });
-    ctx.fillStyle = def.accentColor;
+    const isLoader = b.defId === 'loader';
+    const mainCol = isLoader ? '#344638' : '#4C3B2B';
+    const frameCol = '#252D36';
+    const accentCol = isLoader ? '#86B88A' : '#E5B756';
+    const gantryH = 15;
+
+    // 1. Heavy structural steel base mounting flanges along belt rails
+    for (const sideSign of [-1, 1] as const) {
+      const vEdge = sideSign * railHalfW * 1.05;
+      const [f0x, f0y] = pt(-0.55, vEdge);
+      const [f1x, f1y] = pt(0.55, vEdge);
+      ctx.strokeStyle = frameCol;
+      ctx.lineWidth = Math.max(1.8, 2.8 * z);
+      ctx.beginPath();
+      ctx.moveTo(f0x, f0y);
+      ctx.lineTo(f1x, f1y);
+      ctx.stroke();
+
+      // Bolt studs on mounting plates
+      if (z >= 0.7) {
+        ctx.fillStyle = '#A3B0BE';
+        for (const bu of [-0.4, 0.4]) {
+          const [bx, by] = pt(bu, vEdge);
+          ctx.beginPath();
+          ctx.arc(bx, by, 0.9 * z, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    // 2. Twin vertical stanchions supporting overhead gantry
+    const pL_bot = pt(0, -railHalfW * 1.05, 0);
+    const pL_top = pt(0, -railHalfW * 1.05, -gantryH * z);
+    const pR_bot = pt(0, railHalfW * 1.05, 0);
+    const pR_top = pt(0, railHalfW * 1.05, -gantryH * z);
+
+    // Stanchion uprights
+    ctx.strokeStyle = '#394450';
+    ctx.lineWidth = Math.max(2.4, 3.4 * z);
     ctx.beginPath();
-    ctx.arc(sx, dyDeck - 7.5 * z, 2.1 * z, 0, Math.PI * 2);
+    ctx.moveTo(pL_bot[0], pL_bot[1]);
+    ctx.lineTo(pL_top[0], pL_top[1]);
+    ctx.moveTo(pR_bot[0], pR_bot[1]);
+    ctx.lineTo(pR_top[0], pR_top[1]);
+    ctx.stroke();
+
+    // Cross-lintel beam spanning over belt
+    ctx.strokeStyle = '#4B5868';
+    ctx.lineWidth = Math.max(2.8, 4.0 * z);
+    ctx.beginPath();
+    ctx.moveTo(pL_top[0], pL_top[1]);
+    ctx.lineTo(pR_top[0], pR_top[1]);
+    ctx.stroke();
+
+    // 3. Central Transfer Chute / Funnel Hopper
+    // For Loader: Funnel draws from rear (-u) container and slopes down onto forward belt (+u)
+    // For Unloader: Scoop draws from belt rear and ejects upward-forward into adjacent container (+u)
+    const chuteU_in = isLoader ? -0.7 : -0.25;
+    const chuteU_out = isLoader ? 0.35 : 0.8;
+    const chuteZ_in = isLoader ? -(gantryH + 4) * z : -3 * z;
+    const chuteZ_out = isLoader ? -3 * z : -(gantryH + 4) * z;
+    const halfChute = trackHalfW * 0.75;
+
+    const [c0x, c0y] = pt(chuteU_in, -halfChute, chuteZ_in);
+    const [c1x, c1y] = pt(chuteU_in, halfChute, chuteZ_in);
+    const [c2x, c2y] = pt(chuteU_out, halfChute * 0.7, chuteZ_out);
+    const [c3x, c3y] = pt(chuteU_out, -halfChute * 0.7, chuteZ_out);
+
+    ctx.fillStyle = mainCol;
+    ctx.beginPath();
+    ctx.moveTo(c0x, c0y);
+    ctx.lineTo(c1x, c1y);
+    ctx.lineTo(c2x, c2y);
+    ctx.lineTo(c3x, c3y);
+    ctx.closePath();
     ctx.fill();
+
+    ctx.strokeStyle = accentCol;
+    ctx.lineWidth = Math.max(1.0, 1.4 * z);
+    ctx.stroke();
+
+    // 4. Directional chevron flow arrows inside/along the chute
+    for (let k = 0; k < 2; k++) {
+      const ph = ((k + timeSec * 3.5) / 2) % 1;
+      const uMid = chuteU_in + ph * (chuteU_out - chuteU_in);
+      const zMid = chuteZ_in + ph * (chuteZ_out - chuteZ_in);
+      const [alx, aly] = pt(uMid - 0.12, -halfChute * 0.5, zMid);
+      const [amx, amy] = pt(uMid + 0.08, 0, zMid);
+      const [arx, ary] = pt(uMid - 0.12, halfChute * 0.5, zMid);
+      ctx.strokeStyle = k === 0 ? accentCol : '#DCE3EA';
+      ctx.lineWidth = Math.max(1.3, 1.8 * z);
+      ctx.beginPath();
+      ctx.moveTo(alx, aly);
+      ctx.lineTo(amx, amy);
+      ctx.lineTo(arx, ary);
+      ctx.stroke();
+    }
+
+    // 5. Overhead beacon / indicator lens on gantry top
+    const [beaconX, beaconY] = pt(0, 0, -(gantryH + 4.5) * z);
+    ctx.fillStyle = accentCol;
+    ctx.beginPath();
+    ctx.arc(beaconX, beaconY, 2.4 * z, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#151B22';
+    ctx.lineWidth = Math.max(0.8, 1.0 * z);
+    ctx.stroke();
   }
 
   // 9. Moving Items Riding Atop the Belt Deck
@@ -2082,32 +2170,143 @@ function drawCourierCitizen(
   }
 }
 
+function isRoadConnected(state: GameState, gx: number, gy: number): boolean {
+  if (gx < 0 || gx >= state.width || gy < 0 || gy >= state.height) return false;
+  const tile = getTile(state, gx, gy);
+  if (!tile || !tile.buildingId) return false;
+  const b = state.buildings[tile.buildingId];
+  if (!b) return false;
+  const def = BUILDINGS[b.defId];
+  return def?.isRoad === true || b.defId === 'train_station';
+}
+
 function drawRoadOrRail(
   ctx: CanvasRenderingContext2D,
   sx: number,
   sy: number,
   z: number,
   b: BuildingInstance,
-  camRot: Direction
+  camRot: Direction,
+  state: GameState
 ): void {
   const hw = (TILE_W / 2) * z * 0.9;
   const hh = (TILE_H / 2) * z * 0.9;
 
   if (b.defId === 'road') {
-    ctx.fillStyle = '#5E5851';
+    const { rx, ry } = rotateGrid(b.x, b.y, state.width, state.height, camRot);
+    const checkConn = (drx: number, dry: number): boolean => {
+      const { gx, gy } = unrotateGrid(rx + drx, ry + dry, state.width, state.height, camRot);
+      return isRoadConnected(state, gx, gy);
+    };
+
+    const connDR = checkConn(1, 0);
+    const connDL = checkConn(0, 1);
+    const connUL = checkConn(-1, 0);
+    const connUR = checkConn(0, -1);
+    const connCount = (connDR ? 1 : 0) + (connDL ? 1 : 0) + (connUL ? 1 : 0) + (connUR ? 1 : 0);
+
+    // If completely isolated tile, draw dressed cobblestone turnaround pad
+    if (connCount === 0) {
+      ctx.fillStyle = '#4D4741';
+      ctx.beginPath();
+      ctx.moveTo(sx, sy - hh * 0.72);
+      ctx.lineTo(sx + hw * 0.72, sy);
+      ctx.lineTo(sx, sy + hh * 0.72);
+      ctx.lineTo(sx - hw * 0.72, sy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#82796D';
+      ctx.lineWidth = Math.max(1.2, 1.6 * z);
+      ctx.stroke();
+      ctx.fillStyle = '#9C9284';
+      ctx.fillRect(sx - 2 * z, sy - 1.5 * z, 4 * z, 3 * z);
+      return;
+    }
+
+    const armW = 0.36; // road corridor half-width factor
+    // Draw central paved hub connecting active corridors
+    ctx.fillStyle = '#504A43';
     ctx.beginPath();
-    ctx.moveTo(sx, sy - hh * 0.78);
-    ctx.lineTo(sx + hw * 0.78, sy);
-    ctx.lineTo(sx, sy + hh * 0.78);
-    ctx.lineTo(sx - hw * 0.78, sy);
+    ctx.moveTo(sx, sy - hh * (connUR || connUL ? 0.38 : 0.25));
+    ctx.lineTo(sx + hw * (connUR || connDR ? 0.38 : 0.25), sy);
+    ctx.lineTo(sx, sy + hh * (connDL || connDR ? 0.38 : 0.25));
+    ctx.lineTo(sx - hw * (connDL || connUL ? 0.38 : 0.25), sy);
     ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = '#8C8479';
-    ctx.lineWidth = Math.max(1, z);
-    ctx.stroke();
-    // Cobblestone center dashes
-    ctx.fillStyle = '#A89F92';
-    ctx.fillRect(sx - 2 * z, sy - 1 * z, 4 * z, 2 * z);
+
+    // Corridor drawing helper
+    const drawCorridor = (dx: number, dy: number, nx: number, ny: number) => {
+      const p0 = { x: sx - nx, y: sy - ny };
+      const p1 = { x: sx + dx - nx, y: sy + dy - ny };
+      const p2 = { x: sx + dx + nx, y: sy + dy + ny };
+      const p3 = { x: sx + nx, y: sy + ny };
+
+      // Asphalt/cobble bed
+      ctx.fillStyle = '#544E47';
+      ctx.beginPath();
+      ctx.moveTo(p0.x, p0.y);
+      ctx.lineTo(p1.x, p1.y);
+      ctx.lineTo(p2.x, p2.y);
+      ctx.lineTo(p3.x, p3.y);
+      ctx.closePath();
+      ctx.fill();
+
+      // Stone curbs along sides of the arm
+      ctx.strokeStyle = '#7D7569';
+      ctx.lineWidth = Math.max(1.1, 1.4 * z);
+      ctx.beginPath();
+      ctx.moveTo(p0.x, p0.y);
+      ctx.lineTo(p1.x, p1.y);
+      ctx.moveTo(p3.x, p3.y);
+      ctx.lineTo(p2.x, p2.y);
+      ctx.stroke();
+    };
+
+    if (connDR) drawCorridor(hw, hh, -hw * armW, hh * armW);
+    if (connDL) drawCorridor(-hw, hh, hw * armW, hh * armW);
+    if (connUL) drawCorridor(-hw, -hh, hw * armW, -hh * armW);
+    if (connUR) drawCorridor(hw, -hh, -hw * armW, -hh * armW);
+
+    // Dressed stone curbs on non-connected outer perimeter corners
+    ctx.strokeStyle = '#8C8375';
+    ctx.lineWidth = Math.max(1.2, 1.6 * z);
+    if (!connUL && !connUR) {
+      ctx.beginPath();
+      ctx.moveTo(sx - hw * 0.35, sy - hh * 0.35);
+      ctx.lineTo(sx, sy - hh * 0.65);
+      ctx.lineTo(sx + hw * 0.35, sy - hh * 0.35);
+      ctx.stroke();
+    }
+    if (!connDL && !connDR) {
+      ctx.beginPath();
+      ctx.moveTo(sx - hw * 0.35, sy + hh * 0.35);
+      ctx.lineTo(sx, sy + hh * 0.65);
+      ctx.lineTo(sx + hw * 0.35, sy + hh * 0.35);
+      ctx.stroke();
+    }
+
+    // Centerline markings
+    ctx.fillStyle = '#B0A799';
+    if ((connDR && connUL) || (connDL && connUR)) {
+      // Straight throughway center dashes
+      const sx0 = connDR && connUL ? sx - hw * 0.35 : sx + hw * 0.35;
+      const sy0 = connDR && connUL ? sy - hh * 0.35 : sy - hh * 0.35;
+      const sx1 = connDR && connUL ? sx + hw * 0.35 : sx - hw * 0.35;
+      const sy1 = connDR && connUL ? sy + hh * 0.35 : sy + hh * 0.35;
+      ctx.strokeStyle = 'rgba(215, 206, 192, 0.75)';
+      ctx.lineWidth = Math.max(1.0, 1.3 * z);
+      ctx.setLineDash([3 * z, 3 * z]);
+      ctx.beginPath();
+      ctx.moveTo(sx0, sy0);
+      ctx.lineTo(sx1, sy1);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    } else {
+      // Junction center cobblestone diamond
+      ctx.beginPath();
+      ctx.arc(sx, sy, 2.2 * z, 0, Math.PI * 2);
+      ctx.fill();
+    }
     return;
   }
 
@@ -2161,18 +2360,84 @@ function drawRoadOrRail(
   ctx.stroke();
 
   if (b.defId === 'tunnel_rail') {
-    drawIsoBoxTextured(ctx, {
-      cx: sx,
-      cy: sy,
-      wTiles: 0.88,
-      hTiles: 0.88,
-      heightPx: 14,
-      z,
-      topCol: '#69717A',
-      leftCol: '#4B5059',
-      rightCol: '#383C42',
-      texture: 'stone',
-    });
+    const portalH = 22 * z;
+    const archHalfW = hw * 0.46;
+    const archTopY = sy - portalH;
+
+    // 1. Back earth/rock berm embankment cutting across tile
+    ctx.fillStyle = '#3E444C';
+    ctx.beginPath();
+    ctx.moveTo(sx - hw * 0.85, sy - hh * 0.2);
+    ctx.lineTo(sx - hw * 0.65, archTopY - 6 * z);
+    ctx.lineTo(sx + hw * 0.65, archTopY - 6 * z);
+    ctx.lineTo(sx + hw * 0.85, sy - hh * 0.2);
+    ctx.lineTo(sx + hw * 0.85, sy + hh * 0.3);
+    ctx.lineTo(sx - hw * 0.85, sy + hh * 0.3);
+    ctx.closePath();
+    ctx.fill();
+
+    // 2. Heavy ashlar masonry portal face
+    ctx.fillStyle = '#5A636E';
+    ctx.beginPath();
+    ctx.moveTo(sx - archHalfW * 1.5, sy + 3 * z);
+    ctx.lineTo(sx - archHalfW * 1.5, archTopY);
+    ctx.lineTo(sx + archHalfW * 1.5, archTopY);
+    ctx.lineTo(sx + archHalfW * 1.5, sy + 3 * z);
+    ctx.closePath();
+    ctx.fill();
+
+    // 3. Heavy stone cornice & parapet capping portal top
+    ctx.fillStyle = '#737D8A';
+    ctx.fillRect(sx - archHalfW * 1.6, archTopY - 2.5 * z, archHalfW * 3.2, 4.5 * z);
+    ctx.strokeStyle = '#282D33';
+    ctx.lineWidth = Math.max(0.8, 1.0 * z);
+    ctx.strokeRect(sx - archHalfW * 1.6, archTopY - 2.5 * z, archHalfW * 3.2, 4.5 * z);
+
+    // 4. Stepped stone retaining wing walls flanking portal
+    for (const sign of [-1, 1] as const) {
+      const wx0 = sx + sign * archHalfW * 1.45;
+      const wx1 = sx + sign * hw * 0.82;
+      ctx.fillStyle = sign === -1 ? '#68737F' : '#474F58';
+      ctx.beginPath();
+      ctx.moveTo(wx0, archTopY + 2 * z);
+      ctx.lineTo(wx1, sy - 2 * z);
+      ctx.lineTo(wx1, sy + 6 * z);
+      ctx.lineTo(wx0, sy + 3 * z);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#282D33';
+      ctx.stroke();
+    }
+
+    // 5. Pitch-black arched tunnel mouth opening
+    ctx.fillStyle = '#0E1116';
+    ctx.beginPath();
+    ctx.arc(sx, sy - 5 * z, archHalfW * 0.88, Math.PI, 0);
+    ctx.lineTo(sx + archHalfW * 0.88, sy + 2 * z);
+    ctx.lineTo(sx - archHalfW * 0.88, sy + 2 * z);
+    ctx.closePath();
+    ctx.fill();
+
+    // 6. Radial voussoir arch stones framing opening
+    ctx.strokeStyle = '#8E9AA8';
+    ctx.lineWidth = Math.max(1.8, 2.5 * z);
+    ctx.beginPath();
+    ctx.arc(sx, sy - 5 * z, archHalfW * 0.94, Math.PI, 0);
+    ctx.stroke();
+
+    // Prominent Keystone at top apex
+    ctx.fillStyle = '#C49A57';
+    ctx.beginPath();
+    const ksY = sy - 5 * z - archHalfW * 0.94;
+    ctx.moveTo(sx - 3 * z, ksY + 2 * z);
+    ctx.lineTo(sx - 4.5 * z, ksY - 4 * z);
+    ctx.lineTo(sx + 4.5 * z, ksY - 4 * z);
+    ctx.lineTo(sx + 3 * z, ksY + 2 * z);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#222831';
+    ctx.lineWidth = Math.max(0.8, 1.0 * z);
+    ctx.stroke();
   }
 }
 
@@ -2227,7 +2492,7 @@ function drawBuildingVisual(
 
   if (def.isRoad || def.isRail) {
     if (b.defId !== 'train_station') {
-      drawRoadOrRail(ctx, sx, sy, z, b, camRot);
+      drawRoadOrRail(ctx, sx, sy, z, b, camRot, state);
       return;
     }
   }
@@ -2833,39 +3098,278 @@ export function renderWorld(
 
   // Pass 3: Freight Trains (Locomotive + Coupled Wagons)
   for (const train of Object.values(state.trains)) {
-    const elev = getInterpolatedElevation(state, train.x, train.y);
-    const pos = gridToScreen(train.x, train.y, elev, camera, state, viewW, viewH);
-    // Coupled cargo wagons
-    for (let wIdx = train.wagons; wIdx >= 1; wIdx--) {
-      drawIsoBoxTextured(ctx, {
-        cx: pos.sx - wIdx * 12 * z,
-        cy: pos.sy + wIdx * 5 * z,
-        wTiles: 0.42,
-        hTiles: 0.3,
-        heightPx: 8,
-        z,
-        topCol: '#9E7852',
-        leftCol: '#78573A',
-        rightCol: '#59402B',
-        texture: 'wood',
-      });
+    let dirGx = 0;
+    let dirGy = 0;
+    if (train.path && train.path.length > 1) {
+      const idx = Math.min(train.pathIndex, train.path.length - 2);
+      const cur = train.path[idx];
+      const nxt = train.path[idx + 1];
+      dirGx = nxt.x - cur.x;
+      dirGy = nxt.y - cur.y;
     }
-    // Locomotive engine
-    drawIsoBoxTextured(ctx, {
-      cx: pos.sx,
-      cy: pos.sy,
-      wTiles: 0.48,
-      hTiles: 0.34,
-      heightPx: 11,
-      z,
-      topCol: '#B55046',
-      leftCol: '#8F3F38',
-      rightCol: '#692C27',
-      texture: 'metal',
-      outline: '#E5B756',
-    });
-    ctx.fillStyle = '#222831';
-    ctx.fillRect(pos.sx + 2 * z, pos.sy - 17 * z, 4 * z, 6 * z);
+    if (dirGx === 0 && dirGy === 0) {
+      dirGx = 1;
+      dirGy = 0;
+    }
+
+    const sampleTrainPath = (offsetTiles: number): { gx: number; gy: number; dirX: number; dirY: number } => {
+      const totalProg = train.pathIndex + train.tileProgress - offsetTiles;
+      if (!train.path || train.path.length < 2) {
+        return {
+          gx: train.x - dirGx * offsetTiles,
+          gy: train.y - dirGy * offsetTiles,
+          dirX: dirGx,
+          dirY: dirGy,
+        };
+      }
+      if (totalProg <= 0) {
+        const p0 = train.path[0];
+        const p1 = train.path[1];
+        const dx = p1.x - p0.x;
+        const dy = p1.y - p0.y;
+        return {
+          gx: p0.x + dx * totalProg,
+          gy: p0.y + dy * totalProg,
+          dirX: dx,
+          dirY: dy,
+        };
+      }
+      const seg = Math.min(train.path.length - 2, Math.floor(totalProg));
+      const frac = totalProg - seg;
+      const pA = train.path[seg];
+      const pB = train.path[seg + 1];
+      return {
+        gx: pA.x + (pB.x - pA.x) * frac,
+        gy: pA.y + (pB.y - pA.y) * frac,
+        dirX: pB.x - pA.x,
+        dirY: pB.y - pA.y,
+      };
+    };
+
+    const getScreenHeading = (s: { gx: number; gy: number; dirX: number; dirY: number }, elev: number) => {
+      const p0 = gridToScreen(s.gx, s.gy, elev, camera, state, viewW, viewH);
+      const p1 = gridToScreen(s.gx + s.dirX * 0.5, s.gy + s.dirY * 0.5, elev, camera, state, viewW, viewH);
+      const hx = p1.sx - p0.sx;
+      const hy = p1.sy - p0.sy;
+      const len = Math.hypot(hx, hy) || 1;
+      const ux = hx / len;
+      const uy = hy / len;
+      return { p0, ux, uy, px: -uy, py: ux };
+    };
+
+    // Draw coupled cargo wagons (rear to front)
+    const wagonCount = train.wagons || 1;
+    for (let wIdx = wagonCount; wIdx >= 1; wIdx--) {
+      const sample = sampleTrainPath(wIdx * 0.76);
+      const elev = getInterpolatedElevation(state, sample.gx, sample.gy);
+      const { p0, ux, uy, px, py } = getScreenHeading(sample, elev);
+      const csx = p0.sx;
+      const csy = p0.sy - 2 * z; // on rails
+
+      const wagonLen = 14 * z;
+      const wagonHalfW = 5 * z;
+      const wagonH = 8.5 * z;
+
+      // Wagon chassis (cast iron)
+      ctx.fillStyle = '#22272E';
+      ctx.beginPath();
+      ctx.moveTo(csx - ux * wagonLen - px * wagonHalfW, csy - uy * wagonLen - py * wagonHalfW);
+      ctx.lineTo(csx + ux * wagonLen - px * wagonHalfW, csy + uy * wagonLen - py * wagonHalfW);
+      ctx.lineTo(csx + ux * wagonLen + px * wagonHalfW, csy + uy * wagonLen + py * wagonHalfW);
+      ctx.lineTo(csx - ux * wagonLen + px * wagonHalfW, csy - uy * wagonLen + py * wagonHalfW);
+      ctx.closePath();
+      ctx.fill();
+
+      // Steel wheel pairs
+      ctx.fillStyle = '#57626F';
+      for (const wu of [-wagonLen * 0.65, wagonLen * 0.65]) {
+        for (const wv of [-wagonHalfW * 0.9, wagonHalfW * 0.9]) {
+          ctx.beginPath();
+          ctx.arc(csx + ux * wu + px * wv, csy + uy * wu + py * wv, 1.4 * z, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // Wagon Body (alternate between Gondola, Tanker, Boxcar)
+      const wagonType = wIdx % 3;
+      if (wagonType === 0) {
+        // Tanker: silver-blue cylindrical tank with hazard band
+        const tankR = 4.2 * z;
+        ctx.fillStyle = '#566675';
+        ctx.beginPath();
+        ctx.moveTo(csx - ux * (wagonLen - 2 * z) - px * tankR, csy - uy * (wagonLen - 2 * z) - py * tankR - wagonH * 0.5);
+        ctx.lineTo(csx + ux * (wagonLen - 2 * z) - px * tankR, csy + uy * (wagonLen - 2 * z) - py * tankR - wagonH * 0.5);
+        ctx.lineTo(csx + ux * (wagonLen - 2 * z) + px * tankR, csy + uy * (wagonLen - 2 * z) + py * tankR - wagonH * 0.5);
+        ctx.lineTo(csx - ux * (wagonLen - 2 * z) + px * tankR, csy - uy * (wagonLen - 2 * z) + py * tankR - wagonH * 0.5);
+        ctx.closePath();
+        ctx.fill();
+        // Danger/hazard amber band across center
+        ctx.strokeStyle = '#D9822B';
+        ctx.lineWidth = Math.max(1.4, 2.2 * z);
+        ctx.beginPath();
+        ctx.moveTo(csx - px * tankR, csy - py * tankR - wagonH * 0.5);
+        ctx.lineTo(csx + px * tankR, csy + py * tankR - wagonH * 0.5);
+        ctx.stroke();
+      } else if (wagonType === 1) {
+        // Gondola hopper loaded with ore
+        ctx.fillStyle = '#7A5B3D';
+        ctx.beginPath();
+        ctx.moveTo(csx - ux * (wagonLen - 1.5 * z) - px * (wagonHalfW - 0.5 * z), csy - uy * (wagonLen - 1.5 * z) - py * (wagonHalfW - 0.5 * z) - wagonH);
+        ctx.lineTo(csx + ux * (wagonLen - 1.5 * z) - px * (wagonHalfW - 0.5 * z), csy + uy * (wagonLen - 1.5 * z) - py * (wagonHalfW - 0.5 * z) - wagonH);
+        ctx.lineTo(csx + ux * (wagonLen - 1.5 * z) + px * (wagonHalfW - 0.5 * z), csy + uy * (wagonLen - 1.5 * z) + py * (wagonHalfW - 0.5 * z) - wagonH);
+        ctx.lineTo(csx - ux * (wagonLen - 1.5 * z) + px * (wagonHalfW - 0.5 * z), csy - uy * (wagonLen - 1.5 * z) + py * (wagonHalfW - 0.5 * z) - wagonH);
+        ctx.closePath();
+        ctx.fill();
+        // Ore mound inside
+        ctx.fillStyle = '#3E342B';
+        ctx.beginPath();
+        ctx.ellipse(csx, csy - wagonH - 1.5 * z, wagonLen * 0.7, wagonHalfW * 0.65, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // Boxcar: timber / steel cargo enclosure
+        ctx.fillStyle = '#8C4C38';
+        ctx.beginPath();
+        ctx.moveTo(csx - ux * (wagonLen - 1.5 * z) - px * wagonHalfW, csy - uy * (wagonLen - 1.5 * z) - py * wagonHalfW - wagonH);
+        ctx.lineTo(csx + ux * (wagonLen - 1.5 * z) - px * wagonHalfW, csy + uy * (wagonLen - 1.5 * z) - py * wagonHalfW - wagonH);
+        ctx.lineTo(csx + ux * (wagonLen - 1.5 * z) + px * wagonHalfW, csy + uy * (wagonLen - 1.5 * z) + py * wagonHalfW - wagonH);
+        ctx.lineTo(csx - ux * (wagonLen - 1.5 * z) + px * wagonHalfW, csy - uy * (wagonLen - 1.5 * z) + py * wagonHalfW - wagonH);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#5E3123';
+        ctx.lineWidth = Math.max(0.8, 1.0 * z);
+        ctx.stroke();
+      }
+
+      // Draw coupling link to forward unit
+      const nextSample = sampleTrainPath((wIdx - 1) * 0.76);
+      const nextElev = getInterpolatedElevation(state, nextSample.gx, nextSample.gy);
+      const nextPos = gridToScreen(nextSample.gx, nextSample.gy, nextElev, camera, state, viewW, viewH);
+      ctx.strokeStyle = '#1D2127';
+      ctx.lineWidth = Math.max(1.3, 1.8 * z);
+      ctx.beginPath();
+      ctx.moveTo(csx + ux * wagonLen, csy + uy * wagonLen);
+      ctx.lineTo(nextPos.sx - ux * 10 * z, nextPos.sy - uy * 10 * z - 2 * z);
+      ctx.stroke();
+    }
+
+    // Draw Locomotive Engine
+    const locSample = sampleTrainPath(0);
+    const locElev = getInterpolatedElevation(state, locSample.gx, locSample.gy);
+    const { p0: locPos, ux, uy, px, py } = getScreenHeading(locSample, locElev);
+    const lsx = locPos.sx;
+    const lsy = locPos.sy - 2 * z;
+
+    const locLen = 16 * z;
+    const locHalfW = 5.5 * z;
+    const locH = 12 * z;
+
+    // 1. Heavy cast-iron undercarriage chassis
+    ctx.fillStyle = '#1D2127';
+    ctx.beginPath();
+    ctx.moveTo(lsx - ux * locLen - px * locHalfW, lsy - uy * locLen - py * locHalfW);
+    ctx.lineTo(lsx + ux * locLen - px * locHalfW, lsy + uy * locLen - py * locHalfW);
+    ctx.lineTo(lsx + ux * locLen + px * locHalfW, lsy + uy * locLen + py * locHalfW);
+    ctx.lineTo(lsx - ux * locLen + px * locHalfW, lsy - uy * locLen + py * locHalfW);
+    ctx.closePath();
+    ctx.fill();
+
+    // 2. Cowcatcher / pilot wedge on the front
+    const cowTip = { x: lsx + ux * (locLen + 5 * z), y: lsy + uy * (locLen + 5 * z) };
+    const cowL = { x: lsx + ux * locLen - px * locHalfW, y: lsy + uy * locLen - py * locHalfW };
+    const cowR = { x: lsx + ux * locLen + px * locHalfW, y: lsy + uy * locLen + py * locHalfW };
+    ctx.fillStyle = '#2D343E';
+    ctx.beginPath();
+    ctx.moveTo(cowTip.x, cowTip.y);
+    ctx.lineTo(cowL.x, cowL.y);
+    ctx.lineTo(cowR.x, cowR.y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#C49A57';
+    ctx.lineWidth = Math.max(1.0, 1.3 * z);
+    ctx.stroke();
+
+    // 3. Cylindrical steam boiler in rich crimson / maroon with brass bands
+    const boilerStart = -locLen * 0.15;
+    const boilerEnd = locLen * 0.85;
+    const boilerR = locHalfW * 0.85;
+    ctx.fillStyle = '#8F3F38';
+    ctx.beginPath();
+    ctx.moveTo(lsx + ux * boilerStart - px * boilerR, lsy + uy * boilerStart - py * boilerR - locH * 0.55);
+    ctx.lineTo(lsx + ux * boilerEnd - px * boilerR, lsy + uy * boilerEnd - py * boilerR - locH * 0.55);
+    ctx.lineTo(lsx + ux * boilerEnd + px * boilerR, lsy + uy * boilerEnd + py * boilerR - locH * 0.55);
+    ctx.lineTo(lsx + ux * boilerStart + px * boilerR, lsy + uy * boilerStart + py * boilerR - locH * 0.55);
+    ctx.closePath();
+    ctx.fill();
+
+    // Brass boiler bands
+    ctx.strokeStyle = '#E5B756';
+    ctx.lineWidth = Math.max(1.1, 1.5 * z);
+    for (const bf of [0.15, 0.45, 0.75]) {
+      const bu = boilerStart + bf * (boilerEnd - boilerStart);
+      ctx.beginPath();
+      ctx.moveTo(lsx + ux * bu - px * boilerR, lsy + uy * bu - py * boilerR - locH * 0.55);
+      ctx.lineTo(lsx + ux * bu + px * boilerR, lsy + uy * bu + py * boilerR - locH * 0.55);
+      ctx.stroke();
+    }
+
+    // 4. Rear Engineer Cab
+    const cabStart = -locLen * 0.95;
+    const cabEnd = -locLen * 0.1;
+    ctx.fillStyle = '#732E27';
+    ctx.beginPath();
+    ctx.moveTo(lsx + ux * cabStart - px * locHalfW, lsy + uy * cabStart - py * locHalfW - locH);
+    ctx.lineTo(lsx + ux * cabEnd - px * locHalfW, lsy + uy * cabEnd - py * locHalfW - locH);
+    ctx.lineTo(lsx + ux * cabEnd + px * locHalfW, lsy + uy * cabEnd + py * locHalfW - locH);
+    ctx.lineTo(lsx + ux * cabStart + px * locHalfW, lsy + uy * cabStart + py * locHalfW - locH);
+    ctx.closePath();
+    ctx.fill();
+
+    // Cab glowing warm windows
+    ctx.fillStyle = '#FFE082';
+    const winU = (cabStart + cabEnd) * 0.5;
+    ctx.fillRect(lsx + ux * winU - 2 * z, lsy + uy * winU - locH + 2 * z, 4 * z, 3 * z);
+
+    // 5. Tall Smokestack & Animated Steam Puffs
+    const stackU = boilerStart + 0.65 * (boilerEnd - boilerStart);
+    const stackX = lsx + ux * stackU;
+    const stackY = lsy + uy * stackU - locH * 0.7;
+    ctx.fillStyle = '#1D2127';
+    ctx.fillRect(stackX - 2 * z, stackY - 6 * z, 4 * z, 6 * z);
+    // Brass rim
+    ctx.fillStyle = '#E5B756';
+    ctx.fillRect(stackX - 2.5 * z, stackY - 6.5 * z, 5 * z, 1.5 * z);
+
+    // Animated puffing steam drifting backwards
+    if (train.state === 'moving') {
+      for (let p = 0; p < 3; p++) {
+        const ph = ((p + timeSec * 3) / 3) % 1;
+        const drift = ph * 18 * z;
+        const puffX = stackX - ux * drift + Math.sin(timeSec * 4 + p) * 2 * z;
+        const puffY = stackY - 8 * z - ph * 14 * z;
+        const puffRad = (3 + ph * 6.5) * z;
+        ctx.fillStyle = `rgba(235, 240, 245, ${Math.max(0, 0.65 - ph * 0.6)})`;
+        ctx.beginPath();
+        ctx.arc(puffX, puffY, puffRad, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 6. Forward Brass Headlamp & Light Beam
+    const lampX = lsx + ux * boilerEnd;
+    const lampY = lsy + uy * boilerEnd - locH * 0.45;
+    ctx.fillStyle = '#C49A57';
+    ctx.beginPath();
+    ctx.arc(lampX, lampY, 2.5 * z, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Warm headlight beam illuminating the tracks ahead
+    ctx.fillStyle = 'rgba(255, 235, 170, 0.28)';
+    ctx.beginPath();
+    ctx.moveTo(lampX, lampY);
+    ctx.lineTo(lampX + ux * 28 * z - px * 9 * z, lampY + uy * 28 * z - py * 9 * z);
+    ctx.lineTo(lampX + ux * 28 * z + px * 9 * z, lampY + uy * 28 * z + py * 9 * z);
+    ctx.closePath();
+    ctx.fill();
   }
 
   // Pass 4: Utility Overlays (Power / Water coverage circles)
