@@ -347,35 +347,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           {tab === 'graphics' && (
             <div className="space-y-4">
-              <div className="bg-[#171D24] border border-[#35414B] rounded-sm p-3.5 space-y-2.5">
-                <div>
-                  <div className="font-medium text-[#E5E9EC]">{t('worldRenderer')}</div>
-                  <div className="text-[11px] text-[#9BA6AF] mt-0.5">
-                    {t('worldRendererDesc')}
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {(
-                    [
-                      { id: '2.5d', label: t('rendererIsometric') },
-                      { id: '3d', label: t('renderer3D') },
-                    ] as const
-                  ).map((option) => (
-                    <button
-                      key={option.id}
-                      onClick={() => set('worldRendererMode', option.id)}
-                      className={`py-1.5 px-2.5 rounded-sm border text-[11px] font-semibold transition-colors cursor-pointer ${
-                        (settings.worldRendererMode ?? '2.5d') === option.id
-                          ? 'bg-[#86B88A] border-[#86B88A] text-[#101419]'
-                          : 'bg-[#1D252D] border-[#35414B] text-[#E5E9EC] hover:border-[#86B88A]/60'
-                      }`}
-                    >
-                      {option.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
               {/* Graphics Quality Preset */}
               <div className="bg-[#171D24] border border-[#35414B] rounded-sm p-3.5 space-y-2.5">
                 <div>

@@ -597,7 +597,6 @@ export type KeyBindings = Record<ControlAction, string>;
 
 export type GraphicsQuality = 'ultra_low' | 'performance' | 'balanced' | 'high';
 export type ResolutionScaleOption = 'auto' | 0.65 | 0.8 | 1.0 | 1.5;
-export type WorldRendererMode = '2.5d' | '3d';
 
 export interface GameSettings {
   language: AppLanguage;
@@ -621,9 +620,6 @@ export interface GameSettings {
   showBottlenecks: boolean;
   autoSaveIntervalSec: number;
   hotbarSlots?: (string | null)[];
-  worldRendererMode?: WorldRendererMode;
-  cameraOrbitYaw?: number;
-  cameraOrbitTilt?: number;
 }
 
 export interface CameraState {
@@ -631,10 +627,6 @@ export interface CameraState {
   y: number; // world grid center Y
   zoom: number; // 0.4 .. 2.2
   rotation: Direction; // 0, 1, 2, 3
-  orbitYaw?: number;
-  orbitYawTarget?: number;
-  orbitYawVelocity?: number;
-  orbitTilt?: number;
 }
 
 export type OverlayMode = 'none' | 'power' | 'water' | 'logistics' | 'underground' | 'pollution';

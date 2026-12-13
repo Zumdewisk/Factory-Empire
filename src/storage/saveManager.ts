@@ -51,9 +51,6 @@ export const DEFAULT_SETTINGS: GameSettings = {
   uiScale: 1.0,
   graphicsQuality: 'balanced',
   resolutionScale: 'auto',
-  worldRendererMode: '2.5d',
-  cameraOrbitYaw: 0,
-  cameraOrbitTilt: 0.72,
   showShadows: true,
   showBuildingDetails: true,
   showParticlesAndSmoke: true,
@@ -96,13 +93,6 @@ export function loadSettings(): GameSettings {
       ...DEFAULT_SETTINGS,
       ...parsed,
       language: parsed?.language === 'sv' ? 'sv' : 'en',
-      worldRendererMode: parsed?.worldRendererMode === '3d' ? '3d' : '2.5d',
-      cameraOrbitYaw: Number.isFinite(parsed?.cameraOrbitYaw)
-        ? parsed.cameraOrbitYaw
-        : DEFAULT_SETTINGS.cameraOrbitYaw,
-      cameraOrbitTilt: Number.isFinite(parsed?.cameraOrbitTilt)
-        ? Math.max(0.2, Math.min(1.3, parsed.cameraOrbitTilt))
-        : DEFAULT_SETTINGS.cameraOrbitTilt,
       graphicsQuality: gq,
       resolutionScale: rs,
       showShadows: parsed?.showShadows ?? (gq !== 'ultra_low'),

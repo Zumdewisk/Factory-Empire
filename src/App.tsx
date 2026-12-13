@@ -156,10 +156,7 @@ export default function App() {
     y: 24,
     zoom: 1.0,
     rotation: 0,
-    orbitYaw: settings.cameraOrbitYaw ?? 0,
-    orbitTilt: settings.cameraOrbitTilt ?? 0.72,
   });
-  const lastCameraPreferenceSaveAtRef = useRef(0);
 
   const [, setHudTick] = useState(0);
   const [activeView, setActiveView] = useState<WorkspaceView>('city');
@@ -236,21 +233,6 @@ export default function App() {
     [forceHudRefresh]
   );
 
-  const handleCameraActivity = useCallback(() => {
-    markTutorialSignal('cameraMoved');
-    const now = Date.now();
-    if (now - lastCameraPreferenceSaveAtRef.current < 750) return;
-    lastCameraPreferenceSaveAtRef.current = now;
-    setSettings((current) => ({
-      ...current,
-      cameraOrbitYaw:
-        cameraRef.current.orbitYawTarget ??
-        cameraRef.current.orbitYaw ??
-        cameraRef.current.rotation * (Math.PI / 2),
-      cameraOrbitTilt: cameraRef.current.orbitTilt ?? 0.72,
-    }));
-  }, [markTutorialSignal]);
-
   const handleMinimapCenterCamera = useCallback(() => {
     markTutorialSignal('cameraMoved');
     forceHudRefresh();
@@ -276,23 +258,12 @@ export default function App() {
 
   const handleRotateCamera = useCallback(
     (delta: 1 | -1) => {
-      const previousRotation = cameraRef.current.rotation;
       cameraRef.current.rotation = ((cameraRef.current.rotation + delta + 4) % 4) as Direction;
-      if (settings.worldRendererMode === '3d') {
-        const yaw =
-          cameraRef.current.orbitYawTarget ??
-          cameraRef.current.orbitYaw ??
-          previousRotation * (Math.PI / 2);
-        cameraRef.current.orbitYawTarget = yaw + delta * (Math.PI / 2);
-        handleCameraActivity();
-      } else {
-        cameraRef.current.orbitYawTarget = undefined;
-        markTutorialSignal('cameraMoved');
-      }
+      markTutorialSignal('cameraMoved');
       soundEngine.playClick();
       forceHudRefresh();
     },
-    [forceHudRefresh, handleCameraActivity, markTutorialSignal, settings.worldRendererMode]
+    [forceHudRefresh, markTutorialSignal]
   );
 
   const handleRotateBuilding = useCallback(() => {
@@ -647,9 +618,13 @@ export default function App() {
         }
       }
       if (matchesControlEvent(e, 'rotateCameraLeft', kb) && activeView === 'city') {
-        handleRotateCamera(-1);
+        cameraRef.current.rotation = ((cameraRef.current.rotation + 3) % 4) as Direction;
+        markTutorialSignal('cameraMoved');
+        soundEngine.playClick();
       } else if (matchesControlEvent(e, 'rotateCameraRight', kb) && activeView === 'city') {
-        handleRotateCamera(1);
+        cameraRef.current.rotation = ((cameraRef.current.rotation + 1) % 4) as Direction;
+        markTutorialSignal('cameraMoved');
+        soundEngine.playClick();
       } else if (matchesControlEvent(e, 'rotateBuilding', kb) && activeView === 'city') {
         setBuildRotation((r) => ((r + 1) % 4) as Direction);
         soundEngine.playClick();
@@ -1252,10 +1227,7 @@ export default function App() {
                   onRotateBuilding={handleRotateBuilding}
                   onZoomCamera={handleZoomCamera}
                   onRotateCamera={handleRotateCamera}
-                  onCameraActivity={handleCameraActivity}
-                  onSetRendererMode={(worldRendererMode) =>
-                    setSettings((current) => ({ ...current, worldRendererMode }))
-                  }
+                  onCameraActivity={() => markTutorialSignal('cameraMoved')}
                   onDepositInspected={() => markTutorialSignal('tileInspected')}
                   onEyedropTile={handleEyedropTile}
                   onInspectPlot={(plotId) => {

@@ -6,7 +6,6 @@ import {
   Pipette,
   RotateCcw,
   RotateCw,
-  Target,
   Trash2,
   X,
   ZoomIn,
@@ -22,8 +21,7 @@ import {
 } from '../engine/landExpansion';
 import { getBridgeRampDirection, getUndergroundRampDirection } from '../engine/logistics';
 import { getTile, validatePlacement } from '../engine/placement';
-import { DragPreviewStep, RenderInputState, screenToGrid, TrainHitbox, WarningBadgeHitbox } from '../engine/renderer';
-import { Canvas2DWorldRenderer, WorldRenderer } from '../engine/worldRenderer';
+import { DragPreviewStep, renderWorld, screenToGrid, TrainHitbox, WarningBadgeHitbox } from '../engine/renderer';
 import { getBuildingName, getItemName } from '../i18n/gameContent';
 import { matchesHeldKeys, useI18n } from '../i18n/translations';
 import { CameraState, Direction, GameSettings, GameState, ItemId, OverlayMode } from '../types/game';
@@ -58,7 +56,6 @@ interface GameViewportProps {
   onEyedropTile?: (defId: string, rot: Direction) => void;
   onInspectPlot?: (plotId: string) => void;
   onSelectTrain?: (trainId: string) => void;
-  onSetRendererMode: (mode: '2.5d' | '3d') => void;
 }
 
 export const GameViewport: React.FC<GameViewportProps> = ({
@@ -82,14 +79,9 @@ export const GameViewport: React.FC<GameViewportProps> = ({
   onEyedropTile,
   onInspectPlot,
   onSelectTrain,
-  onSetRendererMode,
 }) => {
   const { lang, t } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const warningOverlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const rendererRef = useRef<WorldRenderer | null>(null);
-  const orbitDragRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
-  const [rendererError, setRendererError] = useState<string | null>(null);
   const hoveredRef = useRef<{ gx: number; gy: number } | null>(null);
   const warningHitboxesRef = useRef<WarningBadgeHitbox[]>([]);
   const trainHitboxesRef = useRef<TrainHitbox[]>([]);
@@ -283,58 +275,6 @@ export const GameViewport: React.FC<GameViewportProps> = ({
     onCameraActivity,
   };
 
-  useEffect(() => {
-    let cancelled = false;
-    let renderer: WorldRenderer | null = null;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-
-    setRendererError(null);
-    const initialize = async () => {
-      try {
-        if (settings.worldRendererMode === '3d') {
-          const { ThreeWorldRenderer } = await import('../engine/renderer3d');
-          renderer = new ThreeWorldRenderer();
-        } else {
-          renderer = new Canvas2DWorldRenderer();
-        }
-        await renderer.init(canvas);
-        if (cancelled) {
-          renderer.dispose();
-          return;
-        }
-        rendererRef.current = renderer;
-        setRendererError(null);
-      } catch (error) {
-        renderer?.dispose();
-        if (!cancelled) {
-          rendererRef.current = null;
-          setRendererError(error instanceof Error ? error.message : String(error));
-        }
-      }
-    };
-    void initialize();
-
-    return () => {
-      cancelled = true;
-      if (rendererRef.current === renderer) rendererRef.current = null;
-      renderer?.dispose();
-    };
-  }, [settings.worldRendererMode]);
-
-  const pickGrid = (
-    x: number,
-    y: number,
-    state: GameState,
-    width: number,
-    height: number
-  ): { gx: number; gy: number } | null => {
-    const renderer = rendererRef.current;
-    return renderer
-      ? renderer.screenToGrid(x, y, cameraRef.current, state, width, height)
-      : screenToGrid(x, y, cameraRef.current, state, width, height);
-  };
-
   // Render & camera smooth pan loop (never restarted on selection/tool changes)
   useEffect(() => {
     let raf = 0;
@@ -346,30 +286,6 @@ export const GameViewport: React.FC<GameViewportProps> = ({
       lastTs = ts;
 
       const rp = renderPropsRef.current;
-
-      const camera = cameraRef.current;
-      if (camera.orbitYawTarget !== undefined) {
-        if (rp.settings.worldRendererMode === '3d') {
-          const yaw = camera.orbitYaw ?? camera.rotation * (Math.PI / 2);
-          const velocity = camera.orbitYawVelocity ?? 0;
-          const error = camera.orbitYawTarget - yaw;
-          const acceleration = error * 40 - velocity * 12;
-          const nextVelocity = velocity + acceleration * dt;
-          camera.orbitYaw = yaw + nextVelocity * dt;
-          camera.orbitYawVelocity = nextVelocity;
-
-          if (Math.abs(error) < 0.001 && Math.abs(nextVelocity) < 0.01) {
-            camera.orbitYaw = camera.orbitYawTarget;
-            camera.orbitYawTarget = undefined;
-            camera.orbitYawVelocity = 0;
-          }
-          rp.onCameraActivity?.();
-        } else {
-          camera.orbitYaw = camera.orbitYawTarget;
-          camera.orbitYawTarget = undefined;
-          camera.orbitYawVelocity = 0;
-        }
-      }
 
       // Keyboard camera pan & zoom using user keybindings (with arrow keys fallback)
       const codes = keysHeld.current;
@@ -418,12 +334,7 @@ export const GameViewport: React.FC<GameViewportProps> = ({
       }
 
       const canvas = canvasRef.current;
-      const renderInterval =
-        rp.settings.worldRendererMode === '3d'
-          ? 0
-          : rp.settings.graphicsQuality === 'ultra_low'
-          ? 50
-          : 32;
+      const renderInterval = rp.settings.graphicsQuality === 'ultra_low' ? 50 : 32;
       if (canvas && ts - lastRenderTs >= renderInterval) {
         lastRenderTs = ts;
         const quality = rp.settings.graphicsQuality || 'balanced';
@@ -441,17 +352,32 @@ export const GameViewport: React.FC<GameViewportProps> = ({
             : Math.min(1.5, rawDpr);
         const w = canvas.clientWidth;
         const h = canvas.clientHeight;
-        const previewDefId =
-          rp.toolMode === 'relocate' && rp.relocatingBuildingId
-            ? stateRef.current.buildings[rp.relocatingBuildingId]?.defId || null
-            : rp.toolMode === 'build'
-            ? rp.activeBuildDefId
-            : null;
+        const targetW = Math.floor(w * dpr);
+        const targetH = Math.floor(h * dpr);
+        if (canvas.width !== targetW || canvas.height !== targetH) {
+          canvas.width = targetW;
+          canvas.height = targetH;
+        }
+        const ctx = canvas.getContext('2d', { alpha: false });
+        if (ctx) {
+          ctx.save();
+          ctx.scale(dpr, dpr);
+          const previewDefId =
+            rp.toolMode === 'relocate' && rp.relocatingBuildingId
+              ? stateRef.current.buildings[rp.relocatingBuildingId]?.defId || null
+              : rp.toolMode === 'build'
+              ? rp.activeBuildDefId
+              : null;
 
-        const activeHighlightId = hoveredWarningIdRef.current || pinnedWarningIdRef.current;
-        const isUltra = quality === 'ultra_low';
-        const isPerf = quality === 'performance' || isUltra;
-        const input: RenderInputState = {
+          const activeHighlightId = hoveredWarningIdRef.current || pinnedWarningIdRef.current;
+          const isUltra = quality === 'ultra_low';
+          const isPerf = quality === 'performance' || isUltra;
+
+          renderWorld(
+            ctx,
+            stateRef.current,
+            cameraRef.current,
+            {
               hoveredTile: hoveredRef.current,
               activeBuildDefId: previewDefId,
               buildRotation: rp.buildRotation,
@@ -472,56 +398,12 @@ export const GameViewport: React.FC<GameViewportProps> = ({
               trainHitboxes: trainHitboxesRef.current,
               highlightedWarningBuildingId: activeHighlightId,
               dragPreview: dragPreviewRef.current,
-        };
-        rendererRef.current?.render({
-          state: stateRef.current,
-          camera: cameraRef.current,
-          input,
-          width: w,
-          height: h,
-          pixelRatio: dpr,
-          timeSec: ts / 1000,
-        });
-
-        const warningCanvas = warningOverlayCanvasRef.current;
-        if (warningCanvas) {
-          const targetWidth = Math.max(1, Math.floor(w * dpr));
-          const targetHeight = Math.max(1, Math.floor(h * dpr));
-          if (warningCanvas.width !== targetWidth) warningCanvas.width = targetWidth;
-          if (warningCanvas.height !== targetHeight) warningCanvas.height = targetHeight;
-          const warningCtx = warningCanvas.getContext('2d');
-          if (warningCtx) {
-            warningCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-            warningCtx.clearRect(0, 0, w, h);
-            if (rp.settings.worldRendererMode === '3d') {
-              for (const badge of warningHitboxesRef.current) {
-                const building = stateRef.current.buildings[badge.buildingId];
-                if (!building) continue;
-                const color =
-                  building.status === 'no_power' ||
-                  building.status === 'no_water' ||
-                  building.status === 'no_deposit'
-                    ? '#E05B5B'
-                    : building.status === 'output_full'
-                    ? '#E07D54'
-                    : '#E5B756';
-                const radius = Math.max(6, Math.min(9, badge.r * 0.62));
-                warningCtx.fillStyle = color;
-                warningCtx.beginPath();
-                warningCtx.arc(badge.x, badge.y, radius, 0, Math.PI * 2);
-                warningCtx.fill();
-                warningCtx.strokeStyle =
-                  hoveredWarningIdRef.current === badge.buildingId ? '#E5E9EC' : '#101419';
-                warningCtx.lineWidth = hoveredWarningIdRef.current === badge.buildingId ? 2 : 1.2;
-                warningCtx.stroke();
-                warningCtx.fillStyle = '#101419';
-                warningCtx.font = '700 10px sans-serif';
-                warningCtx.textAlign = 'center';
-                warningCtx.textBaseline = 'middle';
-                warningCtx.fillText('!', badge.x, badge.y + 0.5);
-              }
-            }
-          }
+            },
+            w,
+            h,
+            ts / 1000
+          );
+          ctx.restore();
         }
 
         // Keep pinned warning popover anchored smoothly above its warning badge
@@ -634,14 +516,7 @@ export const GameViewport: React.FC<GameViewportProps> = ({
       setHoveredWarningId(null);
     }
 
-    const point = pickGrid(sx, sy, st, rect.width, rect.height);
-    if (!point) {
-      hoveredRef.current = null;
-      commitHoveredCoords(null);
-      commitTooltip(null);
-      return;
-    }
-    const { gx, gy } = point;
+    const { gx, gy } = screenToGrid(sx, sy, cameraRef.current, st, rect.width, rect.height);
     const tile = getTile(st, gx, gy);
 
     if (!tile) {
@@ -908,12 +783,6 @@ export const GameViewport: React.FC<GameViewportProps> = ({
       return;
     }
 
-    if (settings.worldRendererMode === '3d' && e.button === 1) {
-      e.preventDefault();
-      orbitDragRef.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
-      return;
-    }
-
     if (pointersRef.current.size === 1) {
       tapInfoRef.current = {
         id: e.pointerId,
@@ -955,14 +824,15 @@ export const GameViewport: React.FC<GameViewportProps> = ({
 
       if ((isDragPaint || isDragDemolish) && canvasRef.current) {
         const rect = canvasRef.current.getBoundingClientRect();
-        const pt = pickGrid(
+        const pt = screenToGrid(
           e.clientX - rect.left,
           e.clientY - rect.top,
+          cameraRef.current,
           stateRef.current,
           rect.width,
           rect.height
         );
-        if (pt && getTile(stateRef.current, pt.gx, pt.gy)) {
+        if (getTile(stateRef.current, pt.gx, pt.gy)) {
           hoveredRef.current = pt;
           dragRef.current.lastGx = pt.gx;
           dragRef.current.lastGy = pt.gy;
@@ -993,22 +863,6 @@ export const GameViewport: React.FC<GameViewportProps> = ({
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const orbitDrag = orbitDragRef.current;
-    if (orbitDrag?.pointerId === e.pointerId) {
-      const dx = e.clientX - orbitDrag.x;
-      const dy = e.clientY - orbitDrag.y;
-      orbitDrag.x = e.clientX;
-      orbitDrag.y = e.clientY;
-      cameraRef.current.orbitYawTarget = undefined;
-      cameraRef.current.orbitYawVelocity = 0;
-      cameraRef.current.orbitYaw = (cameraRef.current.orbitYaw || 0) + dx * 0.008;
-      cameraRef.current.orbitTilt = Math.max(
-        0.2,
-        Math.min(1.3, (cameraRef.current.orbitTilt ?? 0.72) + dy * 0.006)
-      );
-      onCameraActivity?.();
-      return;
-    }
     pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
     // Multi-touch pinch to zoom & 2-finger pan
@@ -1161,12 +1015,6 @@ export const GameViewport: React.FC<GameViewportProps> = ({
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {}
-    if (orbitDragRef.current?.pointerId === e.pointerId) {
-      orbitDragRef.current = null;
-      pointersRef.current.delete(e.pointerId);
-      onCameraActivity?.();
-      return;
-    }
     pointersRef.current.delete(e.pointerId);
     if (pointersRef.current.size < 2) {
       pinchRef.current = null;
@@ -1251,14 +1099,15 @@ export const GameViewport: React.FC<GameViewportProps> = ({
         const rect = canvas.getBoundingClientRect();
         const sx = e.clientX - rect.left;
         const sy = e.clientY - rect.top;
-        const pt = pickGrid(
+        const pt = screenToGrid(
           sx,
           sy,
+          cameraRef.current,
           st,
           rect.width,
           rect.height
         );
-        if (pt && getTile(st, pt.gx, pt.gy)) {
+        if (getTile(st, pt.gx, pt.gy)) {
           targetCoords = pt;
         }
       } else if (hoveredRef.current) {
@@ -1344,7 +1193,6 @@ export const GameViewport: React.FC<GameViewportProps> = ({
   return (
     <div className="relative w-full h-full overflow-hidden bg-[#101419]">
       <canvas
-        key={settings.worldRendererMode ?? '2.5d'}
         ref={canvasRef}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
@@ -1367,7 +1215,6 @@ export const GameViewport: React.FC<GameViewportProps> = ({
           dragRef.current.paintingBelt = false;
           dragRef.current.paintingDemolish = false;
           pointersRef.current.clear();
-          orbitDragRef.current = null;
           pinchRef.current = null;
           tapInfoRef.current = null;
         }}
@@ -1381,26 +1228,6 @@ export const GameViewport: React.FC<GameViewportProps> = ({
           hoveredWarningId ? 'cursor-pointer' : 'cursor-crosshair'
         }`}
       />
-      <canvas
-        ref={warningOverlayCanvasRef}
-        aria-hidden="true"
-        className="absolute inset-0 z-[5] w-full h-full pointer-events-none"
-      />
-
-      {rendererError && (
-        <div className="absolute inset-x-3 top-3 z-30 mx-auto max-w-lg rounded-sm border border-[#C46F65] bg-[#171D24]/95 p-3 text-xs text-[#E5E9EC] shadow-xl">
-          <div className="font-semibold text-[#E7A09A]">{t('rendererError')}</div>
-          <div className="mt-1 break-words">{rendererError}</div>
-          {settings.worldRendererMode === '3d' && (
-            <button
-              onClick={() => onSetRendererMode('2.5d')}
-              className="mt-2 rounded-sm border border-[#86B88A] px-2.5 py-1 font-semibold text-[#A7D7AA] hover:bg-[#86B88A]/10"
-            >
-              {t('rendererIsometric')}
-            </button>
-          )}
-        </div>
-      )}
 
       {/* Floating Active Tool Banner (Essential for mobile touch & desktop convenience) */}
       {isToolActive && (
@@ -1498,21 +1325,6 @@ export const GameViewport: React.FC<GameViewportProps> = ({
         >
           <RotateCw className="w-4 h-4" />
         </button>
-        {settings.worldRendererMode === '3d' && (
-          <button
-            onClick={() => {
-              cameraRef.current.orbitYaw = cameraRef.current.rotation * (Math.PI / 2);
-              cameraRef.current.orbitYawTarget = undefined;
-              cameraRef.current.orbitYawVelocity = 0;
-              cameraRef.current.orbitTilt = 0.72;
-              onCameraActivity?.();
-            }}
-            className="p-2 text-[#9BA6AF] hover:text-[#E5E9EC] hover:bg-[#242E38] border-t border-[#35414B] cursor-pointer"
-            title={t('snapIsometric')}
-          >
-            <Target className="w-4 h-4" />
-          </button>
-        )}
       </div>
 
       {/* Coordinate & Terrain Telemetry Indicator */}
