@@ -44,7 +44,6 @@ import { TranslationKey, useI18n } from '../i18n/translations';
 import {
   BuildingInstance,
   BuildingStatus,
-  CourierEntity,
   GameState,
   ItemId,
   SplitterMode,
@@ -118,7 +117,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const { lang, t } = useI18n();
   const [localCollapsed, setLocalCollapsed] = useState(false);
   const [confirmUpgradeKey, setConfirmUpgradeKey] = useState<string | null>(null);
-  const [couriersExpanded, setCouriersExpanded] = useState(false);
+  const [workingExpanded, setWorkingExpanded] = useState(false);
 
   const collapsed = controlledCollapsed ?? localCollapsed;
   const toggleCollapsed = onToggleCollapse ?? (() => setLocalCollapsed((c) => !c));
@@ -366,7 +365,19 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const def = BUILDINGS[b.defId];
   if (!def) return null;
   const isHousehold = def.category === 'residential' || (def.housingCapacity ?? 0) > 0;
-  const activeCouriers = state.couriers ?? [];
+  const residentWorkplaces = Object.entries(b.residentWorkAssignments ?? {})
+    .map(([workplaceId, residentCount]) => ({
+      workplace: state.buildings[workplaceId],
+      residentCount,
+    }))
+    .filter(
+      (assignment): assignment is { workplace: BuildingInstance; residentCount: number } =>
+        Boolean(assignment.workplace && assignment.residentCount > 0)
+    );
+  const workingResidentCount = residentWorkplaces.reduce(
+    (total, assignment) => total + assignment.residentCount,
+    0
+  );
 
   const allRecipes = getRecipesForBuilding(b.defId);
   const recipes =
@@ -622,53 +633,44 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           <section className="border-t border-[#35414B] pt-3">
             <button
               type="button"
-              onClick={() => setCouriersExpanded((expanded) => !expanded)}
-              aria-expanded={couriersExpanded}
+              onClick={() => setWorkingExpanded((expanded) => !expanded)}
+              aria-expanded={workingExpanded}
               className="w-full flex items-center justify-between gap-2 text-xs font-medium text-[#E5E9EC] hover:text-[#86B88A] cursor-pointer"
             >
-              <span>{t('courierActivity')}</span>
+              <span>{t('workingResidents')}</span>
               <span className="flex items-center gap-1.5">
-                <span className="font-mono-num text-[#9BA6AF]">{activeCouriers.length}</span>
-                {couriersExpanded ? (
+                <span className="font-mono-num text-[#9BA6AF]">
+                  {workingResidentCount}/{b.assignedResidents ?? 0}
+                </span>
+                {workingExpanded ? (
                   <ChevronDown className="w-3.5 h-3.5" />
                 ) : (
                   <ChevronRight className="w-3.5 h-3.5" />
                 )}
               </span>
             </button>
-            {couriersExpanded && (
+            {workingExpanded && (
               <div className="mt-2 space-y-1.5">
-                {activeCouriers.length === 0 ? (
+                <p className="text-[10px] text-[#687580] leading-snug">
+                  {t('householdWorkNote')}
+                </p>
+                {residentWorkplaces.length === 0 ? (
                   <div className="text-[11px] text-[#687580] bg-[#171D24] border border-[#35414B] rounded-sm px-2.5 py-2">
-                    {t('noActiveCouriers')}
+                    {t('noWorkingResidents')}
                   </div>
                 ) : (
-                  activeCouriers.map((courier: CourierEntity) => {
-                    const source = state.buildings[courier.fromBuildingId];
-                    const destination = state.buildings[courier.toBuildingId];
-                    const itemName = courier.itemId
-                      ? getItemName(courier.itemId, lang)
-                      : t('unknown');
+                  residentWorkplaces.map(({ workplace, residentCount }) => {
                     return (
                       <div
-                        key={courier.id}
-                        className="bg-[#171D24] border border-[#35414B] rounded-sm px-2.5 py-2"
+                        key={workplace.id}
+                        className="flex items-center justify-between gap-2 bg-[#171D24] border border-[#35414B] rounded-sm px-2.5 py-2 text-xs"
                       >
-                        <div className="flex items-center justify-between gap-2 text-xs">
-                          <span className="font-medium text-[#E5E9EC]">
-                            {courier.phase === 'to_pickup'
-                              ? t('courierPickingUp')
-                              : t('courierDelivering')}
-                          </span>
-                          <span className="text-[#86B88A] truncate">{itemName}</span>
-                        </div>
-                        <div className="mt-1 text-[10px] text-[#9BA6AF] truncate">
-                          {source ? getBuildingName(source.defId, lang) : courier.fromBuildingId}
-                          {' → '}
-                          {destination
-                            ? getBuildingName(destination.defId, lang)
-                            : courier.toBuildingId}
-                        </div>
+                        <span className="truncate text-[#E5E9EC]">
+                          {getBuildingName(workplace.defId, lang)}
+                        </span>
+                        <span className="font-mono-num shrink-0 text-[#86B88A]">
+                          {residentCount}
+                        </span>
                       </div>
                     );
                   })

@@ -343,6 +343,7 @@ export interface BuildingInstance {
   assignedWorkers: number;
   assignedResidents?: number;
   effectiveHousingCapacity?: number;
+  residentWorkAssignments?: Record<string, number>;
   producedTotal: number;
   producedLastMin: number;
   consumedLastMin: number;

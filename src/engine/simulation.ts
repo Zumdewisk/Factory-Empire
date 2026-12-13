@@ -447,6 +447,7 @@ export function syncBuildingStaffAndHousing(state: GameState): void {
       b.assignedWorkers = 0;
       b.assignedResidents = 0;
       b.effectiveHousingCapacity = 0;
+      delete b.residentWorkAssignments;
       continue;
     }
 
@@ -454,11 +455,13 @@ export function syncBuildingStaffAndHousing(state: GameState): void {
       const effCap = def.housingCapacity;
       b.effectiveHousingCapacity = effCap;
       b.assignedResidents = 0;
+      b.residentWorkAssignments = {};
       builtHousingCapacity += effCap;
       houses.push({ b, cap: effCap });
     } else {
       b.assignedResidents = 0;
       b.effectiveHousingCapacity = 0;
+      delete b.residentWorkAssignments;
     }
 
     if (def.workersRequired > 0) {
@@ -537,6 +540,27 @@ export function syncBuildingStaffAndHousing(state: GameState): void {
   );
   pop.employed = actuallyEmployed;
   pop.unemployed = Math.max(0, residents - actuallyEmployed);
+
+  const residentCapacity = houses.map((house) => ({
+    b: house.b,
+    remaining: house.b.assignedResidents ?? 0,
+  }));
+  const orderedWorkplaces = [...workplaces].sort(
+    (a, b) =>
+      a.priority - b.priority ||
+      getBuildingNumericId(a.b.id) - getBuildingNumericId(b.b.id)
+  );
+  for (const workplace of orderedWorkplaces) {
+    let remainingWorkers = Math.max(0, workplace.b.assignedWorkers || 0);
+    for (const household of residentCapacity) {
+      if (remainingWorkers <= 0) break;
+      const assigned = Math.min(household.remaining, remainingWorkers);
+      if (assigned <= 0) continue;
+      household.b.residentWorkAssignments![workplace.b.id] = assigned;
+      household.remaining -= assigned;
+      remainingWorkers -= assigned;
+    }
+  }
 }
 
 function updatePopulationAndServices(
