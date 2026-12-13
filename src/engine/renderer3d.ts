@@ -60,6 +60,16 @@ function mergeModelParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   return geometry;
 }
 
+function getForestTreeSignature(state: GameState): number {
+  let signature = 2166136261;
+  for (let i = 0; i < state.tiles.length; i++) {
+    const tile = state.tiles[i];
+    if (tile?.deposit !== 'wood' || tile.depositAmount <= 0) continue;
+    signature = Math.imul(signature ^ (i + 1), 16777619);
+  }
+  return signature >>> 0;
+}
+
 class BuildingModelBuilder {
   private readonly parts: THREE.BufferGeometry[] = [];
 
@@ -173,6 +183,23 @@ class BuildingModelBuilder {
   }
 }
 
+function createForestTreeGeometry(type: 'pine' | 'broadleaf'): THREE.BufferGeometry {
+  const tree = new BuildingModelBuilder();
+  tree.cylinder(0.035, 0.055, 0.42, 0, 0.21, 0, '#65452f', 8);
+  if (type === 'pine') {
+    tree.cone(0.24, 0.46, 0, 0.43, 0, '#315a32', 9);
+    tree.cone(0.2, 0.4, 0, 0.64, 0, '#3c713c', 9);
+    tree.cone(0.14, 0.34, 0, 0.82, 0, '#4b8246', 9);
+  } else {
+    tree.beam(new THREE.Vector3(0, 0.28, 0), new THREE.Vector3(-0.15, 0.58, 0), 0.045, '#65452f');
+    tree.beam(new THREE.Vector3(0, 0.31, 0), new THREE.Vector3(0.16, 0.61, 0.02), 0.045, '#65452f');
+    tree.sphere(0.19, -0.13, 0.62, 0, '#477a3e');
+    tree.sphere(0.2, 0.12, 0.66, 0.015, '#568943');
+    tree.sphere(0.17, 0, 0.78, -0.015, '#64984b');
+  }
+  return tree.finish();
+}
+
 function createBuildingModelGeometry(def: BuildingDef): THREE.BufferGeometry {
   const model = new BuildingModelBuilder();
   const identity = `${def.id} ${def.name}`.toLowerCase();
@@ -271,35 +298,59 @@ function createBuildingModelGeometry(def: BuildingDef): THREE.BufferGeometry {
       }
     }
   } else if (def.isBelt) {
-    const raised = /bridge|ramp/i.test(identity);
-    const beltY = raised ? 0.4 : 0.19;
     if (/underground/i.test(identity)) {
-      model.box(0.84, 0.1, 0.84, 0, 0.05, 0, dark);
-      model.box(0.48, 0.08, 0.42, 0, 0.14, 0, metal);
-      model.box(0.28, 0.035, 0.19, 0, 0.2, 0, accent);
+      model.box(0.98, 0.05, 0.98, 0, 0.025, 0, dark);
+      model.box(0.84, 0.12, 0.12, 0, 0.1, -0.32, metal);
+      model.box(0.84, 0.12, 0.12, 0, 0.1, 0.32, metal);
+      model.box(0.54, 0.025, 0.44, 0, 0.13, 0, '#29343a');
+      model.box(0.4, 0.045, 0.12, 0, 0.16, 0.34, accent);
+      model.box(0.18, 0.16, 0.18, 0, 0.13, -0.34, wall);
     } else {
-      model.box(0.9, 0.06, 0.64, 0, beltY, 0, dark, 0, 0, /ramp/i.test(identity) ? 0.32 : 0);
-      model.box(0.82, 0.035, 0.48, 0, beltY + 0.05, 0, '#343a3d');
-      model.box(0.08, 0.12, 0.72, -0.39, beltY + 0.08, 0, metal);
-      model.box(0.08, 0.12, 0.72, 0.39, beltY + 0.08, 0, metal);
-      for (let z = -0.28; z <= 0.28; z += 0.14) {
-        model.cylinder(0.035, 0.035, 0.66, 0, beltY + 0.065, z, accent, 8, Math.PI / 2);
-      }
-      if (raised) {
-        for (const z of [-0.28, 0.28]) {
-          for (const x of [-0.32, 0.32]) model.box(0.06, beltY, 0.06, x, beltY / 2, z, metal);
+      const raised = /bridge|ramp/i.test(identity);
+      const isRamp = /ramp/i.test(identity);
+      const beltY = /bridge/i.test(identity) ? 0.62 : isRamp ? 0.4 : 0.32;
+      const incline = isRamp ? 0.32 : 0;
+      const legHeight = beltY - 0.12;
+      for (const z of [-0.42, 0.42]) {
+        for (const x of [-0.31, 0.31]) {
+          model.box(0.055, legHeight, 0.055, x, legHeight / 2, z, metal);
+          model.box(0.09, 0.045, 0.09, x, 0.025, z, dark);
         }
       }
+      for (const x of [-0.35, 0.35]) {
+        model.box(0.07, 0.13, 0.98, x, beltY - 0.055, 0, metal, 0, 0, incline);
+      }
+      for (const z of [-0.44, 0, 0.44]) {
+        model.box(0.73, 0.045, 0.055, 0, beltY - 0.1, z, dark);
+      }
+      for (let z = -0.39; z <= 0.39; z += 0.13) {
+        model.cylinder(0.045, 0.045, 0.62, 0, beltY, z, '#89949a', 10, Math.PI / 2);
+      }
+      model.box(0.67, 0.035, 0.98, 0, beltY + 0.04, 0, '#30373b', 0, 0, incline);
+      for (let z = -0.4; z <= 0.4; z += 0.15) {
+        model.box(0.64, 0.012, 0.025, 0, beltY + 0.064, z, '#59656a', 0, 0, incline);
+      }
+      for (const x of [-0.4, 0.4]) {
+        model.box(0.055, 0.15, 0.99, x, beltY + 0.13, 0, accent, 0, 0, incline);
+        model.box(0.035, 0.07, 0.99, x, beltY + 0.24, 0, trim, 0, 0, incline);
+      }
+      model.box(0.14, 0.17, 0.19, 0.44, beltY - 0.02, -0.31, dark);
+      model.cylinder(0.08, 0.08, 0.1, 0.44, beltY - 0.02, -0.31, accent, 10, Math.PI / 2);
       if (/splitter|merger|filter/i.test(identity)) {
-        model.box(0.2, 0.18, 0.24, 0, beltY + 0.16, 0, accent);
-        model.box(0.42, 0.05, 0.2, 0, beltY + 0.2, -0.23, metal);
+        model.box(0.2, 0.19, 0.24, 0, beltY + 0.14, 0, accent);
+        model.box(0.42, 0.06, 0.2, 0, beltY + 0.22, -0.23, metal);
         if (/splitter|merger/i.test(identity)) {
-          model.box(0.18, 0.04, 0.3, -0.28, beltY + 0.1, 0.22, dark, 0, -0.45);
-          model.box(0.18, 0.04, 0.3, 0.28, beltY + 0.1, 0.22, dark, 0, 0.45);
+          model.box(0.18, 0.045, 0.31, -0.28, beltY + 0.06, 0.2, '#30373b', 0, -0.45);
+          model.box(0.18, 0.045, 0.31, 0.28, beltY + 0.06, 0.2, '#30373b', 0, 0.45);
+          model.box(0.04, 0.2, 0.18, 0, beltY + 0.23, -0.27, trim);
+        }
+        if (/filter/i.test(identity)) {
+          model.beam(new THREE.Vector3(-0.2, beltY + 0.35, 0.08), new THREE.Vector3(0.18, beltY + 0.08, 0.08), 0.035, '#d6a64f');
         }
       }
       if (/loader|unloader/i.test(identity)) {
-        model.box(0.3, 0.18, 0.3, 0, beltY + 0.18, 0.24, roof);
+        model.box(0.38, 0.12, 0.3, 0, beltY + 0.28, 0.24, roof);
+        model.box(0.26, 0.14, 0.18, 0, beltY + 0.15, 0.24, dark);
       }
     }
   } else if (def.isRail) {
@@ -777,6 +828,7 @@ export class ThreeWorldRenderer implements WorldRenderer {
   private selectionMarker: THREE.Mesh | null = null;
   private markerMaterial: THREE.MeshBasicMaterial | null = null;
   private buildingModelGeometries = new Map<string, THREE.BufferGeometry>();
+  private forestTreeGeometries: Record<'pine' | 'broadleaf', THREE.BufferGeometry> | null = null;
   private fadedInstances: Array<{
     mesh: THREE.InstancedMesh;
     instanceId: number;
@@ -851,6 +903,7 @@ export class ThreeWorldRenderer implements WorldRenderer {
       frame.state.width,
       frame.state.height,
       frame.state.terrainRevision ?? 1,
+      getForestTreeSignature(frame.state),
       getLayoutRevision(frame.state),
       frame.input.selectedBuildingId || '',
     ].join(':');
@@ -914,7 +967,7 @@ export class ThreeWorldRenderer implements WorldRenderer {
   dispose(): void {
     for (const object of this.staticMeshes) {
       if (object instanceof THREE.Mesh) {
-        if (object.userData.sharedBuildingGeometry !== true) object.geometry.dispose();
+        if (object.userData.sharedCachedGeometry !== true) object.geometry.dispose();
         const material = object.material;
         if (Array.isArray(material)) material.forEach((entry) => entry.dispose());
         else material.dispose();
@@ -924,6 +977,10 @@ export class ThreeWorldRenderer implements WorldRenderer {
     this.staticMeshes = [];
     this.buildingModelGeometries.forEach((geometry) => geometry.dispose());
     this.buildingModelGeometries.clear();
+    if (this.forestTreeGeometries) {
+      Object.values(this.forestTreeGeometries).forEach((geometry) => geometry.dispose());
+      this.forestTreeGeometries = null;
+    }
     for (const mesh of this.dynamicMeshes.values()) {
       this.scene?.remove(mesh);
       mesh.material.dispose();
@@ -1055,7 +1112,7 @@ export class ThreeWorldRenderer implements WorldRenderer {
           }
         }
 
-        if (tile.deposit && tile.depositAmount > 0) {
+        if (tile.deposit && tile.deposit !== 'wood' && tile.depositAmount > 0) {
           drawDepositVisual(
             context,
             x + tilePixels / 2,
@@ -1104,7 +1161,7 @@ export class ThreeWorldRenderer implements WorldRenderer {
     for (const object of this.staticMeshes) {
       if (object === retainedTerrain) continue;
       if (object instanceof THREE.Mesh) {
-        if (object.userData.sharedBuildingGeometry !== true) object.geometry.dispose();
+        if (object.userData.sharedCachedGeometry !== true) object.geometry.dispose();
         const material = object.material;
         if (Array.isArray(material)) material.forEach((entry) => entry.dispose());
         else material.dispose();
@@ -1133,6 +1190,8 @@ export class ThreeWorldRenderer implements WorldRenderer {
       this.terrainKey = nextTerrainKey;
     }
 
+    this.addForestTrees(state);
+
     const buildingModels = new Map<string, BuildingInstanceLike[]>();
     for (const building of Object.values(state.buildings)) {
       if (building.constructionProgress <= 0) continue;
@@ -1159,7 +1218,7 @@ export class ThreeWorldRenderer implements WorldRenderer {
         emissiveIntensity: 0.12,
       });
       const mesh = new THREE.InstancedMesh(geometry, material, entries.length);
-      mesh.userData.sharedBuildingGeometry = true;
+      mesh.userData.sharedCachedGeometry = true;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       const matrix = new THREE.Matrix4();
@@ -1169,8 +1228,9 @@ export class ThreeWorldRenderer implements WorldRenderer {
       const originalMatrices: THREE.Matrix4[] = [];
       entries.forEach(({ building, def }, i) => {
         const footprint = getRotatedFootprint(def, building.rotation);
-        const width = Math.max(0.35, def.width * 0.84);
-        const depth = Math.max(0.35, def.height * 0.84);
+        const footprintScale = def.isBelt ? 1 : 0.84;
+        const width = Math.max(0.35, def.width * footprintScale);
+        const depth = Math.max(0.35, def.height * footprintScale);
         const height = this.modelHeight(def, building.level, building.constructionProgress);
         const worldX = building.x + (footprint.w - 1) / 2 - (state.width - 1) / 2;
         const worldZ = building.y + (footprint.h - 1) / 2 - (state.height - 1) / 2;
@@ -1178,7 +1238,11 @@ export class ThreeWorldRenderer implements WorldRenderer {
         const groundY = terrain?.biome === 'water' ? 0.18 : 0;
         position.set(worldX, groundY + height / 2, worldZ);
         scale.set(width, height, depth);
-        rotation.setFromAxisAngle(new THREE.Vector3(0, 1, 0), building.rotation * Math.PI / 2);
+        const rotationDirection = def.isBelt ? -1 : 1;
+        rotation.setFromAxisAngle(
+          new THREE.Vector3(0, 1, 0),
+          rotationDirection * building.rotation * Math.PI / 2
+        );
         matrix.compose(position, rotation, scale);
         mesh.setMatrixAt(i, matrix);
         originalMatrices.push(matrix.clone());
@@ -1198,6 +1262,64 @@ export class ThreeWorldRenderer implements WorldRenderer {
       this.staticMeshes.push(mesh);
     }
 
+  }
+
+  private addForestTrees(state: GameState): void {
+    if (!this.scene) return;
+    const placements: Record<
+      'pine' | 'broadleaf',
+      Array<{ x: number; z: number; scale: number; rotation: number }>
+    > = { pine: [], broadleaf: [] };
+    for (const tile of state.tiles) {
+      if (tile.deposit !== 'wood' || tile.depositAmount <= 0) continue;
+      for (let i = 0; i < 2; i++) {
+        const seed = Math.sin((tile.x + 1) * 12.9898 + (tile.y + 1) * 78.233 + (i + 1) * 37.719) * 43758.5453;
+        const fraction = seed - Math.floor(seed);
+        const spread = i === 0 ? -1 : 1;
+        const type = i === 0 ? 'pine' : 'broadleaf';
+        placements[type].push({
+          x: tile.x - (state.width - 1) / 2 + spread * (0.12 + fraction * 0.035),
+          z: tile.y - (state.height - 1) / 2 + (fraction - 0.5) * 0.22,
+          scale: 0.82 + fraction * 0.24,
+          rotation: fraction * Math.PI * 2,
+        });
+      }
+    }
+    if (placements.pine.length === 0 && placements.broadleaf.length === 0) return;
+
+    this.forestTreeGeometries ??= {
+      pine: createForestTreeGeometry('pine'),
+      broadleaf: createForestTreeGeometry('broadleaf'),
+    };
+    for (const type of ['pine', 'broadleaf'] as const) {
+      const entries = placements[type];
+      if (entries.length === 0) continue;
+      const mesh = new THREE.InstancedMesh(
+        this.forestTreeGeometries[type],
+        new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.95 }),
+        entries.length
+      );
+      const matrix = new THREE.Matrix4();
+      const position = new THREE.Vector3();
+      const scale = new THREE.Vector3();
+      const rotation = new THREE.Quaternion();
+      entries.forEach((tree, index) => {
+        const height = tree.scale * (type === 'pine' ? 1.12 : 1);
+        position.set(tree.x, height / 2, tree.z);
+        scale.set(tree.scale, height, tree.scale);
+        rotation.setFromAxisAngle(new THREE.Vector3(0, 1, 0), tree.rotation);
+        matrix.compose(position, rotation, scale);
+        mesh.setMatrixAt(index, matrix);
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingSphere();
+      mesh.userData.kind = 'forestTrees';
+      mesh.userData.sharedCachedGeometry = true;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      this.scene.add(mesh);
+      this.staticMeshes.push(mesh);
+    }
   }
 
   private updateOverlay(frame: WorldRendererFrame): void {
@@ -1496,7 +1618,13 @@ export class ThreeWorldRenderer implements WorldRenderer {
     let baseHeight: number;
     if (def.isPowerLine) baseHeight = 0.22;
     else if (def.isBelt) {
-      baseHeight = /bridge|ramp/i.test(identity) && !/underground/i.test(identity) ? 0.75 : 0.18;
+      baseHeight = /underground/i.test(identity)
+        ? 0.18
+        : /bridge/i.test(identity)
+          ? 0.95
+          : /ramp/i.test(identity)
+            ? 0.85
+            : 0.62;
     } else if (def.isWaterPipe || def.isRoad) baseHeight = 0.18;
     else if (def.isRail) baseHeight = /station|tunnel|bridge/i.test(identity) ? 0.82 : 0.2;
     else if (def.isPlatform) baseHeight = 0.58;
