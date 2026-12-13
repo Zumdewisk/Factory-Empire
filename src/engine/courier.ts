@@ -112,14 +112,9 @@ export function findFastestCourierRoute(
   startBuildingId?: string,
   goalBuildingId?: string
 ): Array<{ x: number; y: number }> {
-  const directPath = [
-    { x: startX, y: startY },
-    { x: goalX, y: goalY },
-  ];
-
   const w = state.width;
   const h = state.height;
-  if (w <= 0 || h <= 0) return directPath;
+  if (w <= 0 || h <= 0) return [];
 
   const sX = Math.max(0, Math.min(w - 1, Math.round(startX)));
   const sY = Math.max(0, Math.min(h - 1, Math.round(startY)));
@@ -127,7 +122,10 @@ export function findFastestCourierRoute(
   const gY = Math.max(0, Math.min(h - 1, Math.round(goalY)));
 
   if (sX === gX && sY === gY) {
-    return directPath;
+    return [
+      { x: startX, y: startY },
+      { x: goalX, y: goalY },
+    ];
   }
 
   const totalCells = w * h;
@@ -151,10 +149,14 @@ export function findFastestCourierRoute(
     if (!tile) return false;
 
     if (tile.biome === 'water') {
-      if (!tile.platformId && !tile.buildingId) return false;
-      const b = tile.buildingId ? state.buildings[tile.buildingId] : null;
-      const def = b ? BUILDINGS[b.defId] : null;
-      if (!tile.platformId && !def?.isPlatform && !def?.isRoad) return false;
+      const platform = tile.platformId ? state.buildings[tile.platformId] : null;
+      if (platform && BUILDINGS[platform.defId]?.isPlatform) return true;
+      if (tile.buildingId) {
+        const building = state.buildings[tile.buildingId];
+        const def = building ? BUILDINGS[building.defId] : null;
+        if (def?.isPlatform || def?.isRoad) return true;
+      }
+      return false;
     }
 
     if (tile.buildingId) {
@@ -193,6 +195,7 @@ export function findFastestCourierRoute(
 
   let bestNodeIdx = startIdx;
   let bestHeuristic = heuristic(sX, sY);
+  let foundGoal = false;
   let iterations = 0;
   const MAX_ITERATIONS = 1800;
 
@@ -215,6 +218,7 @@ export function findFastestCourierRoute(
 
     if (cIdx === goalIdx) {
       bestNodeIdx = goalIdx;
+      foundGoal = true;
       break;
     }
 
@@ -241,7 +245,7 @@ export function findFastestCourierRoute(
 
       // Prevent diagonal cutting through two impassable orthogonal walls
       if (isDiag) {
-        if (!isPassable(cX, nY) && !isPassable(nX, cY)) continue;
+        if (!isPassable(cX, nY) || !isPassable(nX, cY)) continue;
       }
 
       const speed = getTileSpeed(nX, nY);
@@ -256,6 +260,10 @@ export function findFastestCourierRoute(
     }
   }
 
+  if (!foundGoal) {
+    return [];
+  }
+
   // Reconstruct path
   const pathTiles: Array<{ x: number; y: number }> = [];
   let curr = bestNodeIdx;
@@ -267,7 +275,7 @@ export function findFastestCourierRoute(
   pathTiles.reverse();
 
   if (pathTiles.length === 0) {
-    return directPath;
+    return [];
   }
 
   // Precise endpoints at building center/door
@@ -519,6 +527,20 @@ export function stepCouriers(
     if (c.path && c.path.length >= 2 && c.pathIdx !== undefined) {
       const pCur = c.path[c.pathIdx];
       const pNext = c.path[c.pathIdx + 1];
+      const curTile = getTile(state, Math.round(pNext.x - 0.5), Math.round(pNext.y - 0.5));
+      const curBuilding = curTile?.buildingId ? state.buildings[curTile.buildingId] : null;
+      const curBuildingDef = curBuilding ? BUILDINGS[curBuilding.defId] : null;
+      if (
+        curTile?.biome === 'water' &&
+        !curTile.platformId &&
+        curBuildingDef?.isPlatform !== true &&
+        curBuildingDef?.isRoad !== true
+      ) {
+        c.path = [];
+        c.pathIdx = 0;
+        couriers.splice(i, 1);
+        continue;
+      }
       const segDx = pNext.x - pCur.x;
       const segDy = pNext.y - pCur.y;
       const segDist = Math.hypot(segDx, segDy);
@@ -600,17 +622,22 @@ export function stepCouriers(
           dst.id
         );
 
-        c.phase = 'carrying';
-        c.path = deliveryPath;
-        c.pathIdx = 0;
-        c.fromX = deliveryPath[0]?.x ?? srcCenter.cx;
-        c.fromY = deliveryPath[0]?.y ?? srcCenter.cy;
-        c.toX = deliveryPath[1]?.x ?? dstCenter.cx;
-        c.toY = deliveryPath[1]?.y ?? dstCenter.cy;
-        c.x = srcCenter.cx;
-        c.y = srcCenter.cy;
-        c.progress = 0;
-        c.waitTimer = 0.22;
+        if (deliveryPath.length < 2) {
+          srcInv[c.itemId] = (srcInv[c.itemId] || 0) + 1;
+          couriers.splice(i, 1);
+        } else {
+          c.phase = 'carrying';
+          c.path = deliveryPath;
+          c.pathIdx = 0;
+          c.fromX = deliveryPath[0]?.x ?? srcCenter.cx;
+          c.fromY = deliveryPath[0]?.y ?? srcCenter.cy;
+          c.toX = deliveryPath[1]?.x ?? dstCenter.cx;
+          c.toY = deliveryPath[1]?.y ?? dstCenter.cy;
+          c.x = srcCenter.cx;
+          c.y = srcCenter.cy;
+          c.progress = 0;
+          c.waitTimer = 0.22;
+        }
       } else {
         // Arrived at destination with carried item
         const dst = state.buildings[c.toBuildingId];
@@ -645,7 +672,6 @@ export function stepCouriers(
     if (task) {
       const srcCenter = getBuildingCenter(task.from);
       const startHome = pickSpawnHome(state, srcCenter.cx, srcCenter.cy);
-      const idx = state.nextEntityNum++;
       // Calculate fastest route to pickup building using road network
       const pickupPath = findFastestCourierRoute(
         state,
@@ -656,28 +682,30 @@ export function stepCouriers(
         undefined,
         task.from.id
       );
-
-      couriers.push({
-        id: `cr_${idx}`,
-        x: startHome.x,
-        y: startHome.y,
-        fromX: pickupPath[0]?.x ?? startHome.x,
-        fromY: pickupPath[0]?.y ?? startHome.y,
-        toX: pickupPath[1]?.x ?? srcCenter.cx,
-        toY: pickupPath[1]?.y ?? srcCenter.cy,
-        fromBuildingId: task.from.id,
-        toBuildingId: task.to.id,
-        itemId: task.itemId,
-        qty: 1,
-        phase: 'to_pickup',
-        progress: 0,
-        waitTimer: 0.15,
-        walkCycle: Math.random() * 10,
-        coatColor: COAT_PALETTE[idx % COAT_PALETTE.length],
-        hatColor: HAT_PALETTE[idx % HAT_PALETTE.length],
-        path: pickupPath,
-        pathIdx: 0,
-      });
+      if (pickupPath.length >= 2) {
+        const idx = state.nextEntityNum++;
+        couriers.push({
+          id: `cr_${idx}`,
+          x: startHome.x,
+          y: startHome.y,
+          fromX: pickupPath[0]?.x ?? startHome.x,
+          fromY: pickupPath[0]?.y ?? startHome.y,
+          toX: pickupPath[1]?.x ?? srcCenter.cx,
+          toY: pickupPath[1]?.y ?? srcCenter.cy,
+          fromBuildingId: task.from.id,
+          toBuildingId: task.to.id,
+          itemId: task.itemId,
+          qty: 1,
+          phase: 'to_pickup',
+          progress: 0,
+          waitTimer: 0.15,
+          walkCycle: Math.random() * 10,
+          coatColor: COAT_PALETTE[idx % COAT_PALETTE.length],
+          hatColor: HAT_PALETTE[idx % HAT_PALETTE.length],
+          path: pickupPath,
+          pathIdx: 0,
+        });
+      }
     }
   }
 
