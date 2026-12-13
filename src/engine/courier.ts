@@ -1,4 +1,5 @@
 import { BUILDINGS } from '../data/buildings';
+import { STORE_ONLY_RETAILERS } from '../data/items';
 import { RECIPE_MAP } from '../data/recipes';
 import {
   BuildingInstance,
@@ -416,7 +417,9 @@ function findBestCourierTask(
         const have =
           (b.storageInventory[itemId] || 0) + (reservedDelivery[`${b.id}__${itemId}`] || 0);
         if (have < 10 && canAcceptItem(b, itemId)) {
-          needs.push({ b, itemId, priority: 75 - have * 4 });
+          const priority =
+            STORE_ONLY_RETAILERS[itemId] === b.defId ? 140 - have * 2 : 75 - have * 4;
+          needs.push({ b, itemId, priority });
         }
       }
       continue;

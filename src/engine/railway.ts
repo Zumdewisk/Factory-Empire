@@ -1,5 +1,5 @@
 import { BUILDINGS } from '../data/buildings';
-import { ITEMS } from '../data/items';
+import { ITEMS, STORE_ONLY_RETAILERS } from '../data/items';
 import {
   BuildingInstance,
   Direction,
@@ -375,6 +375,7 @@ function loadFromStationIntoTrain(train: TrainEntity, station: BuildingInstance)
       : (Object.keys(station.storageInventory) as ItemId[]);
 
   for (const itemId of keys) {
+    if (STORE_ONLY_RETAILERS[itemId]) continue;
     const avail = station.storageInventory[itemId] || 0;
     if (avail <= 0) continue;
     const space = Math.max(0, train.cargoCapacity - getTrainCargoTotal(train));
@@ -403,6 +404,21 @@ function sellTrainCargoAtDepot(
   for (const itemId of Object.keys(train.cargo) as ItemId[]) {
     const qty = train.cargo[itemId] || 0;
     if (qty <= 0) continue;
+    if (STORE_ONLY_RETAILERS[itemId]) {
+      const storageCapacity =
+        station.storageLimit || BUILDINGS[station.defId]?.storageCapacity || 0;
+      const stored = Object.values(station.storageInventory).reduce(
+        (total, amount) => total + (amount || 0),
+        0
+      );
+      const returned = Math.min(qty, Math.max(0, storageCapacity - stored));
+      if (returned > 0) {
+        station.storageInventory[itemId] = (station.storageInventory[itemId] || 0) + returned;
+      }
+      if (returned >= qty) delete train.cargo[itemId];
+      else train.cargo[itemId] = qty - returned;
+      continue;
+    }
     const m = state.market[itemId];
     const unitPrice = m?.currentPrice ?? ITEMS[itemId]?.basePrice ?? 1;
     const rev = unitPrice * qty * multiplier;

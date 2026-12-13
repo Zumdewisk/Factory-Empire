@@ -9,7 +9,7 @@ import {
   EXPANSION_SAVE_VERSION,
   getBaseStarterDimensions,
 } from '../data/expansions';
-import { ITEM_LIST, ITEMS } from '../data/items';
+import { ITEM_LIST, ITEMS, STORE_ONLY_RETAILERS } from '../data/items';
 import {
   BuildingInstance,
   DepositType,
@@ -229,6 +229,7 @@ export function syncMarketWithItems(
       result[item.id] = {
         ...existing,
         itemId: item.id,
+        autoSell: STORE_ONLY_RETAILERS[item.id] ? false : existing.autoSell,
         currentPrice:
           typeof existing.currentPrice === 'number' && existing.currentPrice > 0
             ? existing.currentPrice

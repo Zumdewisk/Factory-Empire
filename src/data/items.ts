@@ -1122,3 +1122,11 @@ export const ITEMS: Record<ItemId, ItemDef> = {
 export const ITEM_LIST: ItemDef[] = Object.values(ITEMS);
 export const CONSUMER_ITEMS: ItemId[] = ITEM_LIST.filter((i) => i.category === 'consumer').map((i) => i.id);
 export const FOOD_ITEMS: ItemId[] = ['bread', 'vegetables', 'fruit', 'meat', 'cheese', 'processed_food'];
+export const STORE_ONLY_RETAILERS: Partial<Record<ItemId, string>> = {
+  bread: 'bakery_shop',
+  meat: 'grocery_store',
+  fruit: 'grocery_store',
+  cheese: 'grocery_store',
+  processed_food: 'grocery_store',
+  furniture: 'furniture_store',
+};

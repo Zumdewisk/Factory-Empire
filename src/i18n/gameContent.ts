@@ -325,7 +325,7 @@ const BUILDINGS_SV: Record<string, LocalizedPair> = {
   },
   shopping_center: {
     name: 'Galleria',
-    description: 'Modernt handelshus som säljer mat, möbler, kläder och elektronik.',
+    description: 'Modernt handelshus som säljer kläder och elektronik.',
   },
   coal_power_plant: {
     name: 'Kolkraftverk',

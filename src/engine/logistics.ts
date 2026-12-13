@@ -440,9 +440,7 @@ export function canAcceptItem(
   }
 
   if (def.category === 'commercial') {
-    if (def.commercialGoods && !def.commercialGoods.includes(itemId)) {
-      return false;
-    }
+    if (!def.commercialGoods?.includes(itemId)) return false;
     const cap = b.storageLimit || def.storageCapacity;
     return getStorageTotal(b.storageInventory) < cap;
   }

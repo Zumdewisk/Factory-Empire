@@ -24,6 +24,7 @@ import { TopBar } from './components/TopBar';
 import { useAuth } from './contexts/AuthContext';
 import { usePWAUpdate } from './hooks/usePWAUpdate';
 import { BUILDINGS } from './data/buildings';
+import { STORE_ONLY_RETAILERS } from './data/items';
 import { RECIPE_MAP } from './data/recipes';
 import { TECH_MAP } from './data/technologies';
 import { migrateGameState, purchasePlot } from './engine/landExpansion';
@@ -291,9 +292,17 @@ export default function App() {
   const handleSellMarketItem = useCallback(
     (itemId: ItemId, qty: number) => {
       const st = stateRef.current;
-      if (itemId === 'bread') {
+      const retailerId = STORE_ONLY_RETAILERS[itemId];
+      if (retailerId) {
         soundEngine.playError();
-        pushAlert(st, 'warning', TRANSLATIONS[languageRef.current].breadBakeryOnlyAlert);
+        pushAlert(
+          st,
+          'warning',
+          TRANSLATIONS[languageRef.current].storeOnlySaleAlert.replace(
+            '{store}',
+            getBuildingName(retailerId, languageRef.current)
+          )
+        );
         forceHudRefresh();
         return;
       }
@@ -310,10 +319,18 @@ export default function App() {
   const handleToggleAutoSell = useCallback(
     (itemId: ItemId, autoSell: boolean) => {
       const st = stateRef.current;
-      if (itemId === 'bread') {
-        if (st.market.bread) st.market.bread.autoSell = false;
+      const retailerId = STORE_ONLY_RETAILERS[itemId];
+      if (retailerId) {
+        if (st.market[itemId]) st.market[itemId].autoSell = false;
         soundEngine.playError();
-        pushAlert(st, 'warning', TRANSLATIONS[languageRef.current].breadBakeryOnlyAlert);
+        pushAlert(
+          st,
+          'warning',
+          TRANSLATIONS[languageRef.current].storeOnlySaleAlert.replace(
+            '{store}',
+            getBuildingName(retailerId, languageRef.current)
+          )
+        );
         forceHudRefresh();
         return;
       }
@@ -1377,9 +1394,17 @@ export default function App() {
                   }
                 }}
                 onSellFromBuilding={(itemId, qty) => {
-                  if (itemId === 'bread') {
+                  const retailerId = STORE_ONLY_RETAILERS[itemId];
+                  if (retailerId) {
                     soundEngine.playError();
-                    pushAlert(state, 'warning', TRANSLATIONS[settings.language].breadBakeryOnlyAlert);
+                    pushAlert(
+                      state,
+                      'warning',
+                      TRANSLATIONS[settings.language].storeOnlySaleAlert.replace(
+                        '{store}',
+                        getBuildingName(retailerId, settings.language)
+                      )
+                    );
                     forceHudRefresh();
                     return;
                   }

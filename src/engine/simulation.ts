@@ -1,7 +1,13 @@
 import { BUILDINGS } from '../data/buildings';
 import { CAMPAIGN_MISSIONS, CHALLENGES } from '../data/campaigns';
 import { EXPANSION_SAVE_VERSION } from '../data/expansions';
-import { CONSUMER_ITEMS, FOOD_ITEMS, ITEM_LIST, ITEMS } from '../data/items';
+import {
+  CONSUMER_ITEMS,
+  FOOD_ITEMS,
+  ITEM_LIST,
+  ITEMS,
+  STORE_ONLY_RETAILERS,
+} from '../data/items';
 import { RECIPE_MAP } from '../data/recipes';
 import { TECH_MAP, TECHNOLOGIES } from '../data/technologies';
 import {
@@ -331,7 +337,7 @@ export function sellItemFromMarket(
   itemId: ItemId,
   qtyToSell: number
 ): { sold: number; revenue: number } {
-  if (itemId === 'bread' || qtyToSell <= 0) return { sold: 0, revenue: 0 };
+  if (STORE_ONLY_RETAILERS[itemId] || qtyToSell <= 0) return { sold: 0, revenue: 0 };
   let remaining = qtyToSell;
   let sold = 0;
 
@@ -585,17 +591,28 @@ function updatePopulationAndServices(
     admin: 0,
   };
 
-  // Feed population from commercial stores + warehouses at realistic rate (not 1 unit every 0.1s tick)
+  // Households buy from nearby stores first, with warehouses as a food reserve.
   const pop = state.population;
   const foodNeedPerSec = Math.max(0.02, pop.total * 0.015);
   const prevMealStep = Math.floor(Math.max(0, state.simTimeSec - dtSec) * foodNeedPerSec);
   const currMealStep = Math.floor(state.simTimeSec * foodNeedPerSec);
-  let mealsDue = Math.max(0, currMealStep - prevMealStep);
+  const mealsDue = Math.max(0, currMealStep - prevMealStep);
   let foodSupplied = 0;
-  let hasAnyFood = false;
   let retailSales = 0;
   let goodsDemandMet = 0;
   const nonFoodGoods: ItemId[] = ['furniture', 'clothing', 'electronics'];
+  const foodRetailers: {
+    building: BuildingInstance;
+    centerX: number;
+    centerY: number;
+  }[] = [];
+  const backupFoodStores: BuildingInstance[] = [];
+  const households: {
+    building: BuildingInstance;
+    firstResident: number;
+    lastResident: number;
+    stores: BuildingInstance[];
+  }[] = [];
   const goodsChance = 0.08 * dtSec * Math.max(1, pop.total / 15);
 
   for (const b of completed) {
@@ -607,6 +624,15 @@ function updatePopulationAndServices(
       houseCount++;
       if (def.waterDemandL === 0 || b.hasWater) housesWithWater++;
       housePollutionTotal += getTilePollution(state, b.x, b.y);
+      const residents = Math.max(0, Math.floor(b.assignedResidents || 0));
+      if (residents > 0) {
+        households.push({
+          building: b,
+          firstResident: 0,
+          lastResident: residents,
+          stores: [],
+        });
+      }
     }
     if (def.workersRequired > 0) {
       jobsAvailable += def.workersRequired;
@@ -617,22 +643,16 @@ function updatePopulationAndServices(
 
     if (def.category === 'commercial') {
       hasCommercial = true;
-      for (const food of FOOD_ITEMS) {
-        if (food === 'bread' && b.defId !== 'bakery_shop') continue;
-        const avail = b.storageInventory[food] || 0;
-        if (avail > 0) {
-          hasAnyFood = true;
-          if (mealsDue > 0) {
-            const take = Math.min(avail, mealsDue);
-            b.storageInventory[food] = avail - take;
-            if (b.storageInventory[food]! <= 0) delete b.storageInventory[food];
-            foodSupplied += take;
-            mealsDue -= take;
-            retailSales += take * (state.market[food]?.currentPrice || 20) * 1.1;
-          }
-        }
+      if (FOOD_ITEMS.some((food) => def.commercialGoods?.includes(food))) {
+        const { w, h } = getRotatedFootprint(def, b.rotation);
+        foodRetailers.push({
+          building: b,
+          centerX: b.x + (w - 1) * 0.5,
+          centerY: b.y + (h - 1) * 0.5,
+        });
       }
       for (const g of nonFoodGoods) {
+        if (!def.commercialGoods?.includes(g)) continue;
         const avail = b.storageInventory[g] || 0;
         if (avail > 0 && Math.random() < goodsChance) {
           b.storageInventory[g] = avail - 1;
@@ -642,27 +662,111 @@ function updatePopulationAndServices(
         }
       }
     } else if (def.category === 'storage') {
-      for (const food of FOOD_ITEMS) {
-        const avail = b.storageInventory[food] || 0;
-        if (avail > 0) {
-          hasAnyFood = true;
-          if (mealsDue > 0) {
-            const take = Math.min(avail, mealsDue);
-            b.storageInventory[food] = avail - take;
-            if (b.storageInventory[food]! <= 0) delete b.storageInventory[food];
-            foodSupplied += take;
-            mealsDue -= take;
-          }
-        }
+      backupFoodStores.push(b);
+    }
+  }
+
+  households.sort(
+    (a, b) => getBuildingNumericId(a.building.id) - getBuildingNumericId(b.building.id)
+  );
+  let nextResident = 0;
+  for (const household of households) {
+    const residentCount = household.lastResident;
+    household.firstResident = nextResident;
+    household.lastResident = nextResident + residentCount;
+    nextResident += residentCount;
+
+    const building = household.building;
+    const def = BUILDINGS[building.defId];
+    if (!def) continue;
+    const { w, h } = getRotatedFootprint(def, building.rotation);
+    const centerX = building.x + (w - 1) * 0.5;
+    const centerY = building.y + (h - 1) * 0.5;
+    household.stores = foodRetailers
+      .filter(({ building: store, centerX: storeX, centerY: storeY }) => {
+        const storeDef = BUILDINGS[store.defId];
+        return (
+          storeDef?.serviceRadius !== undefined &&
+          Math.hypot(centerX - storeX, centerY - storeY) <= storeDef.serviceRadius
+        );
+      })
+      .sort((a, b) => {
+        const distanceA = Math.hypot(centerX - a.centerX, centerY - a.centerY);
+        const distanceB = Math.hypot(centerX - b.centerX, centerY - b.centerY);
+        return distanceA - distanceB;
+      })
+      .map(({ building: store }) => store);
+  }
+
+  const hasFoodStock = (store: BuildingInstance): boolean => {
+    const storeDef = BUILDINGS[store.defId];
+    return FOOD_ITEMS.some(
+      (food) =>
+        (storeDef?.category === 'storage' || storeDef?.commercialGoods?.includes(food)) &&
+        (store.storageInventory[food] || 0) > 0
+    );
+  };
+  const backupFoodAvailable = backupFoodStores.some(hasFoodStock);
+  const residentsWithFoodAccess = households.reduce(
+    (total, household) =>
+      total +
+      (household.stores.some(hasFoodStock) || backupFoodAvailable
+        ? household.lastResident - household.firstResident
+        : 0),
+    0
+  );
+  const foodAccessRatio =
+    houseCount === 0
+      ? foodRetailers.some(({ building }) => hasFoodStock(building)) || backupFoodAvailable
+        ? 1
+        : 0
+      : residentsWithFoodAccess / Math.max(1, nextResident);
+
+  const totalResidents = Math.max(1, Math.floor(pop.total));
+  for (let mealStep = prevMealStep; mealStep < currMealStep; mealStep++) {
+    const residentIndex = mealStep % totalResidents;
+    const household = households.find(
+      (candidate) =>
+        residentIndex >= candidate.firstResident && residentIndex < candidate.lastResident
+    );
+    const stores =
+      household?.stores ?? (houseCount === 0 ? foodRetailers.map(({ building }) => building) : []);
+
+    let supplied = false;
+    for (const store of stores) {
+      const storeDef = BUILDINGS[store.defId];
+      const food = FOOD_ITEMS.find(
+        (itemId) =>
+          storeDef?.commercialGoods?.includes(itemId) && (store.storageInventory[itemId] || 0) > 0
+      );
+      if (!food) continue;
+
+      store.storageInventory[food] = (store.storageInventory[food] || 0) - 1;
+      if (store.storageInventory[food]! <= 0) delete store.storageInventory[food];
+      foodSupplied++;
+      retailSales += (state.market[food]?.currentPrice || 20) * 1.1;
+      supplied = true;
+      break;
+    }
+
+    if (!supplied) {
+      for (const store of backupFoodStores) {
+        const food = FOOD_ITEMS.find((itemId) => (store.storageInventory[itemId] || 0) > 0);
+        if (!food) continue;
+
+        store.storageInventory[food] = (store.storageInventory[food] || 0) - 1;
+        if (store.storageInventory[food]! <= 0) delete store.storageInventory[food];
+        foodSupplied++;
+        break;
       }
     }
   }
 
+  const mealCoverage = mealsDue > 0 ? foodSupplied / mealsDue : foodAccessRatio;
+  const targetFoodSat = Math.max(0, Math.min(100, Math.min(foodAccessRatio, mealCoverage) * 100));
   const housingCapacity =
     houseCount > 0 ? builtHousingCapacity : BASE_PIONEER_CAMP_CAPACITY;
 
-  const targetFoodSat =
-    hasAnyFood || foodSupplied > 0 ? 95 : Math.max(15, pop.foodSatisfaction - dtSec * 3);
   pop.foodSatisfaction = Math.min(
     100,
     pop.foodSatisfaction + (targetFoodSat - pop.foodSatisfaction) * 0.15
@@ -695,10 +799,11 @@ function updatePopulationAndServices(
     )
   );
 
+  const foodHappinessCap = 20 + pop.foodSatisfaction * 0.8;
   const targetHappiness = Math.max(
     10,
     Math.min(
-      100,
+      foodHappinessCap,
       pop.foodSatisfaction * 0.35 +
         pop.waterSatisfaction * 0.25 +
         pop.goodsSatisfaction * 0.15 +
@@ -739,7 +844,9 @@ function updatePopulationAndServices(
   }
 
   const adminMult = 1 + Math.min(0.35, serviceCovered.admin * 0.12);
-  const taxIncome = popFloor * pop.taxRate * 1.8 * adminMult * (dtSec / 60);
+  const happinessMultiplier = 0.5 + pop.happiness / 100;
+  const taxIncome =
+    popFloor * pop.taxRate * 1.8 * adminMult * happinessMultiplier * (dtSec / 60);
 
   return { retailSales, taxIncome };
 }
@@ -1261,10 +1368,15 @@ function stepEconomyAndProductionTick(
 
     const powerFactor = def.powerDemandMW > 0 ? Math.max(0.25, state.utilities.powerEfficiency) : 1;
     const waterFactor = def.waterDemandL > 0 ? Math.max(0.3, state.utilities.waterEfficiency) : 1;
+    const workerMoraleFactor =
+      def.workersRequired > 0 ? 0.5 + state.population.happiness / 100 : 1;
     const workerFactor = def.workersRequired > 0 ? workerRatio : 1;
 
-    const maxSpeedCap = Math.max(2.5, speedMult);
-    const eff = Math.min(maxSpeedCap, speedMult * powerFactor * waterFactor * workerFactor);
+    const maxSpeedCap = Math.max(2.5, speedMult * workerMoraleFactor);
+    const eff = Math.min(
+      maxSpeedCap,
+      speedMult * powerFactor * waterFactor * workerFactor * workerMoraleFactor
+    );
     b.efficiency = Math.min(1, eff / speedMult);
     b.status = 'running';
     b.activeTicks++;
@@ -1355,7 +1467,7 @@ function stepEconomyAndProductionTick(
   for (const item of ITEM_LIST) {
     const m = state.market[item.id];
     if (!m) continue;
-    if (m.autoSell && item.id !== 'bread') {
+    if (m.autoSell && !STORE_ONLY_RETAILERS[item.id]) {
       const stock = state.globalStock[item.id] || 0;
       if (stock > m.reserveQty) {
         const excess = Math.floor(stock - m.reserveQty);
