@@ -379,7 +379,7 @@ function getOrBuildTerrainChunk(
   return entry;
 }
 
-function drawDepositVisual(
+export function drawDepositVisual(
   ctx: CanvasRenderingContext2D,
   sx: number,
   sy: number,

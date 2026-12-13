@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { BUILDINGS } from '../data/buildings';
 import { drawDetailedBuilding } from './buildingRenderer';
+import { drawDepositVisual } from './renderer';
 import { BuildingDef, BuildingInstance, CameraState, Direction, GameState, Tile } from '../types/game';
 import { hasCanvasWarningBadge } from './diagnostics';
 import { getRotatedFootprint, getTile, validatePlacement } from './placement';
@@ -32,7 +33,7 @@ function getBuildingColor(def: BuildingDef): THREE.Color {
     infrastructure: '#668578',
     transport: '#6f8492',
   };
-  const color = new THREE.Color(palettes[def.category] || '#87919b');
+  const color = new THREE.Color(def.color || palettes[def.category] || '#87919b');
   let hash = 0;
   for (let i = 0; i < def.id.length; i++) hash = (hash * 31 + def.id.charCodeAt(i)) | 0;
   color.offsetHSL(((hash & 31) - 15) / 420, 0.04, ((hash >> 5 & 15) - 7) / 90);
@@ -103,25 +104,22 @@ export class ThreeWorldRenderer implements WorldRenderer {
   private scene: THREE.Scene | null = null;
   private camera: THREE.PerspectiveCamera | null = null;
   private sunLight: THREE.DirectionalLight | null = null;
-  private terrain: THREE.InstancedMesh | null = null;
-  private tileByInstance: Tile[] = [];
+  private terrain: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> | null = null;
+  private terrainTexture: THREE.CanvasTexture | null = null;
+  private sceneKey = '';
   private staticMeshes: THREE.Object3D[] = [];
   private dynamicMeshes = new Map<
     string,
-    THREE.Mesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>
+    THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>
   >();
-  private dynamicGeometry: THREE.BoxGeometry | null = null;
-  private dynamicMaterial: THREE.MeshStandardMaterial | null = null;
+  private dynamicGeometry: THREE.PlaneGeometry | null = null;
+  private dynamicMaterial: THREE.MeshBasicMaterial | null = null;
   private hoverMarker: THREE.Mesh | null = null;
   private selectionMarker: THREE.Mesh | null = null;
   private markerMaterial: THREE.MeshBasicMaterial | null = null;
   private buildingSpriteAtlas: THREE.CanvasTexture | null = null;
   private buildingSpriteMaterial: THREE.MeshBasicMaterial | null = null;
   private buildingSpriteRects = new Map<string, BuildingSpriteRect>();
-  private warningGeometry: THREE.SphereGeometry | null = null;
-  private warningMaterial: THREE.MeshBasicMaterial | null = null;
-  private warningMesh: THREE.InstancedMesh | null = null;
-  private warningCapacity = 0;
   private fadedInstances: Array<{
     mesh: THREE.InstancedMesh;
     instanceId: number;
@@ -167,17 +165,19 @@ export class ThreeWorldRenderer implements WorldRenderer {
     this.scene.add(sun);
     this.createBuildingSpriteAtlas();
 
-    this.dynamicGeometry = new THREE.BoxGeometry(1, 1, 1);
+    this.dynamicGeometry = new THREE.PlaneGeometry(1, 1);
     this.previewGeometry = new THREE.BoxGeometry(1, 1, 1);
-    this.dynamicMaterial = new THREE.MeshStandardMaterial({ color: '#c49a57', roughness: 0.74 });
+    this.dynamicMaterial = new THREE.MeshBasicMaterial({
+      color: '#c49a57',
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    });
     this.markerMaterial = new THREE.MeshBasicMaterial({
       color: '#86b88a',
       transparent: true,
       opacity: 0.72,
       side: THREE.DoubleSide,
     });
-    this.warningGeometry = new THREE.SphereGeometry(0.15, 8, 6);
-    this.warningMaterial = new THREE.MeshBasicMaterial({ color: '#e17d66' });
     this.hoverMarker = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.markerMaterial);
     this.hoverMarker.rotation.x = -Math.PI / 2;
     this.hoverMarker.position.y = 0.18;
@@ -328,9 +328,9 @@ export class ThreeWorldRenderer implements WorldRenderer {
       getLayoutRevision(frame.state),
       frame.input.selectedBuildingId || '',
     ].join(':');
-    if (nextKey !== this.terrainKey) {
+    if (nextKey !== this.sceneKey) {
       this.rebuildStaticScene(frame.state, frame.input.selectedBuildingId);
-      this.terrainKey = nextKey;
+      this.sceneKey = nextKey;
     }
 
     const shadowsEnabled =
@@ -361,9 +361,10 @@ export class ThreeWorldRenderer implements WorldRenderer {
     this.pointer.set((x / width) * 2 - 1, -(y / height) * 2 + 1);
     this.raycaster.setFromCamera(this.pointer, this.camera);
     const hit = this.raycaster.intersectObject(this.terrain, false)[0];
-    if (hit?.instanceId === undefined) return null;
-    const tile = this.tileByInstance[hit.instanceId];
-    return tile ? { gx: tile.x, gy: tile.y } : null;
+    if (!hit) return null;
+    const gx = Math.floor(hit.point.x + state.width / 2);
+    const gy = Math.floor(hit.point.z + state.height / 2);
+    return getTile(state, gx, gy) ? { gx, gy } : null;
   }
 
   gridToScreen(
@@ -404,14 +405,12 @@ export class ThreeWorldRenderer implements WorldRenderer {
     this.fadedInstances = [];
     this.occlusionKey = '';
     this.terrain = null;
-    this.tileByInstance = [];
     this.clearPreviewObjects();
     this.disposeOverlayObject();
     this.scene?.clear();
+    this.terrainTexture?.dispose();
     this.buildingSpriteMaterial?.dispose();
     this.buildingSpriteAtlas?.dispose();
-    this.warningGeometry?.dispose();
-    this.warningMaterial?.dispose();
     this.dynamicGeometry?.dispose();
     this.dynamicMaterial?.dispose();
     this.previewGeometry?.dispose();
@@ -426,18 +425,16 @@ export class ThreeWorldRenderer implements WorldRenderer {
     this.sunLight = null;
     this.buildingSpriteMaterial = null;
     this.buildingSpriteAtlas = null;
+    this.terrainTexture = null;
     this.buildingSpriteRects.clear();
     this.dynamicGeometry = null;
     this.dynamicMaterial = null;
     this.previewGeometry = null;
     this.markerMaterial = null;
-    this.warningGeometry = null;
-    this.warningMaterial = null;
-    this.warningMesh = null;
-    this.warningCapacity = 0;
     this.hoverMarker = null;
     this.selectionMarker = null;
     this.terrainKey = '';
+    this.sceneKey = '';
     this.overlayObject = null;
     this.overlayKey = '';
     this.previewKey = '';
@@ -470,7 +467,7 @@ export class ThreeWorldRenderer implements WorldRenderer {
     const yaw = cameraState.orbitYaw ?? cameraState.rotation * Math.PI / 2;
     const tilt = THREE.MathUtils.clamp(cameraState.orbitTilt ?? 0.72, 0.2, 1.3);
     const zoom = Math.max(0.4, Math.min(2.2, cameraState.zoom));
-    const distance = Math.max(14, Math.max(state.width, state.height) * 0.95 / zoom);
+    const distance = Math.max(14, Math.max(state.width, state.height) * 0.95 / (zoom * 1.7));
     const target = new THREE.Vector3(
       cameraState.x - (state.width - 1) / 2,
       0.6,
@@ -496,15 +493,96 @@ export class ThreeWorldRenderer implements WorldRenderer {
       const transforms = object.userData.spriteTransforms as Array<{
         position: THREE.Vector3;
         scale: THREE.Vector3;
+        boxWidth: number;
+        boxDepth: number;
       }>;
       const originalMatrices = object.userData.originalMatrices as THREE.Matrix4[];
       transforms.forEach((transform, index) => {
-        matrix.compose(transform.position, rotation, transform.scale);
+        const facingPosition = transform.position.clone();
+        const forward = Math.abs(Math.sin(yaw)) * transform.boxWidth / 2 +
+          Math.abs(Math.cos(yaw)) * transform.boxDepth / 2 + 0.015;
+        facingPosition.x += Math.sin(yaw) * forward;
+        facingPosition.z += Math.cos(yaw) * forward;
+        matrix.compose(facingPosition, rotation, transform.scale);
         object.setMatrixAt(index, matrix);
         originalMatrices[index].copy(matrix);
       });
       object.instanceMatrix.needsUpdate = true;
     }
+  }
+
+  private createTerrainTexture(state: GameState): THREE.CanvasTexture {
+    const tilePixels = Math.max(4, Math.min(16, Math.floor(4096 / Math.max(state.width, state.height))));
+    const canvas = document.createElement('canvas');
+    canvas.width = state.width * tilePixels;
+    canvas.height = state.height * tilePixels;
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Unable to create the flat 2D terrain texture.');
+
+    const previousEffects = { ...getRenderEffectsConfig() };
+    setRenderEffectsConfig({
+      quality: 'balanced',
+      showShadows: false,
+      showBuildingDetails: false,
+      showParticlesAndSmoke: false,
+      showAmbientAnimations: false,
+      showAnimatedMachinery: false,
+    });
+
+    try {
+      for (const tile of state.tiles) {
+        const x = tile.x * tilePixels;
+        const y = tile.y * tilePixels;
+        context.fillStyle = getTerrainColor(tile).getStyle(THREE.SRGBColorSpace);
+        context.fillRect(x, y, tilePixels, tilePixels);
+        context.save();
+        context.beginPath();
+        context.rect(x, y, tilePixels, tilePixels);
+        context.clip();
+
+        const seed = tile.x * 92821 + tile.y * 68917 + tile.biome.length * 313;
+        for (let i = 0; i < 4; i++) {
+          const hash = Math.abs(Math.sin(seed + i * 19.19) * 43758.5453);
+          const px = x + (hash % 1) * tilePixels;
+          const py = y + ((hash * 1.73) % 1) * tilePixels;
+          if (tile.biome === 'water') {
+            context.strokeStyle = 'rgba(190, 225, 238, 0.16)';
+            context.lineWidth = Math.max(0.35, tilePixels / 32);
+            context.beginPath();
+            context.moveTo(px, py);
+            context.lineTo(Math.min(x + tilePixels, px + tilePixels * 0.24), py);
+            context.stroke();
+          } else {
+            context.fillStyle =
+              tile.biome === 'sand' || tile.biome === 'rock' || tile.biome === 'mountain'
+                ? 'rgba(255, 255, 255, 0.11)'
+                : 'rgba(22, 38, 22, 0.13)';
+            const size = Math.max(0.45, tilePixels / 18);
+            context.fillRect(px, py, size, size);
+          }
+        }
+
+        if (tile.deposit && tile.depositAmount > 0) {
+          drawDepositVisual(
+            context,
+            x + tilePixels / 2,
+            y + tilePixels / 2,
+            tilePixels / 64,
+            tile,
+            0
+          );
+        }
+        context.restore();
+      }
+    } finally {
+      setRenderEffectsConfig(previousEffects);
+    }
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = Math.min(4, this.renderer?.capabilities.getMaxAnisotropy() ?? 1);
+    texture.needsUpdate = true;
+    return texture;
   }
 
   private rebuildStaticScene(state: GameState, selectedBuildingId?: string | null): void {
@@ -527,7 +605,11 @@ export class ThreeWorldRenderer implements WorldRenderer {
       this.sunLight.shadow.camera.far = mapSize * 4;
       this.sunLight.shadow.camera.updateProjectionMatrix();
     }
+    const nextTerrainKey = [state.saveId, state.width, state.height, state.terrainRevision ?? 1].join(':');
+    const terrainChanged = nextTerrainKey !== this.terrainKey;
+    const retainedTerrain = terrainChanged ? null : this.terrain;
     for (const object of this.staticMeshes) {
+      if (object === retainedTerrain) continue;
       if (object instanceof THREE.Mesh) {
         object.geometry.dispose();
         const material = object.material;
@@ -536,59 +618,42 @@ export class ThreeWorldRenderer implements WorldRenderer {
       }
       this.scene.remove(object);
     }
-    this.staticMeshes = [];
+    this.staticMeshes = retainedTerrain ? [retainedTerrain] : [];
 
-    const terrainTiles = state.tiles;
-    if (terrainTiles.length > 0) {
-      const terrainGeometry = new THREE.BoxGeometry(1, 1, 1);
-      const terrainMaterial = new THREE.MeshStandardMaterial({
-        color: '#ffffff',
-        vertexColors: true,
-        roughness: 0.95,
+    if (terrainChanged) {
+      this.terrainTexture?.dispose();
+      this.terrainTexture = this.createTerrainTexture(state);
+      const terrainGeometry = new THREE.PlaneGeometry(state.width, state.height);
+      terrainGeometry.rotateX(-Math.PI / 2);
+      const terrainMaterial = new THREE.MeshBasicMaterial({
+        map: this.terrainTexture,
+        side: THREE.DoubleSide,
+        toneMapped: false,
       });
-      const terrain = new THREE.InstancedMesh(terrainGeometry, terrainMaterial, terrainTiles.length);
-      terrain.castShadow = false;
-      terrain.receiveShadow = true;
-      const matrix = new THREE.Matrix4();
-      const position = new THREE.Vector3();
-      const scale = new THREE.Vector3();
-      const quaternion = new THREE.Quaternion();
-      for (let i = 0; i < terrainTiles.length; i++) {
-        const tile = terrainTiles[i];
-        const tileHeight = Math.max(0.18, (tile.biome === 'water' ? 0.12 : tile.elevation * 0.14) + 0.18);
-        position.set(
-          tile.x - (state.width - 1) / 2,
-          tileHeight / 2 - 0.06,
-          tile.y - (state.height - 1) / 2
-        );
-        scale.set(1, tileHeight, 1);
-        matrix.compose(position, quaternion, scale);
-        terrain.setMatrixAt(i, matrix);
-        const color = getTerrainColor(tile);
-        terrain.setColorAt(i, color);
-      }
-      terrain.instanceMatrix.needsUpdate = true;
-      if (terrain.instanceColor) terrain.instanceColor.needsUpdate = true;
-      terrain.computeBoundingSphere();
+      const terrain = new THREE.Mesh(terrainGeometry, terrainMaterial);
+      terrain.position.y = 0;
+      terrain.receiveShadow = false;
       terrain.userData.kind = 'terrain';
-      this.tileByInstance = terrainTiles;
       this.terrain = terrain;
       this.scene.add(terrain);
       this.staticMeshes.push(terrain);
+      this.terrainKey = nextTerrainKey;
     }
 
-    const infrastructure = new Map<ModelFamily, BuildingInstanceLike[]>();
+    const buildingModels = new Map<ModelFamily, BuildingInstanceLike[]>();
     const spriteBuildings = new Map<string, BuildingInstanceLike[]>();
     for (const building of Object.values(state.buildings)) {
       if (building.constructionProgress <= 0) continue;
       const def = BUILDINGS[building.defId];
       if (!def) continue;
       const family = getModelFamily(def);
-      const groups = family === 'infra' ? infrastructure : spriteBuildings;
-      const groupKey = family === 'infra' ? family : def.id;
-      const entries = groups.get(groupKey) || [];
+      const modelEntries = buildingModels.get(family) || [];
+      modelEntries.push({ building, def });
+      buildingModels.set(family, modelEntries);
+      if (family === 'infra') continue;
+      const entries = spriteBuildings.get(def.id) || [];
       entries.push({ building, def });
-      groups.set(groupKey, entries);
+      spriteBuildings.set(def.id, entries);
     }
 
     for (const [defId, entries] of spriteBuildings) {
@@ -612,14 +677,22 @@ export class ThreeWorldRenderer implements WorldRenderer {
       mesh.userData.sharedBuildingSpriteMaterial = true;
       const matrix = new THREE.Matrix4();
       const rotation = new THREE.Quaternion();
-      const transforms: Array<{ position: THREE.Vector3; scale: THREE.Vector3 }> = [];
+      const transforms: Array<{
+        position: THREE.Vector3;
+        scale: THREE.Vector3;
+        boxWidth: number;
+        boxDepth: number;
+      }> = [];
       const originalMatrices: THREE.Matrix4[] = [];
       entries.forEach(({ building, def }, index) => {
         const footprint = getRotatedFootprint(def, building.rotation);
         const width = Math.max(0.84, (footprint.w + footprint.h) * 0.42);
         const height = width / rect.aspect;
         const tile = getTile(state, Math.round(building.x), Math.round(building.y));
-        const groundY = tile?.biome === 'water' ? 0.18 : (tile?.elevation ?? 0) * 0.14;
+        const groundY = tile?.biome === 'water' ? 0.18 : 0;
+        const boxWidth = Math.max(0.35, footprint.w * 0.84);
+        const boxDepth = Math.max(0.35, footprint.h * 0.84);
+        const boxHeight = this.modelHeight(getModelFamily(def), building.level, building.constructionProgress);
         const position = new THREE.Vector3(
           building.x + (footprint.w - 1) / 2 - (state.width - 1) / 2,
           groundY + height / 2,
@@ -632,7 +705,7 @@ export class ThreeWorldRenderer implements WorldRenderer {
           index,
           new THREE.Color(building.id === selectedBuildingId ? '#ffe2a8' : '#ffffff')
         );
-        transforms.push({ position, scale });
+        transforms.push({ position, scale, boxWidth, boxDepth });
         originalMatrices.push(matrix.clone());
       });
       mesh.instanceMatrix.needsUpdate = true;
@@ -644,7 +717,7 @@ export class ThreeWorldRenderer implements WorldRenderer {
       this.staticMeshes.push(mesh);
     }
 
-    for (const [family, entries] of infrastructure) {
+    for (const [family, entries] of buildingModels) {
       const geometry = this.geometryForFamily(family);
       const material = new THREE.MeshStandardMaterial({
         color: '#ffffff',
@@ -668,7 +741,7 @@ export class ThreeWorldRenderer implements WorldRenderer {
         const worldX = building.x + (footprint.w - 1) / 2 - (state.width - 1) / 2;
         const worldZ = building.y + (footprint.h - 1) / 2 - (state.height - 1) / 2;
         const terrain = getTile(state, Math.round(building.x), Math.round(building.y));
-        const groundY = (terrain?.biome === 'water' ? 0.18 : (terrain?.elevation ?? 0) * 0.14);
+        const groundY = terrain?.biome === 'water' ? 0.18 : 0;
         position.set(worldX, groundY + height / 2, worldZ);
         scale.set(width, height, depth);
         rotation.setFromAxisAngle(new THREE.Vector3(0, 1, 0), building.rotation * Math.PI / 2);
@@ -773,7 +846,7 @@ export class ThreeWorldRenderer implements WorldRenderer {
         if (!tile) continue;
         position.set(
           tile.x - (frame.state.width - 1) / 2,
-          (tile.biome === 'water' ? 0.12 : tile.elevation * 0.14 + 0.12) + 0.025,
+          0.025,
           tile.y - (frame.state.height - 1) / 2
         );
         matrix.compose(position, rotation, scale);
@@ -792,7 +865,7 @@ export class ThreeWorldRenderer implements WorldRenderer {
       for (const tile of frame.state.tiles) {
         const x = tile.x - (frame.state.width - 1) / 2;
         const z = tile.y - (frame.state.height - 1) / 2;
-        const y = (tile.biome === 'water' ? 0.12 : tile.elevation * 0.14 + 0.12) + 0.015;
+        const y = 0.018;
         points.push(
           new THREE.Vector3(x - 0.5, y, z - 0.5),
           new THREE.Vector3(x + 0.5, y, z - 0.5),
@@ -850,7 +923,8 @@ export class ThreeWorldRenderer implements WorldRenderer {
     );
     const target = new THREE.Vector3(
       targetBuilding.x + (footprint.w - 1) / 2 - (frame.state.width - 1) / 2,
-      (targetTile?.elevation ?? 0) * 0.14 + this.modelHeight(getModelFamily(def), targetBuilding.level, 1) * 0.65,
+      (targetTile?.biome === 'water' ? 0.18 : 0) +
+        this.modelHeight(getModelFamily(def), targetBuilding.level, 1) * 0.65,
       targetBuilding.y + (footprint.h - 1) / 2 - (frame.state.height - 1) / 2
     );
     const direction = target.clone().sub(this.camera.position);
@@ -957,7 +1031,7 @@ export class ThreeWorldRenderer implements WorldRenderer {
       const mesh = new THREE.Mesh(this.previewGeometry, material);
       mesh.position.set(
         preview.gx + (footprint.w - 1) / 2 - (frame.state.width - 1) / 2,
-        (tile.biome === 'water' ? 0.18 : tile.elevation * 0.14) + height / 2,
+        (tile.biome === 'water' ? 0.18 : 0) + height / 2,
         preview.gy + (footprint.h - 1) / 2 - (frame.state.height - 1) / 2
       );
       mesh.scale.set(Math.max(0.35, footprint.w * 0.84), height, Math.max(0.35, footprint.h * 0.84));
@@ -1010,7 +1084,7 @@ export class ThreeWorldRenderer implements WorldRenderer {
       this.hoverMarker.visible = Boolean(tile);
       this.hoverMarker.position.set(
         gx - (frame.state.width - 1) / 2,
-        (tile?.elevation ?? 0) * 0.14 + 0.14,
+        0.04,
         gy - (frame.state.height - 1) / 2
       );
     } else if (this.hoverMarker) {
@@ -1027,7 +1101,7 @@ export class ThreeWorldRenderer implements WorldRenderer {
         this.selectionMarker.visible = true;
         this.selectionMarker.position.set(
           x - (frame.state.width - 1) / 2,
-          (tile?.elevation ?? 0) * 0.14 + 0.16,
+          0.05,
           y - (frame.state.height - 1) / 2
         );
         this.selectionMarker.scale.set(footprint.w, footprint.h, 1);
@@ -1042,22 +1116,24 @@ export class ThreeWorldRenderer implements WorldRenderer {
   private updateDynamicEntities(frame: WorldRendererFrame): void {
     if (!this.scene || !this.dynamicGeometry || !this.dynamicMaterial) return;
     const active = new Set<string>();
+    const cameraYaw = frame.camera.orbitYaw ?? frame.camera.rotation * Math.PI / 2;
     const update = (key: string, x: number, y: number, color: string, size: THREE.Vector3) => {
       active.add(key);
       let mesh = this.dynamicMeshes.get(key);
       if (!mesh) {
         mesh = new THREE.Mesh(this.dynamicGeometry!, this.dynamicMaterial!.clone());
-        mesh.castShadow = true;
+        mesh.castShadow = false;
         this.dynamicMeshes.set(key, mesh);
         this.scene!.add(mesh);
       }
       mesh.material.color.set(color);
       mesh.position.set(
         x - (frame.state.width - 1) / 2,
-        0.42,
+        size.y / 2 + 0.025,
         y - (frame.state.height - 1) / 2
       );
-      mesh.scale.copy(size);
+      mesh.scale.set(key.startsWith('train:') ? size.z : size.x, size.y, 1);
+      mesh.rotation.y = cameraYaw;
       mesh.visible = !key.startsWith('courier:') || frame.input.showCouriers !== false;
     };
 
@@ -1077,7 +1153,6 @@ export class ThreeWorldRenderer implements WorldRenderer {
 
   private updateHitboxes(frame: WorldRendererFrame): void {
     const warnings = frame.input.warningHitboxes;
-    const warningPositions: THREE.Vector3[] = [];
     if (warnings) {
       warnings.length = 0;
       for (const building of Object.values(frame.state.buildings)) {
@@ -1088,8 +1163,13 @@ export class ThreeWorldRenderer implements WorldRenderer {
         const centerX = building.x + (footprint.w - 1) / 2;
         const centerY = building.y + (footprint.h - 1) / 2;
         const tile = getTile(frame.state, Math.round(building.x), Math.round(building.y));
-        const buildingHeight = this.modelHeight(getModelFamily(def), building.level, 1);
-        const groundY = tile?.biome === 'water' ? 0.18 : (tile?.elevation ?? 0) * 0.14;
+        const spriteRect = this.buildingSpriteRects.get(def.id);
+        const spriteWidth = Math.max(0.84, (footprint.w + footprint.h) * 0.42);
+        const buildingHeight =
+          getModelFamily(def) === 'infra' || !spriteRect
+            ? this.modelHeight(getModelFamily(def), building.level, 1)
+            : spriteWidth / spriteRect.aspect;
+        const groundY = tile?.biome === 'water' ? 0.18 : 0;
         const pos = this.gridToScreen(
           centerX,
           centerY,
@@ -1101,17 +1181,9 @@ export class ThreeWorldRenderer implements WorldRenderer {
         );
         if (pos) {
           warnings.push({ buildingId: building.id, x: pos.sx, y: pos.sy, r: 12 });
-          warningPositions.push(
-            new THREE.Vector3(
-              centerX - (frame.state.width - 1) / 2,
-              groundY + buildingHeight + 0.36,
-              centerY - (frame.state.height - 1) / 2
-            )
-          );
         }
       }
     }
-    this.updateWarningMarkers(warningPositions);
     const trains = frame.input.trainHitboxes;
     if (trains) {
       trains.length = 0;
@@ -1120,29 +1192,6 @@ export class ThreeWorldRenderer implements WorldRenderer {
         if (pos) trains.push({ trainId: train.id, x: pos.sx, y: pos.sy, r: 18 });
       }
     }
-  }
-
-  private updateWarningMarkers(positions: THREE.Vector3[]): void {
-    if (!this.scene || !this.warningGeometry || !this.warningMaterial) return;
-    if (positions.length !== this.warningCapacity) {
-      if (this.warningMesh) this.scene.remove(this.warningMesh);
-      this.warningCapacity = positions.length;
-      this.warningMesh =
-        positions.length > 0
-          ? new THREE.InstancedMesh(this.warningGeometry, this.warningMaterial, positions.length)
-          : null;
-      if (this.warningMesh) this.scene.add(this.warningMesh);
-    }
-    if (!this.warningMesh) return;
-    const matrix = new THREE.Matrix4();
-    const scale = new THREE.Vector3(1, 1, 1);
-    const rotation = new THREE.Quaternion();
-    positions.forEach((position, index) => {
-      matrix.compose(position, rotation, scale);
-      this.warningMesh?.setMatrixAt(index, matrix);
-    });
-    this.warningMesh.count = positions.length;
-    this.warningMesh.instanceMatrix.needsUpdate = true;
   }
 }
 

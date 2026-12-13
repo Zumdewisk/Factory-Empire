@@ -86,6 +86,7 @@ export const GameViewport: React.FC<GameViewportProps> = ({
 }) => {
   const { lang, t } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const warningOverlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<WorldRenderer | null>(null);
   const orbitDragRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
   const [rendererError, setRendererError] = useState<string | null>(null);
@@ -457,6 +458,47 @@ export const GameViewport: React.FC<GameViewportProps> = ({
           pixelRatio: dpr,
           timeSec: ts / 1000,
         });
+
+        const warningCanvas = warningOverlayCanvasRef.current;
+        if (warningCanvas) {
+          const targetWidth = Math.max(1, Math.floor(w * dpr));
+          const targetHeight = Math.max(1, Math.floor(h * dpr));
+          if (warningCanvas.width !== targetWidth) warningCanvas.width = targetWidth;
+          if (warningCanvas.height !== targetHeight) warningCanvas.height = targetHeight;
+          const warningCtx = warningCanvas.getContext('2d');
+          if (warningCtx) {
+            warningCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            warningCtx.clearRect(0, 0, w, h);
+            if (rp.settings.worldRendererMode === '3d') {
+              for (const badge of warningHitboxesRef.current) {
+                const building = stateRef.current.buildings[badge.buildingId];
+                if (!building) continue;
+                const color =
+                  building.status === 'no_power' ||
+                  building.status === 'no_water' ||
+                  building.status === 'no_deposit'
+                    ? '#E05B5B'
+                    : building.status === 'output_full'
+                    ? '#E07D54'
+                    : '#E5B756';
+                const radius = Math.max(6, Math.min(9, badge.r * 0.62));
+                warningCtx.fillStyle = color;
+                warningCtx.beginPath();
+                warningCtx.arc(badge.x, badge.y, radius, 0, Math.PI * 2);
+                warningCtx.fill();
+                warningCtx.strokeStyle =
+                  hoveredWarningIdRef.current === badge.buildingId ? '#E5E9EC' : '#101419';
+                warningCtx.lineWidth = hoveredWarningIdRef.current === badge.buildingId ? 2 : 1.2;
+                warningCtx.stroke();
+                warningCtx.fillStyle = '#101419';
+                warningCtx.font = '700 10px sans-serif';
+                warningCtx.textAlign = 'center';
+                warningCtx.textBaseline = 'middle';
+                warningCtx.fillText('!', badge.x, badge.y + 0.5);
+              }
+            }
+          }
+        }
 
         // Keep pinned warning popover anchored smoothly above its warning badge
         const pId = pinnedWarningIdRef.current;
@@ -1312,6 +1354,11 @@ export const GameViewport: React.FC<GameViewportProps> = ({
         className={`w-full h-full block touch-none ${
           hoveredWarningId ? 'cursor-pointer' : 'cursor-crosshair'
         }`}
+      />
+      <canvas
+        ref={warningOverlayCanvasRef}
+        aria-hidden="true"
+        className="absolute inset-0 z-[5] w-full h-full pointer-events-none"
       />
 
       {rendererError && (
