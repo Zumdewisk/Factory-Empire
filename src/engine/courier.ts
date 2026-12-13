@@ -469,7 +469,9 @@ function findBestCourierTask(
   state: GameState,
   couriers: CourierEntity[],
   originX: number,
-  originY: number
+  originY: number,
+  unreachableSources: ReadonlySet<string> = new Set(),
+  unreachablePairs: ReadonlySet<string> = new Set()
 ): TransportTask | null {
   const buildings = getLayoutCache(state).completedNonInfra;
   const reservedPickup: Record<string, number> = {};
@@ -608,6 +610,7 @@ function findBestCourierTask(
 
   // Gather candidate sources with available simple items
   for (const src of buildings) {
+    if (unreachableSources.has(src.id)) continue;
     const srcInv = getSourceInventory(src);
     if (!srcInv) continue;
     const srcDef = BUILDINGS[src.defId];
@@ -623,6 +626,7 @@ function findBestCourierTask(
 
       for (const n of needs) {
         if (n.itemId !== key || n.b.id === src.id) continue;
+        if (unreachablePairs.has(`${src.id}__${n.b.id}`)) continue;
         const beltInTransit = getBeltTransit(n.b, key);
         const remainingNeed = n.qty - beltInTransit;
         if (remainingNeed <= 0 || hasAutomatedSupply(src, n.b, key)) continue;
@@ -648,23 +652,53 @@ function findBestCourierTask(
   return best;
 }
 
-function pickSpawnHome(state: GameState, targetX: number, targetY: number): { x: number; y: number } {
-  let bestDist = Infinity;
-  let bestPos: { x: number; y: number } | null = null;
+function getSpawnHomeCandidates(
+  state: GameState,
+  targetX: number,
+  targetY: number
+): { x: number; y: number }[] {
+  const candidates: { x: number; y: number; distance: number }[] = [];
   for (const b of getLayoutCache(state).completedNonInfra) {
     const def = BUILDINGS[b.defId];
     if (!def) continue;
     if (def.category === 'residential' || def.category === 'storage') {
       const c = getBuildingCenter(b);
-      const d = Math.hypot(c.cx - targetX, c.cy - targetY);
-      if (d < bestDist) {
-        bestDist = d;
-        bestPos = { x: c.cx, y: c.cy };
-      }
+      candidates.push({
+        x: c.cx,
+        y: c.cy,
+        distance: Math.hypot(c.cx - targetX, c.cy - targetY),
+      });
     }
   }
-  if (bestPos) return bestPos;
-  return { x: Math.floor(state.width / 2), y: Math.floor(state.height / 2) };
+  candidates.sort((a, b) => a.distance - b.distance || a.y - b.y || a.x - b.x);
+  if (candidates.length > 0) {
+    return candidates.map(({ x, y }) => ({ x, y }));
+  }
+  return [{ x: Math.floor(state.width / 2), y: Math.floor(state.height / 2) }];
+}
+
+function pickSpawnHome(state: GameState, targetX: number, targetY: number): { x: number; y: number } {
+  return getSpawnHomeCandidates(state, targetX, targetY)[0];
+}
+
+function findPickupRouteFromHome(
+  state: GameState,
+  target: BuildingInstance
+): { home: { x: number; y: number }; path: Array<{ x: number; y: number }> } | null {
+  const targetCenter = getBuildingCenter(target);
+  for (const home of getSpawnHomeCandidates(state, targetCenter.cx, targetCenter.cy)) {
+    const path = findFastestCourierRoute(
+      state,
+      home.x,
+      home.y,
+      targetCenter.cx,
+      targetCenter.cy,
+      undefined,
+      target.id
+    );
+    if (path.length >= 2) return { home, path };
+  }
+  return null;
 }
 
 export function stepCouriers(
@@ -856,44 +890,66 @@ export function stepCouriers(
   // 2. Dispatch new couriers up to population allowance (at most 1 per macro tick to stagger movement naturally)
   if (allowSpawn && couriers.length < maxCouriers) {
     const seedOrigin = pickSpawnHome(state, Math.floor(state.width / 2), Math.floor(state.height / 2));
-    const task = findBestCourierTask(state, couriers, seedOrigin.x, seedOrigin.y);
-    if (task) {
-      const srcCenter = getBuildingCenter(task.from);
-      const startHome = pickSpawnHome(state, srcCenter.cx, srcCenter.cy);
-      // Calculate fastest route to pickup building using road network
-      const pickupPath = findFastestCourierRoute(
+    const unreachableSources = new Set<string>();
+    const unreachablePairs = new Set<string>();
+
+    while (true) {
+      const task = findBestCourierTask(
         state,
-        startHome.x,
-        startHome.y,
+        couriers,
+        seedOrigin.x,
+        seedOrigin.y,
+        unreachableSources,
+        unreachablePairs
+      );
+      if (!task) break;
+
+      const srcCenter = getBuildingCenter(task.from);
+      const pickupRoute = findPickupRouteFromHome(state, task.from);
+      if (!pickupRoute) {
+        unreachableSources.add(task.from.id);
+        continue;
+      }
+      const { home: startHome, path: pickupPath } = pickupRoute;
+
+      const dstCenter = getBuildingCenter(task.to);
+      const deliveryPath = findFastestCourierRoute(
+        state,
         srcCenter.cx,
         srcCenter.cy,
-        undefined,
-        task.from.id
+        dstCenter.cx,
+        dstCenter.cy,
+        task.from.id,
+        task.to.id
       );
-      if (pickupPath.length >= 2) {
-        const idx = state.nextEntityNum++;
-        couriers.push({
-          id: `cr_${idx}`,
-          x: startHome.x,
-          y: startHome.y,
-          fromX: pickupPath[0]?.x ?? startHome.x,
-          fromY: pickupPath[0]?.y ?? startHome.y,
-          toX: pickupPath[1]?.x ?? srcCenter.cx,
-          toY: pickupPath[1]?.y ?? srcCenter.cy,
-          fromBuildingId: task.from.id,
-          toBuildingId: task.to.id,
-          itemId: task.itemId,
-          qty: task.qty,
-          phase: 'to_pickup',
-          progress: 0,
-          waitTimer: 0.15,
-          walkCycle: Math.random() * 10,
-          coatColor: COAT_PALETTE[idx % COAT_PALETTE.length],
-          hatColor: HAT_PALETTE[idx % HAT_PALETTE.length],
-          path: pickupPath,
-          pathIdx: 0,
-        });
+      if (deliveryPath.length < 2) {
+        unreachablePairs.add(`${task.from.id}__${task.to.id}`);
+        continue;
       }
+
+      const idx = state.nextEntityNum++;
+      couriers.push({
+        id: `cr_${idx}`,
+        x: startHome.x,
+        y: startHome.y,
+        fromX: pickupPath[0]?.x ?? startHome.x,
+        fromY: pickupPath[0]?.y ?? startHome.y,
+        toX: pickupPath[1]?.x ?? srcCenter.cx,
+        toY: pickupPath[1]?.y ?? srcCenter.cy,
+        fromBuildingId: task.from.id,
+        toBuildingId: task.to.id,
+        itemId: task.itemId,
+        qty: task.qty,
+        phase: 'to_pickup',
+        progress: 0,
+        waitTimer: 0.15,
+        walkCycle: Math.random() * 10,
+        coatColor: COAT_PALETTE[idx % COAT_PALETTE.length],
+        hatColor: HAT_PALETTE[idx % HAT_PALETTE.length],
+        path: pickupPath,
+        pathIdx: 0,
+      });
+      break;
     }
   }
 
