@@ -1,13 +1,28 @@
 import * as THREE from 'three';
 import { BUILDINGS } from '../data/buildings';
+import { drawDetailedBuilding } from './buildingRenderer';
 import { drawDepositVisual } from './renderer';
-import { BuildingDef, CameraState, Direction, GameState, Tile } from '../types/game';
+import { BuildingDef, BuildingInstance, CameraState, Direction, GameState, Tile } from '../types/game';
 import { hasCanvasWarningBadge } from './diagnostics';
 import { getRotatedFootprint, getTile, validatePlacement } from './placement';
 import { getLayoutRevision, getRenderEffectsConfig, setRenderEffectsConfig } from './stateCache';
 import { WorldRenderer, WorldRendererFrame } from './worldRenderer';
 
 type ModelFamily = 'infra' | 'house' | 'cylinder' | 'tower' | 'farm' | 'industrial';
+
+interface BuildingArtwork {
+  texture: THREE.CanvasTexture;
+  aspect: number;
+}
+
+interface SpriteTransform {
+  position: THREE.Vector3;
+  scale: THREE.Vector3;
+  boxWidth: number;
+  boxDepth: number;
+  boxHeight: number;
+  buildingRotation: number;
+}
 
 function getModelFamily(def: BuildingDef): ModelFamily {
   if (def.isBelt || def.isRoad || def.isRail || def.isPowerLine || def.isWaterPipe || def.isPlatform) {
@@ -18,6 +33,12 @@ function getModelFamily(def: BuildingDef): ModelFamily {
   if (/tower|reactor|stack|drill|pump|extractor|mine|quarry/i.test(def.id)) return 'tower';
   if (def.category === 'agriculture') return 'farm';
   return 'industrial';
+}
+
+function getArtworkCameraRotation(camera: CameraState): Direction {
+  const yaw = camera.orbitYaw ?? camera.rotation * Math.PI / 2;
+  const rotation = Math.round(yaw / (Math.PI / 2));
+  return ((rotation % 4 + 4) % 4) as Direction;
 }
 
 function getBuildingColor(def: BuildingDef): THREE.Color {
@@ -109,6 +130,7 @@ export class ThreeWorldRenderer implements WorldRenderer {
   private selectionMarker: THREE.Mesh | null = null;
   private markerMaterial: THREE.MeshBasicMaterial | null = null;
   private buildingSurfaceTextures = new Map<ModelFamily, THREE.CanvasTexture>();
+  private buildingArtwork = new Map<string, BuildingArtwork>();
   private fadedInstances: Array<{
     mesh: THREE.InstancedMesh;
     instanceId: number;
@@ -180,6 +202,7 @@ export class ThreeWorldRenderer implements WorldRenderer {
   render(frame: WorldRendererFrame): void {
     if (!this.renderer || !this.scene || !this.camera) return;
     this.resize(frame.width, frame.height, frame.pixelRatio);
+    const artworkRotation = getArtworkCameraRotation(frame.camera);
     const nextKey = [
       frame.state.saveId,
       frame.state.width,
@@ -187,9 +210,10 @@ export class ThreeWorldRenderer implements WorldRenderer {
       frame.state.terrainRevision ?? 1,
       getLayoutRevision(frame.state),
       frame.input.selectedBuildingId || '',
+      artworkRotation,
     ].join(':');
     if (nextKey !== this.sceneKey) {
-      this.rebuildStaticScene(frame.state, frame.input.selectedBuildingId);
+      this.rebuildStaticScene(frame.state, frame.input.selectedBuildingId, artworkRotation);
       this.sceneKey = nextKey;
     }
 
@@ -199,6 +223,7 @@ export class ThreeWorldRenderer implements WorldRenderer {
       this.renderer.shadowMap.enabled = shadowsEnabled;
     }
     this.updateCamera(frame.camera, frame.state);
+    this.updateBillboards(frame.camera);
     this.updateOcclusion(frame);
     this.updateOverlay(frame);
     this.updatePreviews(frame);
@@ -270,6 +295,8 @@ export class ThreeWorldRenderer implements WorldRenderer {
     this.terrainTexture?.dispose();
     this.buildingSurfaceTextures.forEach((texture) => texture.dispose());
     this.buildingSurfaceTextures.clear();
+    this.buildingArtwork.forEach(({ texture }) => texture.dispose());
+    this.buildingArtwork.clear();
     this.dynamicGeometry?.dispose();
     this.dynamicMaterial?.dispose();
     this.previewGeometry?.dispose();
@@ -456,6 +483,146 @@ export class ThreeWorldRenderer implements WorldRenderer {
     }
   }
 
+  private createBuildingArtwork(
+    def: BuildingDef,
+    cameraRotation: Direction,
+    buildingRotation: Direction
+  ): BuildingArtwork {
+    const key = `${def.id}:${cameraRotation}:${buildingRotation}`;
+    const cached = this.buildingArtwork.get(key);
+    if (cached) return cached;
+
+    const source = document.createElement('canvas');
+    source.width = 384;
+    source.height = 384;
+    const context = source.getContext('2d');
+    if (!context) throw new Error('Unable to render the existing 2.5D building artwork.');
+
+    const building: BuildingInstance = {
+      id: `3d-art-${def.id}`,
+      defId: def.id,
+      x: 0,
+      y: 0,
+      rotation: buildingRotation,
+      level: 1,
+      constructionProgress: 1,
+      recipeId: null,
+      craftProgress: 0,
+      inputInventory: {},
+      outputInventory: {},
+      storageInventory: {},
+      storageLimit: def.storageCapacity ?? 0,
+      status: 'running',
+      efficiency: 1,
+      hasPower: true,
+      hasWater: true,
+      assignedWorkers: def.workersRequired,
+      producedTotal: 0,
+      producedLastMin: 0,
+      consumedLastMin: 0,
+      idleTicks: 0,
+      activeTicks: 0,
+      beltItems: [],
+    };
+
+    const previousEffects = { ...getRenderEffectsConfig() };
+    setRenderEffectsConfig({
+      quality: 'balanced',
+      showShadows: true,
+      showBuildingDetails: true,
+      showParticlesAndSmoke: false,
+      showAmbientAnimations: false,
+      showAnimatedMachinery: false,
+    });
+    try {
+      drawDetailedBuilding(
+        context,
+        source.width / 2,
+        source.height * 0.875,
+        0.86,
+        building,
+        false,
+        0,
+        cameraRotation
+      );
+    } finally {
+      setRenderEffectsConfig(previousEffects);
+    }
+
+    const pixels = context.getImageData(0, 0, source.width, source.height).data;
+    let minX = source.width;
+    let minY = source.height;
+    let maxX = -1;
+    let maxY = -1;
+    for (let y = 0; y < source.height; y++) {
+      for (let x = 0; x < source.width; x++) {
+        if (pixels[(y * source.width + x) * 4 + 3] <= 8) continue;
+        minX = Math.min(minX, x);
+        minY = Math.min(minY, y);
+        maxX = Math.max(maxX, x);
+        maxY = Math.max(maxY, y);
+      }
+    }
+    if (maxX < minX || maxY < minY) {
+      throw new Error(`The 2.5D artwork for "${def.id}" produced an empty texture.`);
+    }
+
+    const width = maxX - minX + 1;
+    const height = maxY - minY + 1;
+    const cropped = document.createElement('canvas');
+    cropped.width = width;
+    cropped.height = height;
+    const croppedContext = cropped.getContext('2d');
+    if (!croppedContext) throw new Error('Unable to crop the existing 2.5D building artwork.');
+    croppedContext.drawImage(source, minX, minY, width, height, 0, 0, width, height);
+
+    const texture = new THREE.CanvasTexture(cropped);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = Math.min(8, this.renderer?.capabilities.getMaxAnisotropy() ?? 1);
+    texture.needsUpdate = true;
+    const artwork = { texture, aspect: width / height };
+    this.buildingArtwork.set(key, artwork);
+    return artwork;
+  }
+
+  private updateBillboards(cameraState: CameraState): void {
+    const yaw = cameraState.orbitYaw ?? cameraState.rotation * Math.PI / 2;
+    const tilt = THREE.MathUtils.clamp(cameraState.orbitTilt ?? 0.72, 0.2, 1.3);
+    const viewDirection = new THREE.Vector3(
+      Math.sin(yaw) * Math.cos(tilt),
+      Math.sin(tilt),
+      Math.cos(yaw) * Math.cos(tilt)
+    );
+    const facing = new THREE.Quaternion().setFromUnitVectors(
+      new THREE.Vector3(0, 0, 1),
+      viewDirection
+    );
+    const matrix = new THREE.Matrix4();
+    for (const object of this.staticMeshes) {
+      if (!(object instanceof THREE.InstancedMesh) || !Array.isArray(object.userData.spriteTransforms)) {
+        continue;
+      }
+      const transforms = object.userData.spriteTransforms as SpriteTransform[];
+      const originalMatrices = object.userData.originalMatrices as THREE.Matrix4[];
+      transforms.forEach((transform, index) => {
+        const facingPosition = transform.position.clone();
+        const relativeYaw = yaw - transform.buildingRotation;
+        const horizontalSupport =
+          Math.abs(Math.sin(relativeYaw)) * transform.boxWidth / 2 +
+          Math.abs(Math.cos(relativeYaw)) * transform.boxDepth / 2;
+        const verticalSupport = Math.max(0, transform.boxHeight - transform.scale.y / 2);
+        const forward =
+          horizontalSupport * Math.cos(tilt) + verticalSupport * Math.sin(tilt) + 0.045;
+        facingPosition.addScaledVector(viewDirection, forward);
+        matrix.compose(facingPosition, facing, transform.scale);
+        object.setMatrixAt(index, matrix);
+        originalMatrices[index].copy(matrix);
+      });
+      object.instanceMatrix.needsUpdate = true;
+      object.computeBoundingSphere();
+    }
+  }
+
   private roofGeometryForFamily(family: ModelFamily): THREE.BufferGeometry | null {
     switch (family) {
       case 'house':
@@ -557,7 +724,11 @@ export class ThreeWorldRenderer implements WorldRenderer {
     return texture;
   }
 
-  private rebuildStaticScene(state: GameState, selectedBuildingId?: string | null): void {
+  private rebuildStaticScene(
+    state: GameState,
+    selectedBuildingId?: string | null,
+    cameraRotation: Direction = 0
+  ): void {
     if (!this.scene) return;
     for (const faded of this.fadedInstances) {
       faded.mesh.setMatrixAt(faded.instanceId, faded.matrix);
@@ -613,6 +784,7 @@ export class ThreeWorldRenderer implements WorldRenderer {
     }
 
     const buildingModels = new Map<ModelFamily, BuildingInstanceLike[]>();
+    const spriteBuildings = new Map<string, BuildingInstanceLike[]>();
     for (const building of Object.values(state.buildings)) {
       if (building.constructionProgress <= 0) continue;
       const def = BUILDINGS[building.defId];
@@ -621,6 +793,23 @@ export class ThreeWorldRenderer implements WorldRenderer {
       const modelEntries = buildingModels.get(family) || [];
       modelEntries.push({ building, def });
       buildingModels.set(family, modelEntries);
+      if (family !== 'infra') {
+        const spriteKey = `${def.id}:${building.rotation}`;
+        const spriteEntries = spriteBuildings.get(spriteKey) || [];
+        spriteEntries.push({ building, def });
+        spriteBuildings.set(spriteKey, spriteEntries);
+      }
+    }
+    const requiredArtwork = new Set(
+      Array.from(spriteBuildings.values(), (entries) => {
+        const entry = entries[0];
+        return entry ? `${entry.def.id}:${cameraRotation}:${entry.building.rotation}` : '';
+      })
+    );
+    for (const [key, artwork] of this.buildingArtwork) {
+      if (requiredArtwork.has(key)) continue;
+      artwork.texture.dispose();
+      this.buildingArtwork.delete(key);
     }
 
     for (const [family, entries] of buildingModels) {
@@ -779,6 +968,74 @@ export class ThreeWorldRenderer implements WorldRenderer {
       stackMesh.userData.originalMatrices = stackMatrices;
       this.scene.add(stackMesh);
       this.staticMeshes.push(stackMesh);
+    }
+
+    for (const entries of spriteBuildings.values()) {
+      const def = entries[0]?.def;
+      const buildingRotation = entries[0]?.building.rotation;
+      if (!def || buildingRotation === undefined) continue;
+      const artwork = this.createBuildingArtwork(def, cameraRotation, buildingRotation);
+      const geometry = new THREE.PlaneGeometry(1, 1);
+      const material = new THREE.MeshBasicMaterial({
+        map: artwork.texture,
+        transparent: true,
+        alphaTest: 0.025,
+        depthTest: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        toneMapped: false,
+        fog: false,
+      });
+      const mesh = new THREE.InstancedMesh(geometry, material, entries.length);
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      mesh.renderOrder = 1;
+      const transforms: SpriteTransform[] = [];
+      const matrices: THREE.Matrix4[] = [];
+      entries.forEach(({ building }, index) => {
+        const footprint = getRotatedFootprint(def, building.rotation);
+        const width = Math.max(0.9, (footprint.w + footprint.h) * 0.48);
+        const height = width / artwork.aspect;
+        const tile = getTile(state, Math.round(building.x), Math.round(building.y));
+        const groundY = tile?.biome === 'water' ? 0.18 : 0;
+        const boxHeight = this.modelHeight(
+          getModelFamily(def),
+          building.level,
+          building.constructionProgress
+        );
+        const position = new THREE.Vector3(
+          building.x + (footprint.w - 1) / 2 - (state.width - 1) / 2,
+          groundY + height / 2,
+          building.y + (footprint.h - 1) / 2 - (state.height - 1) / 2
+        );
+        const scale = new THREE.Vector3(width, height, 1);
+        const matrix = new THREE.Matrix4().compose(
+          position,
+          new THREE.Quaternion(),
+          scale
+        );
+        mesh.setMatrixAt(index, matrix);
+        mesh.setColorAt(
+          index,
+          new THREE.Color(building.id === selectedBuildingId ? '#fff0c8' : '#ffffff')
+        );
+        transforms.push({
+          position,
+          scale,
+          boxWidth: Math.max(0.35, footprint.w * 0.84),
+          boxDepth: Math.max(0.35, footprint.h * 0.84),
+          boxHeight,
+          buildingRotation: building.rotation * Math.PI / 2,
+        });
+        matrices.push(matrix.clone());
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      mesh.userData.buildingIds = entries.map(({ building }) => building.id);
+      mesh.userData.originalMatrices = matrices;
+      mesh.userData.spriteTransforms = transforms;
+      this.scene.add(mesh);
+      this.staticMeshes.push(mesh);
     }
   }
 

@@ -632,6 +632,8 @@ export interface CameraState {
   zoom: number; // 0.4 .. 2.2
   rotation: Direction; // 0, 1, 2, 3
   orbitYaw?: number;
+  orbitYawTarget?: number;
+  orbitYawVelocity?: number;
   orbitTilt?: number;
 }
 

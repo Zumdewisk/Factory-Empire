@@ -347,6 +347,30 @@ export const GameViewport: React.FC<GameViewportProps> = ({
 
       const rp = renderPropsRef.current;
 
+      const camera = cameraRef.current;
+      if (camera.orbitYawTarget !== undefined) {
+        if (rp.settings.worldRendererMode === '3d') {
+          const yaw = camera.orbitYaw ?? camera.rotation * (Math.PI / 2);
+          const velocity = camera.orbitYawVelocity ?? 0;
+          const error = camera.orbitYawTarget - yaw;
+          const acceleration = error * 40 - velocity * 12;
+          const nextVelocity = velocity + acceleration * dt;
+          camera.orbitYaw = yaw + nextVelocity * dt;
+          camera.orbitYawVelocity = nextVelocity;
+
+          if (Math.abs(error) < 0.001 && Math.abs(nextVelocity) < 0.01) {
+            camera.orbitYaw = camera.orbitYawTarget;
+            camera.orbitYawTarget = undefined;
+            camera.orbitYawVelocity = 0;
+          }
+          rp.onCameraActivity?.();
+        } else {
+          camera.orbitYaw = camera.orbitYawTarget;
+          camera.orbitYawTarget = undefined;
+          camera.orbitYawVelocity = 0;
+        }
+      }
+
       // Keyboard camera pan & zoom using user keybindings (with arrow keys fallback)
       const codes = keysHeld.current;
       const chars = keyCharsHeld.current;
@@ -975,6 +999,8 @@ export const GameViewport: React.FC<GameViewportProps> = ({
       const dy = e.clientY - orbitDrag.y;
       orbitDrag.x = e.clientX;
       orbitDrag.y = e.clientY;
+      cameraRef.current.orbitYawTarget = undefined;
+      cameraRef.current.orbitYawVelocity = 0;
       cameraRef.current.orbitYaw = (cameraRef.current.orbitYaw || 0) + dx * 0.008;
       cameraRef.current.orbitTilt = Math.max(
         0.2,
@@ -1476,6 +1502,8 @@ export const GameViewport: React.FC<GameViewportProps> = ({
           <button
             onClick={() => {
               cameraRef.current.orbitYaw = cameraRef.current.rotation * (Math.PI / 2);
+              cameraRef.current.orbitYawTarget = undefined;
+              cameraRef.current.orbitYawVelocity = 0;
               cameraRef.current.orbitTilt = 0.72;
               onCameraActivity?.();
             }}

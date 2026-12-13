@@ -243,7 +243,10 @@ export default function App() {
     lastCameraPreferenceSaveAtRef.current = now;
     setSettings((current) => ({
       ...current,
-      cameraOrbitYaw: cameraRef.current.orbitYaw ?? 0,
+      cameraOrbitYaw:
+        cameraRef.current.orbitYawTarget ??
+        cameraRef.current.orbitYaw ??
+        cameraRef.current.rotation * (Math.PI / 2),
       cameraOrbitTilt: cameraRef.current.orbitTilt ?? 0.72,
     }));
   }, [markTutorialSignal]);
@@ -273,11 +276,17 @@ export default function App() {
 
   const handleRotateCamera = useCallback(
     (delta: 1 | -1) => {
+      const previousRotation = cameraRef.current.rotation;
       cameraRef.current.rotation = ((cameraRef.current.rotation + delta + 4) % 4) as Direction;
       if (settings.worldRendererMode === '3d') {
-        cameraRef.current.orbitYaw = (cameraRef.current.orbitYaw ?? 0) + delta * Math.PI / 2;
+        const yaw =
+          cameraRef.current.orbitYawTarget ??
+          cameraRef.current.orbitYaw ??
+          previousRotation * (Math.PI / 2);
+        cameraRef.current.orbitYawTarget = yaw + delta * (Math.PI / 2);
         handleCameraActivity();
       } else {
+        cameraRef.current.orbitYawTarget = undefined;
         markTutorialSignal('cameraMoved');
       }
       soundEngine.playClick();
@@ -638,13 +647,9 @@ export default function App() {
         }
       }
       if (matchesControlEvent(e, 'rotateCameraLeft', kb) && activeView === 'city') {
-        cameraRef.current.rotation = ((cameraRef.current.rotation + 3) % 4) as Direction;
-        markTutorialSignal('cameraMoved');
-        soundEngine.playClick();
+        handleRotateCamera(-1);
       } else if (matchesControlEvent(e, 'rotateCameraRight', kb) && activeView === 'city') {
-        cameraRef.current.rotation = ((cameraRef.current.rotation + 1) % 4) as Direction;
-        markTutorialSignal('cameraMoved');
-        soundEngine.playClick();
+        handleRotateCamera(1);
       } else if (matchesControlEvent(e, 'rotateBuilding', kb) && activeView === 'city') {
         setBuildRotation((r) => ((r + 1) % 4) as Direction);
         soundEngine.playClick();
