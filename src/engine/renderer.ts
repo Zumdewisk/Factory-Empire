@@ -2250,30 +2250,34 @@ function drawCourierCitizen(
   if (courier.phase === 'carrying' && courier.itemId) {
     const itemDef = ITEMS[courier.itemId];
     if (itemDef) {
-      const ix = sx + dirX * 3.6 * z;
-      const iy = sy - 8.0 * z - bob + dirY * 1.3 * z;
-      const r = 2.6 * z;
-      ctx.strokeStyle = '#151A20';
-      ctx.lineWidth = Math.max(0.7, 0.8 * z);
+      const itemCount = Math.min(2, Math.max(1, Math.floor(courier.qty || 1)));
+      for (let itemIndex = 0; itemIndex < itemCount; itemIndex++) {
+        const offset = itemCount > 1 ? (itemIndex === 0 ? -1 : 1) * 2.1 * z : 0;
+        const ix = sx + dirX * 3.6 * z - dirY * offset;
+        const iy = sy - 8.0 * z - bob + dirY * 1.3 * z + dirX * offset;
+        const r = 2.6 * z;
+        ctx.strokeStyle = '#151A20';
+        ctx.lineWidth = Math.max(0.7, 0.8 * z);
 
-      if (itemDef.shape === 'log') {
-        ctx.fillStyle = itemDef.color;
-        ctx.beginPath();
-        ctx.roundRect(ix - r * 1.1, iy - r * 0.45, r * 2.2, r * 0.9, 1.2 * z);
-        ctx.fill();
-        ctx.stroke();
-      } else if (itemDef.shape === 'sack' || itemDef.shape === 'bread') {
-        ctx.fillStyle = itemDef.color;
-        ctx.beginPath();
-        ctx.ellipse(ix, iy, r * 0.9, r * 0.75, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      } else {
-        ctx.fillStyle = itemDef.color;
-        ctx.fillRect(ix - r * 0.85, iy - r * 0.75, r * 1.7, r * 1.5);
-        ctx.strokeRect(ix - r * 0.85, iy - r * 0.75, r * 1.7, r * 1.5);
-        ctx.fillStyle = itemDef.accentColor;
-        ctx.fillRect(ix - r * 0.55, iy - r * 0.45, r * 1.1, r * 0.5);
+        if (itemDef.shape === 'log') {
+          ctx.fillStyle = itemDef.color;
+          ctx.beginPath();
+          ctx.roundRect(ix - r * 1.1, iy - r * 0.45, r * 2.2, r * 0.9, 1.2 * z);
+          ctx.fill();
+          ctx.stroke();
+        } else if (itemDef.shape === 'sack' || itemDef.shape === 'bread') {
+          ctx.fillStyle = itemDef.color;
+          ctx.beginPath();
+          ctx.ellipse(ix, iy, r * 0.9, r * 0.75, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = itemDef.color;
+          ctx.fillRect(ix - r * 0.85, iy - r * 0.75, r * 1.7, r * 1.5);
+          ctx.strokeRect(ix - r * 0.85, iy - r * 0.75, r * 1.7, r * 1.5);
+          ctx.fillStyle = itemDef.accentColor;
+          ctx.fillRect(ix - r * 0.55, iy - r * 0.45, r * 1.1, r * 0.5);
+        }
       }
     }
   }

@@ -415,6 +415,64 @@ export function getBeltForwardTarget(state: GameState, b: BuildingInstance): Bui
   return target;
 }
 
+export function getBeltOutputTargets(
+  state: GameState,
+  b: BuildingInstance,
+  itemId: ItemId
+): BuildingInstance[] {
+  if (b.defId !== 'splitter' && b.defId !== 'filter_belt') {
+    const target = getBeltForwardTarget(state, b);
+    return target ? [target] : [];
+  }
+
+  const cfg = b.splitterConfig || {
+    mode: b.defId === 'filter_belt' ? 'filter' : 'equal',
+    filterDirection: 'left' as const,
+    toggleIndex: 0,
+  };
+  const fwd = b.rotation;
+  const left = ((b.rotation + 3) % 4) as Direction;
+  const right = ((b.rotation + 1) % 4) as Direction;
+  const outputs = {
+    fwd: getBuildingAt(state, b.x + DIR_DX[fwd], b.y + DIR_DY[fwd]),
+    left: getBuildingAt(state, b.x + DIR_DX[left], b.y + DIR_DY[left]),
+    right: getBuildingAt(state, b.x + DIR_DX[right], b.y + DIR_DY[right]),
+  };
+  const targets = {
+    fwd: isValidSplitterOutput(outputs.fwd, fwd) ? outputs.fwd : null,
+    left: isValidSplitterOutput(outputs.left, left) ? outputs.left : null,
+    right: isValidSplitterOutput(outputs.right, right) ? outputs.right : null,
+  };
+
+  if (cfg.mode === 'filter' || b.defId === 'filter_belt') {
+    if (cfg.filterItem && itemId === cfg.filterItem) {
+      const preferred =
+        cfg.filterDirection === 'left'
+          ? targets.left
+          : cfg.filterDirection === 'right'
+            ? targets.right
+            : targets.fwd;
+      return preferred ? [preferred] : [];
+    }
+
+    const alternatives =
+      cfg.filterDirection === 'left'
+        ? [targets.fwd, targets.right]
+        : cfg.filterDirection === 'right'
+          ? [targets.fwd, targets.left]
+          : [targets.left, targets.right];
+    return alternatives.filter((target): target is BuildingInstance => target !== null);
+  }
+
+  const order =
+    cfg.mode === 'left_priority'
+      ? [targets.left, targets.fwd, targets.right]
+      : cfg.mode === 'right_priority'
+        ? [targets.right, targets.fwd, targets.left]
+        : [targets.left, targets.fwd, targets.right];
+  return order.filter((target): target is BuildingInstance => target !== null);
+}
+
 function getStorageTotal(inv: Partial<Record<ItemId, number>>): number {
   let sum = 0;
   for (const k in inv) {

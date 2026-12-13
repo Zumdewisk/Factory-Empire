@@ -1,6 +1,6 @@
 import { BUILDINGS } from '../data/buildings';
 import { EXPANSION_MINERALS } from '../data/expansions';
-import { ITEMS } from '../data/items';
+import { ITEMS, STORE_RETAILER_ALLOWLIST } from '../data/items';
 import { RECIPE_MAP } from '../data/recipes';
 import { ERA_NAMES, TECH_MAP } from '../data/technologies';
 import {
@@ -301,7 +301,7 @@ const BUILDINGS_SV: Record<string, LocalizedPair> = {
   },
   general_store: {
     name: 'Lanthandel',
-    description: 'Säljer mat och basvaror till invånare och ger butiksintäkter.',
+    description: 'Säljer verktyg och basvaror till invånare och ger butiksintäkter.',
   },
   bakery_shop: {
     name: 'Bageributik',
@@ -309,7 +309,7 @@ const BUILDINGS_SV: Record<string, LocalizedPair> = {
   },
   grocery_store: {
     name: 'Livsmedelsbutik',
-    description: 'Levererar kött, frukt, ost och konserver till medborgarna.',
+    description: 'Säljer grönsaker, kött, frukt, ost och konserver till medborgarna.',
   },
   furniture_store: {
     name: 'Möbelvaruhus',
@@ -317,7 +317,7 @@ const BUILDINGS_SV: Record<string, LocalizedPair> = {
   },
   clothing_store: {
     name: 'Klädbutik',
-    description: 'Säljer skräddade kläder till invånare i närheten.',
+    description: 'Ger lokal butikservice; skräddade kläder säljs på stadstorget.',
   },
   market: {
     name: 'Stadstorg',
@@ -325,7 +325,7 @@ const BUILDINGS_SV: Record<string, LocalizedPair> = {
   },
   shopping_center: {
     name: 'Galleria',
-    description: 'Modernt handelshus som säljer kläder och elektronik.',
+    description: 'Modernt handelshus som säljer elektronik.',
   },
   coal_power_plant: {
     name: 'Kolkraftverk',
@@ -1084,6 +1084,14 @@ const DEPOSITS_SV: Record<DepositType, string> = {
 export function getBuildingName(defId: string, lang: AppLanguage): string {
   if (lang === 'sv' && BUILDINGS_SV[defId]) return BUILDINGS_SV[defId].name;
   return BUILDINGS[defId]?.name || defId;
+}
+
+export function getStoreRetailerNames(itemId: ItemId, lang: AppLanguage): string | null {
+  const retailers = STORE_RETAILER_ALLOWLIST[itemId];
+  if (!retailers?.length) return null;
+  return retailers
+    .map((retailerId) => getBuildingName(retailerId, lang))
+    .join(lang === 'sv' ? ' eller ' : ' or ');
 }
 
 export function getBuildingDesc(defId: string, lang: AppLanguage): string {

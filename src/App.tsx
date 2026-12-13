@@ -24,7 +24,6 @@ import { TopBar } from './components/TopBar';
 import { useAuth } from './contexts/AuthContext';
 import { usePWAUpdate } from './hooks/usePWAUpdate';
 import { BUILDINGS } from './data/buildings';
-import { STORE_ONLY_RETAILERS } from './data/items';
 import { RECIPE_MAP } from './data/recipes';
 import { TECH_MAP } from './data/technologies';
 import { migrateGameState, purchasePlot } from './engine/landExpansion';
@@ -55,7 +54,7 @@ import {
   TutorialSignals,
 } from './engine/tutorial';
 import { isQuotaError, syncFullSaveToCloud } from './firebase';
-import { getBuildingName } from './i18n/gameContent';
+import { getBuildingName, getStoreRetailerNames } from './i18n/gameContent';
 import { LanguageProvider, matchesControlEvent, TRANSLATIONS } from './i18n/translations';
 import { loadSettings, saveGameToSlot, saveSettings } from './storage/saveManager';
 import {
@@ -292,15 +291,15 @@ export default function App() {
   const handleSellMarketItem = useCallback(
     (itemId: ItemId, qty: number) => {
       const st = stateRef.current;
-      const retailerId = STORE_ONLY_RETAILERS[itemId];
-      if (retailerId) {
+      const retailerNames = getStoreRetailerNames(itemId, languageRef.current);
+      if (retailerNames) {
         soundEngine.playError();
         pushAlert(
           st,
           'warning',
           TRANSLATIONS[languageRef.current].storeOnlySaleAlert.replace(
             '{store}',
-            getBuildingName(retailerId, languageRef.current)
+            retailerNames
           )
         );
         forceHudRefresh();
@@ -319,8 +318,8 @@ export default function App() {
   const handleToggleAutoSell = useCallback(
     (itemId: ItemId, autoSell: boolean) => {
       const st = stateRef.current;
-      const retailerId = STORE_ONLY_RETAILERS[itemId];
-      if (retailerId) {
+      const retailerNames = getStoreRetailerNames(itemId, languageRef.current);
+      if (retailerNames) {
         if (st.market[itemId]) st.market[itemId].autoSell = false;
         soundEngine.playError();
         pushAlert(
@@ -328,7 +327,7 @@ export default function App() {
           'warning',
           TRANSLATIONS[languageRef.current].storeOnlySaleAlert.replace(
             '{store}',
-            getBuildingName(retailerId, languageRef.current)
+            retailerNames
           )
         );
         forceHudRefresh();
@@ -1394,15 +1393,15 @@ export default function App() {
                   }
                 }}
                 onSellFromBuilding={(itemId, qty) => {
-                  const retailerId = STORE_ONLY_RETAILERS[itemId];
-                  if (retailerId) {
+                  const retailerNames = getStoreRetailerNames(itemId, settings.language);
+                  if (retailerNames) {
                     soundEngine.playError();
                     pushAlert(
                       state,
                       'warning',
                       TRANSLATIONS[settings.language].storeOnlySaleAlert.replace(
                         '{store}',
-                        getBuildingName(retailerId, settings.language)
+                        retailerNames
                       )
                     );
                     forceHudRefresh();

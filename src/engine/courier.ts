@@ -1,5 +1,5 @@
 import { BUILDINGS } from '../data/buildings';
-import { STORE_ONLY_RETAILERS } from '../data/items';
+import { PREFERRED_STORE_RETAILERS, STORE_RETAILER_ALLOWLIST } from '../data/items';
 import { RECIPE_MAP } from '../data/recipes';
 import {
   BuildingInstance,
@@ -7,13 +7,18 @@ import {
   GameState,
   ItemId,
 } from '../types/game';
-import { canAcceptItem, insertItemIntoBuilding } from './logistics';
+import {
+  canAcceptItem,
+  getBeltOutputTargets,
+  getBeltTopology,
+  insertItemIntoBuilding,
+} from './logistics';
 import { getRotatedFootprint, getTile } from './placement';
 import { getLayoutCache } from './stateCache';
 
 /**
  * Simple early-game, raw, agricultural, and basic staple items that city residents
- * can carry by hand between buildings (slowly, 1 unit per round-trip).
+ * can carry by hand between buildings (slowly, up to 2 units per round-trip).
  * Heavy industrial goods, liquids, machinery, and high-tech electronics require
  * conveyor belts or trains.
  */
@@ -43,6 +48,8 @@ export const SIMPLE_COURIER_ITEMS = new Set<ItemId>([
 
 const COAT_PALETTE = ['#4B6278', '#785B42', '#4D6B55', '#7C4E48', '#5B626B', '#6E6346'];
 const HAT_PALETTE = ['#C49A57', '#38424D', '#8C6E48', '#4F5963'];
+const DIR_DX = [0, 1, 0, -1];
+const DIR_DY = [-1, 0, 1, 0];
 
 export const BASE_WALK_SPEED = 1.35; // tiles/sec on open terrain
 export const ROAD_WALK_SPEED = BASE_WALK_SPEED * 1.5; // +50% speed on roads (2.025 tiles/sec)
@@ -341,10 +348,120 @@ function getSourceInventory(b: BuildingInstance): Partial<Record<ItemId, number>
   return b.outputInventory;
 }
 
+function footprintsAreAdjacent(a: BuildingInstance, b: BuildingInstance): boolean {
+  const aDef = BUILDINGS[a.defId];
+  const bDef = BUILDINGS[b.defId];
+  if (!aDef || !bDef) return false;
+  const aFootprint = getRotatedFootprint(aDef, a.rotation);
+  const bFootprint = getRotatedFootprint(bDef, b.rotation);
+  const horizontalOverlap = a.y < b.y + bFootprint.h && b.y < a.y + aFootprint.h;
+  const verticalOverlap = a.x < b.x + bFootprint.w && b.x < a.x + aFootprint.w;
+  return (
+    (horizontalOverlap &&
+      (a.x + aFootprint.w === b.x || b.x + bFootprint.w === a.x)) ||
+    (verticalOverlap &&
+      (a.y + aFootprint.h === b.y || b.y + bFootprint.h === a.y))
+  );
+}
+
+function isBeltPathToBuilding(
+  state: GameState,
+  start: BuildingInstance,
+  destination: BuildingInstance,
+  itemId: ItemId
+): boolean {
+  const pending = [start];
+  const visited = new Set<string>();
+
+  while (pending.length > 0) {
+    const belt = pending.pop()!;
+    if (visited.has(belt.id)) continue;
+    visited.add(belt.id);
+
+    for (const target of getBeltOutputTargets(state, belt, itemId)) {
+      if (target.id === destination.id) return true;
+      if (BUILDINGS[target.defId]?.isBelt && !visited.has(target.id)) {
+        pending.push(target);
+      }
+    }
+  }
+  return false;
+}
+
+function isSourceConnectedToBelt(
+  state: GameState,
+  source: BuildingInstance,
+  belt: BuildingInstance
+): boolean {
+  const sourceDef = BUILDINGS[source.defId];
+  const beltDef = BUILDINGS[belt.defId];
+  if (!sourceDef || !beltDef || beltDef.isBridge || beltDef.isUnderground) return false;
+
+  const topology = getBeltTopology(state, belt);
+  if (topology.hasInputBeltFeed) return false;
+
+  const inputX = belt.x + DIR_DX[topology.inputFromDir];
+  const inputY = belt.y + DIR_DY[topology.inputFromDir];
+  const { w, h } = getRotatedFootprint(sourceDef, source.rotation);
+  return (
+    inputX >= source.x &&
+    inputX < source.x + w &&
+    inputY >= source.y &&
+    inputY < source.y + h
+  );
+}
+
+function hasAutomatedRoute(
+  state: GameState,
+  source: BuildingInstance,
+  destination: BuildingInstance,
+  itemId: ItemId
+): boolean {
+  if (footprintsAreAdjacent(source, destination) && canAcceptItem(destination, itemId)) {
+    return true;
+  }
+
+  const sourceDef = BUILDINGS[source.defId];
+  const destinationDef = BUILDINGS[destination.defId];
+  const distance = Math.hypot(source.x - destination.x, source.y - destination.y);
+  if (sourceDef?.category === 'storage' && canAcceptItem(destination, itemId)) {
+    if (destinationDef?.category === 'commercial' && distance <= 3) return true;
+    if (
+      destination.recipeId &&
+      distance <= 2.8 &&
+      RECIPE_MAP[destination.recipeId]?.inputs.some((input) => input.itemId === itemId)
+    ) {
+      return true;
+    }
+  }
+
+  return getLayoutCache(state).belts.some(
+    (belt) =>
+      isSourceConnectedToBelt(state, source, belt) &&
+      isBeltPathToBuilding(state, belt, destination, itemId)
+  );
+}
+
+function countBeltItemsInTransit(
+  state: GameState,
+  destination: BuildingInstance,
+  itemId: ItemId
+): number {
+  let count = 0;
+  for (const belt of getLayoutCache(state).belts) {
+    const itemCount = belt.beltItems.filter((item) => item.itemId === itemId).length;
+    if (itemCount > 0 && isBeltPathToBuilding(state, belt, destination, itemId)) {
+      count += itemCount;
+    }
+  }
+  return count;
+}
+
 interface TransportTask {
   from: BuildingInstance;
   to: BuildingInstance;
   itemId: ItemId;
+  qty: number;
   score: number;
 }
 
@@ -357,21 +474,57 @@ function findBestCourierTask(
   const buildings = getLayoutCache(state).completedNonInfra;
   const reservedPickup: Record<string, number> = {};
   const reservedDelivery: Record<string, number> = {};
+  const reservedDeliveryTotal: Record<string, number> = {};
+  const beltTransitCache = new Map<string, number>();
+  const automatedRouteCache = new Map<string, boolean>();
 
   for (const c of couriers) {
     if (!c.itemId) continue;
+    const qty = Math.max(1, c.qty || 1);
     if (c.phase === 'to_pickup') {
       const pk = `${c.fromBuildingId}__${c.itemId}`;
-      reservedPickup[pk] = (reservedPickup[pk] || 0) + c.qty;
+      reservedPickup[pk] = (reservedPickup[pk] || 0) + qty;
     }
     const dk = `${c.toBuildingId}__${c.itemId}`;
-    reservedDelivery[dk] = (reservedDelivery[dk] || 0) + c.qty;
+    reservedDelivery[dk] = (reservedDelivery[dk] || 0) + qty;
+    reservedDeliveryTotal[c.toBuildingId] =
+      (reservedDeliveryTotal[c.toBuildingId] || 0) + qty;
   }
+
+  const getBeltTransit = (destination: BuildingInstance, itemId: ItemId): number => {
+    const key = `${destination.id}__${itemId}`;
+    if (!beltTransitCache.has(key)) {
+      beltTransitCache.set(key, countBeltItemsInTransit(state, destination, itemId));
+    }
+    return beltTransitCache.get(key) || 0;
+  };
+  const hasAutomatedSupply = (
+    source: BuildingInstance,
+    destination: BuildingInstance,
+    itemId: ItemId
+  ): boolean => {
+    const key = `${source.id}__${destination.id}__${itemId}`;
+    if (!automatedRouteCache.has(key)) {
+      automatedRouteCache.set(key, hasAutomatedRoute(state, source, destination, itemId));
+    }
+    return automatedRouteCache.get(key) || false;
+  };
+  const getStorageSpace = (b: BuildingInstance): number => {
+    const def = BUILDINGS[b.defId];
+    if (!def) return 0;
+    const capacity = b.storageLimit || def.storageCapacity;
+    const stored = Object.values(b.storageInventory).reduce(
+      (total, amount) => total + (amount || 0),
+      0
+    );
+    return Math.max(0, capacity - stored - (reservedDeliveryTotal[b.id] || 0));
+  };
 
   // Collect potential destinations needing simple items
   interface NeedEntry {
     b: BuildingInstance;
     itemId: ItemId;
+    qty: number;
     priority: number; // higher = more urgent
   }
   const needs: NeedEntry[] = [];
@@ -386,8 +539,10 @@ function findBestCourierTask(
         const have =
           (b.inputInventory[def.powerFuelItem] || 0) +
           (reservedDelivery[`${b.id}__${def.powerFuelItem}`] || 0);
-        if (have < 10 && canAcceptItem(b, def.powerFuelItem)) {
-          needs.push({ b, itemId: def.powerFuelItem, priority: 100 - have * 4 });
+        const capacity = 30 - have;
+        const qty = Math.min(2, 10 - have, capacity);
+        if (qty > 0 && canAcceptItem(b, def.powerFuelItem)) {
+          needs.push({ b, itemId: def.powerFuelItem, qty, priority: 100 - have * 4 });
         }
       }
       continue;
@@ -401,10 +556,15 @@ function findBestCourierTask(
           const have =
             (b.inputInventory[inp.itemId] || 0) +
             (reservedDelivery[`${b.id}__${inp.itemId}`] || 0);
+          const storagePerItemCap = Math.max(
+            inp.qty * 6,
+            Math.max(12, Math.round((b.storageLimit || def.storageCapacity) * 0.5))
+          );
           const cap = Math.max(inp.qty * 3, 4);
-          if (have < cap && canAcceptItem(b, inp.itemId)) {
+          const qty = Math.min(2, cap - have, storagePerItemCap - have);
+          if (qty > 0 && canAcceptItem(b, inp.itemId)) {
             const urgency = have < inp.qty ? 95 : 70 - have * 5;
-            needs.push({ b, itemId: inp.itemId, priority: urgency });
+            needs.push({ b, itemId: inp.itemId, qty, priority: urgency });
           }
         }
       }
@@ -416,10 +576,16 @@ function findBestCourierTask(
         if (!SIMPLE_COURIER_ITEMS.has(itemId)) continue;
         const have =
           (b.storageInventory[itemId] || 0) + (reservedDelivery[`${b.id}__${itemId}`] || 0);
-        if (have < 10 && canAcceptItem(b, itemId)) {
-          const priority =
-            STORE_ONLY_RETAILERS[itemId] === b.defId ? 140 - have * 2 : 75 - have * 4;
-          needs.push({ b, itemId, priority });
+        const qty = Math.min(2, 10 - have, getStorageSpace(b));
+        if (qty > 0 && canAcceptItem(b, itemId)) {
+          const retailerPriority = STORE_RETAILER_ALLOWLIST[itemId]?.includes(b.defId);
+          const preferredRetailer = PREFERRED_STORE_RETAILERS[itemId] === b.defId;
+          const priority = preferredRetailer
+            ? 150 - have * 2
+            : retailerPriority
+              ? 140 - have * 2
+              : 75 - have * 4;
+          needs.push({ b, itemId, qty, priority });
         }
       }
       continue;
@@ -428,8 +594,9 @@ function findBestCourierTask(
     if (def.category === 'storage') {
       // Warehouses/silos accept surplus simple items from factories so extractors don't stall
       for (const itemId of SIMPLE_COURIER_ITEMS) {
-        if (canAcceptItem(b, itemId)) {
-          needs.push({ b, itemId, priority: 20 });
+        const qty = Math.min(2, getStorageSpace(b));
+        if (qty > 0 && canAcceptItem(b, itemId)) {
+          needs.push({ b, itemId, qty, priority: 20 });
         }
       }
     }
@@ -456,6 +623,9 @@ function findBestCourierTask(
 
       for (const n of needs) {
         if (n.itemId !== key || n.b.id === src.id) continue;
+        const beltInTransit = getBeltTransit(n.b, key);
+        const remainingNeed = n.qty - beltInTransit;
+        if (remainingNeed <= 0 || hasAutomatedSupply(src, n.b, key)) continue;
         // Avoid warehouse-to-warehouse ping-pong loops
         if (srcDef.category === 'storage' && BUILDINGS[n.b.defId]?.category === 'storage') continue;
         // Only haul to warehouse if producer has at least 2 items waiting (let adjacent factories grab first)
@@ -465,9 +635,11 @@ function findBestCourierTask(
         const carryDist = Math.hypot(dstCenter.cx - srcCenter.cx, dstCenter.cy - srcCenter.cy);
         if (carryDist > MAX_COURIER_DISTANCE) continue;
 
-        const score = n.priority - carryDist * 1.8 - walkToSrc * 0.6 + Math.min(avail, 6);
+        const qty = Math.min(2, remainingNeed, avail);
+        const score =
+          n.priority - carryDist * 1.8 - walkToSrc * 0.6 + Math.min(avail, 6) + (qty - 1) * 2;
         if (!best || score > best.score) {
-          best = { from: src, to: n.b, itemId: key, score };
+          best = { from: src, to: n.b, itemId: key, qty, score };
         }
       }
     }
@@ -608,9 +780,17 @@ export function stepCouriers(
           continue;
         }
 
-        // Pick up 1 unit
-        srcInv[c.itemId] = (srcInv[c.itemId] || 0) - 1;
+        const pickedQty = Math.min(
+          Math.max(1, Math.floor(c.qty || 1)),
+          Math.floor(srcInv[c.itemId] || 0)
+        );
+        if (pickedQty <= 0) {
+          couriers.splice(i, 1);
+          continue;
+        }
+        srcInv[c.itemId] = (srcInv[c.itemId] || 0) - pickedQty;
         if (srcInv[c.itemId]! <= 0) delete srcInv[c.itemId];
+        c.qty = pickedQty;
 
         const srcCenter = getBuildingCenter(src);
         const dstCenter = getBuildingCenter(dst);
@@ -626,7 +806,7 @@ export function stepCouriers(
         );
 
         if (deliveryPath.length < 2) {
-          srcInv[c.itemId] = (srcInv[c.itemId] || 0) + 1;
+          srcInv[c.itemId] = (srcInv[c.itemId] || 0) + pickedQty;
           couriers.splice(i, 1);
         } else {
           c.phase = 'carrying';
@@ -644,23 +824,28 @@ export function stepCouriers(
       } else {
         // Arrived at destination with carried item
         const dst = state.buildings[c.toBuildingId];
-        let delivered = false;
-        if (dst && c.itemId && canAcceptItem(dst, c.itemId)) {
-          delivered = insertItemIntoBuilding(dst, c.itemId, currentTick);
+        let deliveredQty = 0;
+        const cargoQty = Math.max(1, Math.floor(c.qty || 1));
+        if (dst && c.itemId) {
+          while (
+            deliveredQty < cargoQty &&
+            canAcceptItem(dst, c.itemId) &&
+            insertItemIntoBuilding(dst, c.itemId, currentTick)
+          ) {
+            deliveredQty++;
+          }
         }
 
-        if (!delivered && c.itemId) {
-          // Fallback: deposit into any nearby storage building or return to source so item is never lost
+        if (deliveredQty < cargoQty && c.itemId) {
           const src = state.buildings[c.fromBuildingId];
           if (src) {
             const srcInv = getSourceInventory(src);
             if (srcInv) {
-              srcInv[c.itemId] = (srcInv[c.itemId] || 0) + 1;
+              srcInv[c.itemId] = (srcInv[c.itemId] || 0) + cargoQty - deliveredQty;
             }
           }
-        } else if (delivered) {
-          movedCount++;
         }
+        movedCount += deliveredQty;
 
         // Courier finishes trip and returns home/retires
         couriers.splice(i, 1);
@@ -698,7 +883,7 @@ export function stepCouriers(
           fromBuildingId: task.from.id,
           toBuildingId: task.to.id,
           itemId: task.itemId,
-          qty: 1,
+          qty: task.qty,
           phase: 'to_pickup',
           progress: 0,
           waitTimer: 0.15,

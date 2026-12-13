@@ -6,7 +6,8 @@ import {
   FOOD_ITEMS,
   ITEM_LIST,
   ITEMS,
-  STORE_ONLY_RETAILERS,
+  STORE_RETAILER_ALLOWLIST,
+  PREFERRED_STORE_RETAILERS,
 } from '../data/items';
 import { RECIPE_MAP } from '../data/recipes';
 import { TECH_MAP, TECHNOLOGIES } from '../data/technologies';
@@ -337,7 +338,7 @@ export function sellItemFromMarket(
   itemId: ItemId,
   qtyToSell: number
 ): { sold: number; revenue: number } {
-  if (STORE_ONLY_RETAILERS[itemId] || qtyToSell <= 0) return { sold: 0, revenue: 0 };
+  if (STORE_RETAILER_ALLOWLIST[itemId] || qtyToSell <= 0) return { sold: 0, revenue: 0 };
   let remaining = qtyToSell;
   let sold = 0;
 
@@ -723,6 +724,13 @@ function updatePopulationAndServices(
       : residentsWithFoodAccess / Math.max(1, nextResident);
 
   const totalResidents = Math.max(1, Math.floor(pop.total));
+  const consumeRetailFood = (store: BuildingInstance, food: ItemId): void => {
+    store.storageInventory[food] = (store.storageInventory[food] || 0) - 1;
+    if (store.storageInventory[food]! <= 0) delete store.storageInventory[food];
+    foodSupplied++;
+    retailSales += (state.market[food]?.currentPrice || 20) * 1.1;
+  };
+
   for (let mealStep = prevMealStep; mealStep < currMealStep; mealStep++) {
     const residentIndex = mealStep % totalResidents;
     const household = households.find(
@@ -733,7 +741,22 @@ function updatePopulationAndServices(
       household?.stores ?? (houseCount === 0 ? foodRetailers.map(({ building }) => building) : []);
 
     let supplied = false;
+    for (const food of FOOD_ITEMS) {
+      const preferredRetailer = PREFERRED_STORE_RETAILERS[food];
+      if (!preferredRetailer) continue;
+      const preferredStore = stores.find(
+        (store) =>
+          store.defId === preferredRetailer && (store.storageInventory[food] || 0) > 0
+      );
+      if (!preferredStore) continue;
+
+      consumeRetailFood(preferredStore, food);
+      supplied = true;
+      break;
+    }
+
     for (const store of stores) {
+      if (supplied) break;
       const storeDef = BUILDINGS[store.defId];
       const food = FOOD_ITEMS.find(
         (itemId) =>
@@ -741,10 +764,7 @@ function updatePopulationAndServices(
       );
       if (!food) continue;
 
-      store.storageInventory[food] = (store.storageInventory[food] || 0) - 1;
-      if (store.storageInventory[food]! <= 0) delete store.storageInventory[food];
-      foodSupplied++;
-      retailSales += (state.market[food]?.currentPrice || 20) * 1.1;
+      consumeRetailFood(store, food);
       supplied = true;
       break;
     }
@@ -1467,7 +1487,7 @@ function stepEconomyAndProductionTick(
   for (const item of ITEM_LIST) {
     const m = state.market[item.id];
     if (!m) continue;
-    if (m.autoSell && !STORE_ONLY_RETAILERS[item.id]) {
+    if (m.autoSell && !STORE_RETAILER_ALLOWLIST[item.id]) {
       const stock = state.globalStock[item.id] || 0;
       if (stock > m.reserveQty) {
         const excess = Math.floor(stock - m.reserveQty);

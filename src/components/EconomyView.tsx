@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
-import { ITEM_LIST, STORE_ONLY_RETAILERS } from '../data/items';
-import { getBuildingName, getItemName } from '../i18n/gameContent';
+import { ITEM_LIST } from '../data/items';
+import { getItemName, getStoreRetailerNames } from '../i18n/gameContent';
 import { useI18n } from '../i18n/translations';
 import { AppLanguage, GameState, ItemDef, ItemId } from '../types/game';
 import { ItemIcon } from './ItemIcon';
@@ -40,7 +40,7 @@ const MarketItemRow = React.memo<MarketItemRowProps>(
   }) => {
     const { t } = useI18n();
     const deltaPct = Math.round(((currentPrice - item.basePrice) / item.basePrice) * 100);
-    const retailerId = STORE_ONLY_RETAILERS[item.id];
+    const retailerNames = getStoreRetailerNames(item.id, lang);
     return (
       <tr className="hover:bg-[#242E38]/50">
         <td className="py-2 px-3">
@@ -78,16 +78,16 @@ const MarketItemRow = React.memo<MarketItemRowProps>(
         <td className="py-2 px-3">
           <input
             type="checkbox"
-            checked={retailerId ? false : autoSell}
-            disabled={Boolean(retailerId)}
+            checked={retailerNames ? false : autoSell}
+            disabled={Boolean(retailerNames)}
             onChange={(e) => onToggleAutoSell(item.id, e.target.checked)}
             className="accent-[#86B88A] w-4 h-4 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
           />
         </td>
         <td className="py-2 px-3">
-          {retailerId ? (
+          {retailerNames ? (
             <span className="text-[11px] font-mono-num text-[#C49A57]">
-              {t('storeOnlyLabel').replace('{store}', getBuildingName(retailerId, lang))}
+              {t('storeOnlyLabel').replace('{store}', retailerNames)}
             </span>
           ) : (
             <div className="flex items-center gap-1.5">
