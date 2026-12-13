@@ -458,6 +458,7 @@ export interface PopulationState {
   happiness: number; // 0..100
   health: number; // 0..100
   foodSatisfaction: number; // 0..100
+  foodHappinessTimerSec?: number;
   waterSatisfaction: number; // 0..100
   goodsSatisfaction: number; // 0..100
   taxRate: number; // 0..0.3

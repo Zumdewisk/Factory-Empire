@@ -39,6 +39,7 @@ import { generateWorld } from './worldGen';
 
 export const SAVE_FORMAT_VERSION = EXPANSION_SAVE_VERSION;
 const FIXED_TICK_SEC = 0.2;
+const FOOD_HAPPINESS_DURATION_SEC = 45;
 
 function cloneObjectives(objs: QuestObjective[]): QuestObjective[] {
   return objs.map((o) => ({ ...o }));
@@ -148,6 +149,7 @@ export function createNewGameState(config: NewGameConfig): GameState {
       happiness: 75,
       health: 80,
       foodSatisfaction: 70,
+      foodHappinessTimerSec: 0,
       waterSatisfaction: 80,
       goodsSatisfaction: 50,
       taxRate: 0.1,
@@ -811,6 +813,14 @@ function updatePopulationAndServices(
     }
   }
 
+  const previousFoodHappinessTimer = Number.isFinite(pop.foodHappinessTimerSec)
+    ? Math.max(0, pop.foodHappinessTimerSec || 0)
+    : 0;
+  pop.foodHappinessTimerSec =
+    foodSupplied > 0
+      ? FOOD_HAPPINESS_DURATION_SEC
+      : Math.max(0, previousFoodHappinessTimer - dtSec);
+
   const mealCoverage = mealsDue > 0 ? foodSupplied / mealsDue : foodAccessRatio;
   const targetFoodSat = Math.max(0, Math.min(100, Math.min(foodAccessRatio, mealCoverage) * 100));
   const housingCapacity =
@@ -834,6 +844,8 @@ function updatePopulationAndServices(
   const employmentRatio = jobsAvailable === 0 ? 1 : Math.min(1, pop.total / jobsAvailable);
   const serviceBonus = Math.min(20, serviceCovered.health * 7 + serviceCovered.fire * 5 + serviceCovered.admin * 6);
   const taxPenalty = Math.max(0, (pop.taxRate - 0.1) * 120);
+  const effectiveFoodSatisfaction =
+    pop.foodHappinessTimerSec > 0 ? Math.max(pop.foodSatisfaction, 80) : pop.foodSatisfaction;
 
   const avgHousePollution =
     houseCount > 0 ? housePollutionTotal / houseCount : state.pollutionAvg || 0;
@@ -848,12 +860,12 @@ function updatePopulationAndServices(
     )
   );
 
-  const foodHappinessCap = 20 + pop.foodSatisfaction * 0.8;
+  const foodHappinessCap = 20 + effectiveFoodSatisfaction * 0.8;
   const targetHappiness = Math.max(
     10,
     Math.min(
       foodHappinessCap,
-      pop.foodSatisfaction * 0.35 +
+      effectiveFoodSatisfaction * 0.35 +
         pop.waterSatisfaction * 0.25 +
         pop.goodsSatisfaction * 0.15 +
         employmentRatio * 15 +
