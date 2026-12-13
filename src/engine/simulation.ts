@@ -23,6 +23,7 @@ import {
 import { stepCouriers } from './courier';
 import { discoverMineral, isExpansionDeposit } from './landExpansion';
 import { stepBeltsMotion, stepBuildingTransfers, stepLogistics } from './logistics';
+import { COURIER_JOB_ID, getCourierJobCapacity } from './workforce';
 import {
   detectExpansionDepositUnderFootprint,
   getMachineSpeedMultiplier,
@@ -142,6 +143,7 @@ export function createNewGameState(config: NewGameConfig): GameState {
       housingCapacity: 4,
       employed: 1,
       jobsAvailable: 1,
+      courierWorkers: 0,
       unemployed: 3,
       happiness: 75,
       health: 80,
@@ -446,7 +448,8 @@ export function getJobPriorityOrder(
   jobDefIds: readonly string[]
 ): string[] {
   const activeJobTypes = [...new Set(jobDefIds)].filter(
-    (defId) => (BUILDINGS[defId]?.workersRequired || 0) > 0
+    (defId) =>
+      defId === COURIER_JOB_ID || (BUILDINGS[defId]?.workersRequired || 0) > 0
   );
   const activeSet = new Set(activeJobTypes);
   const ordered: string[] = [];
@@ -457,7 +460,8 @@ export function getJobPriorityOrder(
   const remaining = activeJobTypes.filter((defId) => !ordered.includes(defId));
   remaining.sort(
     (a, b) =>
-      getWorkplacePriority(BUILDINGS[a]) - getWorkplacePriority(BUILDINGS[b]) ||
+      (a === COURIER_JOB_ID ? 4 : getWorkplacePriority(BUILDINGS[a])) -
+        (b === COURIER_JOB_ID ? 4 : getWorkplacePriority(BUILDINGS[b])) ||
       a.localeCompare(b)
   );
   return [...ordered, ...remaining];
@@ -509,6 +513,8 @@ export function syncBuildingStaffAndHousing(state: GameState): void {
   const pop = state.population;
   pop.housingCapacity = housingCapacity;
   const residents = Math.min(housingCapacity, Math.floor(pop.total));
+  const courierJobCapacity = getCourierJobCapacity(pop.total);
+  jobsAvailable += courierJobCapacity;
 
   // Fill houses strictly step-by-step in build order: no new house starts filling until the previous one is full
   if (houses.length > 0) {
@@ -524,28 +530,46 @@ export function syncBuildingStaffAndHousing(state: GameState): void {
   // Fill higher-priority job types first, grouping workers by building type priority.
   const totalEmployed = Math.min(residents, jobsAvailable);
   pop.jobsAvailable = jobsAvailable;
-  const jobTypeOrder = getJobPriorityOrder(
-    state,
-    workplaces.map((workplace) => workplace.b.defId)
-  );
-  const jobTypePriority = new Map(jobTypeOrder.map((defId, index) => [defId, index]));
-  const orderedWorkplaces = [...workplaces].sort(
-    (a, b) =>
-      (jobTypePriority.get(a.b.defId) ?? Number.MAX_SAFE_INTEGER) -
-        (jobTypePriority.get(b.b.defId) ?? Number.MAX_SAFE_INTEGER) ||
-      getBuildingNumericId(a.b.id) - getBuildingNumericId(b.b.id)
-  );
+  const workplaceGroups = new Map<
+    string,
+    { defId: string; required: number; workplaces: typeof workplaces; assigned: number }
+  >();
+  for (const workplace of workplaces) {
+    let group = workplaceGroups.get(workplace.b.defId);
+    if (!group) {
+      group = { defId: workplace.b.defId, required: 0, workplaces: [], assigned: 0 };
+      workplaceGroups.set(workplace.b.defId, group);
+    }
+    group.required += workplace.req;
+    group.workplaces.push(workplace);
+  }
+  workplaceGroups.set(COURIER_JOB_ID, {
+    defId: COURIER_JOB_ID,
+    required: courierJobCapacity,
+    workplaces: [],
+    assigned: 0,
+  });
+  const jobTypeOrder = getJobPriorityOrder(state, [...workplaceGroups.keys()]);
+  const orderedJobGroups = jobTypeOrder.map((defId) => workplaceGroups.get(defId)!);
   let remainingWorkers = totalEmployed;
-  for (const workplace of orderedWorkplaces) {
-    workplace.b.assignedWorkers = Math.min(workplace.req, remainingWorkers);
-    remainingWorkers -= workplace.b.assignedWorkers;
+  pop.courierWorkers = 0;
+  for (const group of orderedJobGroups) {
+    group.assigned = Math.min(group.required, remainingWorkers);
+    remainingWorkers -= group.assigned;
+    if (group.defId === COURIER_JOB_ID) {
+      pop.courierWorkers = group.assigned;
+      continue;
+    }
+    let workersForType = group.assigned;
+    for (const workplace of group.workplaces.sort(
+      (a, b) => getBuildingNumericId(a.b.id) - getBuildingNumericId(b.b.id)
+    )) {
+      workplace.b.assignedWorkers = Math.min(workplace.req, workersForType);
+      workersForType -= workplace.b.assignedWorkers;
+    }
   }
 
-  const actuallyEmployed = workplaces.reduce(
-    (total, workplace) =>
-      total + Math.max(0, Math.min(workplace.req, workplace.b.assignedWorkers || 0)),
-    0
-  );
+  const actuallyEmployed = totalEmployed - remainingWorkers;
   pop.employed = actuallyEmployed;
   pop.unemployed = Math.max(0, residents - actuallyEmployed);
 
@@ -553,15 +577,24 @@ export function syncBuildingStaffAndHousing(state: GameState): void {
     b: house.b,
     remaining: house.b.assignedResidents ?? 0,
   }));
-  for (const workplace of orderedWorkplaces) {
-    let remainingWorkers = Math.max(0, workplace.b.assignedWorkers || 0);
+  const assignHouseholdWorkers = (workplaceId: string, count: number) => {
+    let remaining = count;
     for (const household of residentCapacity) {
-      if (remainingWorkers <= 0) break;
-      const assigned = Math.min(household.remaining, remainingWorkers);
+      if (remaining <= 0) break;
+      const assigned = Math.min(household.remaining, remaining);
       if (assigned <= 0) continue;
-      household.b.residentWorkAssignments![workplace.b.id] = assigned;
+      household.b.residentWorkAssignments![workplaceId] = assigned;
       household.remaining -= assigned;
-      remainingWorkers -= assigned;
+      remaining -= assigned;
+    }
+  };
+  for (const group of orderedJobGroups) {
+    if (group.defId === COURIER_JOB_ID) {
+      assignHouseholdWorkers(COURIER_JOB_ID, group.assigned);
+      continue;
+    }
+    for (const workplace of group.workplaces) {
+      assignHouseholdWorkers(workplace.b.id, workplace.b.assignedWorkers || 0);
     }
   }
 }
@@ -1435,6 +1468,8 @@ function stepEconomyAndProductionTick(
       }
     }
   }
+
+  totalWages += (state.population.courierWorkers || 0) * 1.8 * (dtSec / 60);
 
   // Passive research contribution from thriving population
   const popRP = state.population.total * 0.08;

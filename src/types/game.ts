@@ -453,6 +453,7 @@ export interface PopulationState {
   housingCapacity: number;
   employed: number;
   jobsAvailable: number;
+  courierWorkers?: number;
   unemployed: number;
   happiness: number; // 0..100
   health: number; // 0..100

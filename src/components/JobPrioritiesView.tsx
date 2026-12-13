@@ -4,6 +4,7 @@ import { BUILDINGS } from '../data/buildings';
 import { getBuildingName } from '../i18n/gameContent';
 import { useI18n } from '../i18n/translations';
 import { getJobPriorityOrder } from '../engine/simulation';
+import { COURIER_JOB_ID, getCourierJobCapacity } from '../engine/workforce';
 import { GameState } from '../types/game';
 
 interface JobPrioritiesViewProps {
@@ -29,6 +30,11 @@ export const JobPrioritiesView: React.FC<JobPrioritiesViewProps> = ({
     counts.required += def.workersRequired;
     jobCounts.set(building.defId, counts);
   }
+  const courierCapacity = getCourierJobCapacity(state.population.total);
+  jobCounts.set(COURIER_JOB_ID, {
+    assigned: Math.max(0, Math.min(courierCapacity, Math.floor(state.population.courierWorkers || 0))),
+    required: courierCapacity,
+  });
   const jobOrder = getJobPriorityOrder(state, [...jobCounts.keys()]);
 
   const moveJob = (index: number, direction: -1 | 1) => {
@@ -60,7 +66,8 @@ export const JobPrioritiesView: React.FC<JobPrioritiesViewProps> = ({
             <div className="divide-y divide-[#35414B] border-y border-[#35414B]">
               {jobOrder.map((defId, index) => {
                 const counts = jobCounts.get(defId)!;
-                const name = getBuildingName(defId, lang);
+                const name =
+                  defId === COURIER_JOB_ID ? t('courierJobName') : getBuildingName(defId, lang);
                 return (
                   <div key={defId} className="flex items-center gap-3 py-2.5">
                     <span className="w-6 text-center font-mono-num text-xs text-[#687580]">

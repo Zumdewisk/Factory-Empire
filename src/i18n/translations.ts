@@ -408,6 +408,7 @@ export const TRANSLATIONS = {
     jobPriorityTitle: 'Workforce Priorities',
     jobPriorityDescription:
       'Workers fill higher-ranked job types first. Identical workplaces are grouped together.',
+    courierJobName: 'Courier',
     noPrioritizableJobs: 'No completed workplaces with jobs to prioritize.',
     moveJobUp: 'Move job up',
     moveJobDown: 'Move job down',
@@ -1038,6 +1039,7 @@ export const TRANSLATIONS = {
     jobPriorityTitle: 'Arbetsprioritering',
     jobPriorityDescription:
       'Arbetskraft fyller jobbtyper högre upp först. Identiska arbetsplatser grupperas tillsammans.',
+    courierJobName: 'Kurir',
     noPrioritizableJobs: 'Inga färdigbyggda arbetsplatser att prioritera.',
     moveJobUp: 'Flytta jobb upp',
     moveJobDown: 'Flytta jobb ner',

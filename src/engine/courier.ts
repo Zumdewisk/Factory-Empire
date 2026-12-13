@@ -15,6 +15,7 @@ import {
 } from './logistics';
 import { getRotatedFootprint, getTile } from './placement';
 import { getLayoutCache } from './stateCache';
+import { getCourierJobCapacity } from './workforce';
 
 /**
  * Simple early-game, raw, agricultural, and basic staple items that city residents
@@ -715,8 +716,11 @@ export function stepCouriers(
   let movedCount = 0;
 
   // Max active couriers scales with city population, capped to keep simulation light & visual
-  const popTotal = Math.floor(state.population.total);
-  const maxCouriers = Math.min(16, Math.max(1, Math.floor(popTotal / 3)));
+  const courierCapacity = getCourierJobCapacity(state.population.total);
+  const staffedCouriers = Number.isFinite(state.population.courierWorkers)
+    ? Math.max(0, Math.floor(state.population.courierWorkers || 0))
+    : courierCapacity;
+  const maxCouriers = Math.min(courierCapacity, staffedCouriers);
 
   // 1. Advance existing couriers
   if (dtSec > 0) for (let i = couriers.length - 1; i >= 0; i--) {

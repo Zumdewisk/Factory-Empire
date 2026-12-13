@@ -19,6 +19,7 @@ import { BUILDINGS } from '../data/buildings';
 import { ITEM_LIST, ITEMS } from '../data/items';
 import { getRecipesForBuilding, RECIPE_MAP } from '../data/recipes';
 import { getBuildingDiagnostic } from '../engine/diagnostics';
+import { COURIER_JOB_ID } from '../engine/workforce';
 import {
   getMachinePowerMultiplier,
   getMachineSpeedMultiplier,
@@ -367,12 +368,20 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const isHousehold = def.category === 'residential' || (def.housingCapacity ?? 0) > 0;
   const residentWorkplaces = Object.entries(b.residentWorkAssignments ?? {})
     .map(([workplaceId, residentCount]) => ({
+      workplaceId,
       workplace: state.buildings[workplaceId],
+      workplaceName:
+        workplaceId === COURIER_JOB_ID
+          ? t('courierJobName')
+          : state.buildings[workplaceId]
+            ? getBuildingName(state.buildings[workplaceId].defId, lang)
+            : '',
       residentCount,
     }))
     .filter(
-      (assignment): assignment is { workplace: BuildingInstance; residentCount: number } =>
-        Boolean(assignment.workplace && assignment.residentCount > 0)
+      (assignment) =>
+        assignment.residentCount > 0 &&
+        (assignment.workplaceId === COURIER_JOB_ID || Boolean(assignment.workplace))
     );
   const workingResidentCount = residentWorkplaces.reduce(
     (total, assignment) => total + assignment.residentCount,
@@ -659,15 +668,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     {t('noWorkingResidents')}
                   </div>
                 ) : (
-                  residentWorkplaces.map(({ workplace, residentCount }) => {
+                  residentWorkplaces.map(({ workplaceId, workplaceName, residentCount }) => {
                     return (
                       <div
-                        key={workplace.id}
+                        key={workplaceId}
                         className="flex items-center justify-between gap-2 bg-[#171D24] border border-[#35414B] rounded-sm px-2.5 py-2 text-xs"
                       >
-                        <span className="truncate text-[#E5E9EC]">
-                          {getBuildingName(workplace.defId, lang)}
-                        </span>
+                        <span className="truncate text-[#E5E9EC]">{workplaceName}</span>
                         <span className="font-mono-num shrink-0 text-[#86B88A]">
                           {residentCount}
                         </span>
