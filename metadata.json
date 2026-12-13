@@ -1,0 +1,8 @@
+{
+  "name": "Factory Empire",
+  "description": "Play Factory Empire, a free online factory building and management game. Build production lines, automate machines, discover resources and expand your industrial empire.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

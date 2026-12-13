@@ -1,0 +1,1401 @@
+# MASTER PROMPT: FACTORY EMPIRE
+## Complete Advanced Land Expansion, New Minerals, Industrial Machinery & Production Chains Update
+
+You are working on my existing game, Factory Empire. I want you to implement a major new update that introduces an advanced land expansion system, entirely new mineral resources, new industrial machines, advanced production chains, and new high-value products.
+
+This is an implementation task. You must modify the actual existing game project, not simply describe how the features could work.
+
+**IMPORTANT: Preserve the existing game. Do not rebuild it from scratch. Do not remove, replace, simplify, or break existing functionality.**
+
+The update should feel like a natural extension of Factory Empire. All new systems must integrate with the existing economy, machines, resources, inventory, map, transport systems, user interface, and save system.
+
+---
+
+# PART 1. FIRST ANALYZE THE EXISTING PROJECT
+
+Before writing or changing any code, inspect the entire existing project sufficiently to understand its architecture.
+
+Identify:
+
+1. Which programming languages and frameworks the game uses.
+2. How the current map is generated and rendered.
+3. How the player purchases and owns land.
+4. How machine placement works.
+5. How existing machines process resources.
+6. How production recipes are defined.
+7. How resources are stored and transferred.
+8. How transport belts and other transportation systems work.
+9. How the economy, money, and selling system work.
+10. How machine upgrades work.
+11. How the user interface is structured.
+12. How game progress is saved and loaded.
+13. How the game handles offline or automatic production, if supported.
+14. How the current game handles collision, placement restrictions, and map boundaries.
+
+Use the existing architecture wherever possible.
+
+Do not create a second independent economy, inventory, machine system, or save system.
+
+All new functionality must use the existing systems or extend them in a compatible way.
+
+Before implementation, establish which existing files need modifications and which new files are necessary.
+
+Do not unnecessarily reorganize or rename existing files.
+
+## Compatibility requirements
+
+- Existing save files must continue working.
+- Existing machines must retain their current functionality.
+- Existing resources must remain available.
+- Existing production recipes must not change unless absolutely necessary.
+- Existing player progress must not reset.
+- Existing map areas must remain unchanged.
+- Existing machine IDs and resource IDs must remain valid.
+- Players with older save files must automatically receive the new expansion functionality.
+- Missing new properties in older saves must receive safe default values.
+
+If the game currently has a versioned save system, extend it using the existing approach.
+
+---
+
+# PART 2. NEW LAND EXPANSION SYSTEM
+
+## 2.1 Core functionality
+
+Introduce a system that allows players to purchase additional land outside their original starting area.
+
+The new land must physically expand the playable map.
+
+It must not simply be a separate menu or an isolated screen.
+
+Players should see the additional land directly connected to the existing game world.
+
+The player should be able to:
+
+- Move around the expanded map.
+- Zoom and pan across the expanded world.
+- Purchase individual land plots.
+- Build machines on purchased land.
+- Place transport belts between connected production areas.
+- Extract new minerals from deposits.
+- Connect new production areas to existing factories.
+- Build large industrial production facilities.
+
+Purchased land must remain permanently owned by the player.
+
+## 2.2 Land plot structure
+
+Divide the expansion areas into individual purchasable plots.
+
+Each plot should contain:
+
+- A unique plot ID.
+- A defined position on the map.
+- A purchase price.
+- A biome or terrain type.
+- One or more mineral deposits.
+- A list of available building positions.
+- A purchased or locked status.
+- A possible connection to neighboring plots.
+
+Use a consistent grid system compatible with the existing map.
+
+If the existing game uses another coordinate system, adapt the implementation rather than introducing an incompatible one.
+
+## 2.3 Expansion progression
+
+Create four major expansion regions.
+
+The regions must unlock progressively.
+
+The first expansion should be relatively expensive but achievable after the player has developed their original factory.
+
+Later expansions should require increasingly large investments.
+
+Use the following as initial balancing values. Make prices configurable so they can be adjusted later.
+
+| Region | Name | Initial purchase price |
+|---|---|---:|
+| 1 | Copper Highlands | $250,000 |
+| 2 | Azure Caverns | $1,500,000 |
+| 3 | Obsidian Basin | $8,000,000 |
+| 4 | Nova Frontier | $40,000,000 |
+
+These prices represent initial suggested values. Integrate them into the existing economy and adjust only if necessary to maintain reasonable progression.
+
+## 2.4 Individual plot prices
+
+Within each region, individual plots should also have purchase costs.
+
+For example:
+
+- First plot: $250,000.
+- Second plot: $325,000.
+- Third plot: $425,000.
+- Fourth plot: $550,000.
+
+Later plots should generally cost more than earlier plots.
+
+The price should depend on the region and its economic value.
+
+Do not make every plot in a region cost exactly the same amount.
+
+## 2.5 Locked land appearance
+
+Locked land should be visible before purchase.
+
+Show:
+
+- The terrain behind the locked area.
+- A clear locked overlay.
+- The purchase price.
+- The region name.
+- A short description.
+- The resources available in that plot.
+
+When the player clicks a locked plot, open an information window.
+
+Example:
+
+COPPER HIGHLANDS
+
+Land expansion available.
+
+Purchase price: $250,000.
+
+Available resources:
+- Copperite.
+- Ferronite.
+- Sulfurite.
+
+[Purchase Land]
+
+If the player has insufficient money, clearly explain how much additional money is needed.
+
+After a successful purchase:
+
+1. Deduct the money.
+2. Mark the plot as permanently owned.
+3. Remove the locked overlay.
+4. Reveal the terrain and mineral deposits.
+5. Enable building placement.
+6. Update the expansion interface.
+7. Save the new ownership state.
+
+Prevent double purchases and negative balances.
+
+---
+
+# PART 3. NEW REGIONS AND UNIQUE MINERAL RESOURCES
+
+IMPORTANT: All new minerals must be original fictional materials designed specifically for Factory Empire.
+
+Do not use Minecraft textures, Minecraft ore names, Minecraft block designs, or Minecraft-style visual assets.
+
+Create a unique industrial science-fiction visual identity.
+
+Each mineral needs:
+
+- A unique resource ID.
+- A display name.
+- A unique icon.
+- A unique 3D or 2D visual appearance matching the game's rendering system.
+- A distinct color.
+- A rarity classification.
+- A base selling value.
+- A description.
+- A list of possible production recipes.
+- A specific region where it can be found.
+
+The resources must be visually distinguishable from each other.
+
+## 3.1 Region 1: Copper Highlands
+
+Visual identity:
+
+A rocky industrial landscape with reddish mineral deposits, dark stone formations, exposed geological layers, and scattered sulfur deposits.
+
+Available minerals:
+
+### Copperite
+
+- Color: Metallic orange and copper red.
+- Rarity: Common within the region.
+- Function: Primary electrical and conductive material.
+- Uses: Electrical components, circuit boards, energy systems.
+
+### Ferronite
+
+- Color: Dark metallic grey.
+- Rarity: Common.
+- Function: Structural industrial metal.
+- Uses: Reinforced alloys, machine frames, robotic components.
+
+### Sulfurite
+
+- Color: Yellow with a crystalline texture.
+- Rarity: Uncommon.
+- Function: Chemical processing material.
+- Uses: Chemical compounds, batteries, energy cells.
+
+## 3.2 Region 2: Azure Caverns
+
+Visual identity:
+
+A deep underground mineral landscape with blue crystal formations, turquoise mineral deposits, dark cave walls, and glowing geological formations.
+
+Available minerals:
+
+### Azurite
+
+- Color: Deep blue with metallic reflections.
+- Rarity: Common.
+- Function: Advanced electronic material.
+- Uses: Electronic components and advanced circuitry.
+
+### Crystallis
+
+- Color: Turquoise with internal light refraction.
+- Rarity: Uncommon.
+- Function: Energy storage and crystal technology.
+- Uses: Energy cells, power systems, advanced reactors.
+
+### Cobaltite
+
+- Color: Metallic blue-purple.
+- Rarity: Uncommon.
+- Function: Advanced industrial metal.
+- Uses: High-performance alloys, batteries, and robotics.
+
+## 3.3 Region 3: Obsidian Basin
+
+Visual identity:
+
+A dark volcanic landscape with black mineral formations, glowing cracks, unusual metallic deposits, and high-temperature industrial terrain.
+
+Available minerals:
+
+### Voltarite
+
+- Color: Yellow-green with an electrical visual effect.
+- Rarity: Rare.
+- Function: Advanced energy generation.
+- Uses: Energy systems, fusion technology.
+
+### Obsidianite
+
+- Color: Deep black with reflective metallic surfaces.
+- Rarity: Uncommon.
+- Function: Heat-resistant industrial material.
+- Uses: Advanced machine components and industrial construction.
+
+### Aurorite
+
+- Color: Gold with pink and orange reflections.
+- Rarity: Rare.
+- Function: Advanced conductive material.
+- Uses: Quantum electronics and high-value technology.
+
+## 3.4 Region 4: Nova Frontier
+
+Visual identity:
+
+An advanced and unusual geological environment with bright mineral formations, metallic rock surfaces, and rare glowing deposits.
+
+Available minerals:
+
+### Novarium
+
+- Color: Bright silver-blue.
+- Rarity: Very rare.
+- Function: Advanced technological material.
+- Uses: Quantum technology and advanced industrial components.
+
+### Stellarium
+
+- Color: Silver with a metallic crystalline structure.
+- Rarity: Very rare.
+- Function: High-performance structural material.
+- Uses: Advanced machinery and robotics.
+
+### Xenocrystal
+
+- Color: Purple with a luminous internal structure.
+- Rarity: Extremely rare.
+- Function: High-energy crystal material.
+- Uses: Fusion cores, advanced reactors, and endgame products.
+
+---
+
+# PART 4. MINERAL DEPOSITS AND EXTRACTION
+
+Each mineral must exist physically in the expanded world as a mineable deposit.
+
+Do not simply add resources to the player's inventory when they purchase land.
+
+The player must build extraction machinery.
+
+## 4.1 Mineral deposit system
+
+Each deposit should have:
+
+- Mineral type.
+- Remaining resource quantity, if depletion is supported.
+- Production potential.
+- Extraction difficulty.
+- Visual representation.
+- Deposit size.
+- Extraction status.
+
+Different deposits should have different sizes and production capacities.
+
+Rare deposits should generally be smaller or harder to exploit.
+
+## 4.2 Advanced Ore Extractor
+
+Create a new machine called Advanced Ore Extractor.
+
+Purpose: Extract raw minerals directly from mineral deposits.
+
+Behavior:
+
+1. The player selects the machine.
+2. The player places it on a valid mineral deposit.
+3. The machine identifies the deposit type.
+4. The machine begins extracting the corresponding mineral.
+5. Raw ore is added to the machine's output inventory.
+6. The player can connect transport belts to its output.
+
+Example:
+
+Copperite deposit → Advanced Ore Extractor → Raw Copperite Ore.
+
+Initial specifications:
+
+- Production: 5 ore per 10 seconds.
+- Electricity consumption: 20 units per second, adapted to the game's existing electricity system.
+- Output storage: 100 units.
+- Upgrade levels: 5.
+
+The machine must not extract a different mineral from the deposit.
+
+If the player places it on invalid terrain, display an appropriate error.
+
+## 4.3 Industrial Crusher
+
+Purpose: Break raw ore into smaller fragments.
+
+Example:
+
+Raw Copperite Ore → Industrial Crusher → Copperite Fragments.
+
+Initial specifications:
+
+- Input: 5 raw ores.
+- Output: 5 fragments.
+- Processing time: 5 seconds.
+- Electricity consumption: 10 units per second.
+- Input storage: 100.
+- Output storage: 100.
+
+## 4.4 Ore Separator
+
+Purpose: Separate valuable mineral material from waste.
+
+Example:
+
+Copperite Fragments → Ore Separator → Copperite Concentrate + Industrial Waste.
+
+Initial recipe:
+
+- Input: 10 Copperite Fragments.
+- Output: 7 Copperite Concentrate.
+- Output: 3 Industrial Waste.
+- Processing time: 8 seconds.
+
+Create appropriate recipes for the other minerals.
+
+The waste material should be handled using the existing inventory and transportation systems.
+
+Industrial Waste should be a secondary material. It may be sold cheaply or used in future recycling systems.
+
+---
+
+# PART 5. ADVANCED PROCESSING MACHINES
+
+Create an entirely new group of processing machines.
+
+These machines should form the foundation of the new production chains.
+
+## 5.1 Advanced Smelter
+
+Purpose: Transform concentrated mineral materials into pure metals.
+
+The machine must accept only compatible metal concentrates.
+
+Recipes:
+
+| Input | Processing time | Output |
+|---|---:|---|
+| 10 Copperite Concentrate | 10 sec | 7 Pure Copperite |
+| 10 Ferronite Concentrate | 12 sec | 7 Pure Ferronite |
+| 10 Cobaltite Concentrate | 15 sec | 6 Pure Cobaltite |
+| 10 Obsidianite Concentrate | 15 sec | 7 Pure Obsidianite |
+| 10 Stellarium Concentrate | 25 sec | 5 Pure Stellarium |
+
+The machine should produce a small amount of industrial slag as a secondary output.
+
+Requirements:
+
+- Electricity.
+- Compatible input materials.
+- Available output capacity.
+
+Provide a recipe selection interface.
+
+The player should be able to choose which material the smelter processes.
+
+## 5.2 Chemical Refinery
+
+Purpose: Process chemical and sulfur-based materials.
+
+Recipes:
+
+| Input | Processing time | Output |
+|---|---:|---|
+| 10 Sulfurite Concentrate | 12 sec | 6 Sulfur Compound |
+| 5 Sulfur Compound + 5 Pure Copperite | 10 sec | 8 Conductive Solution |
+| 8 Sulfur Compound + 4 Pure Cobaltite | 15 sec | 5 Advanced Electrolyte |
+
+The Chemical Refinery should be a required component in advanced battery production.
+
+## 5.3 Crystal Processor
+
+Purpose: Transform raw crystals into refined crystal materials.
+
+Recipes:
+
+| Input | Processing time | Output |
+|---|---:|---|
+| 10 Crystallis Concentrate | 15 sec | 6 Refined Crystallis |
+| 10 Azurite Concentrate | 12 sec | 7 Refined Azurite |
+| 10 Voltarite Concentrate | 20 sec | 5 Refined Voltarite |
+| 10 Aurorite Concentrate | 25 sec | 5 Refined Aurorite |
+| 10 Xenocrystal Concentrate | 35 sec | 4 Pure Xenocrystal |
+
+The machine must use unique visual effects depending on the material being processed.
+
+For example, Crystallis should produce turquoise light effects.
+
+Xenocrystal should have a distinctive purple visual effect.
+
+---
+
+# PART 6. ADVANCED COMPONENT MANUFACTURING
+
+The next stage must combine materials from different production chains.
+
+These machines are essential because they transform raw materials into valuable intermediate products.
+
+## 6.1 Electronic Fabricator
+
+Purpose: Manufacture electronic components.
+
+Recipes:
+
+### Basic Advanced Circuit Board
+
+Inputs:
+- 5 Pure Copperite.
+- 3 Refined Azurite.
+- 2 Conductive Solution.
+
+Processing time: 15 seconds.
+
+Output:
+- 2 Advanced Circuit Boards.
+
+### Quantum Circuit Board
+
+Inputs:
+- 5 Pure Copperite.
+- 4 Refined Aurorite.
+- 3 Refined Azurite.
+
+Processing time: 30 seconds.
+
+Output:
+- 1 Quantum Circuit Board.
+
+## 6.2 Alloy Foundry
+
+Purpose: Combine metals into stronger industrial materials.
+
+Recipes:
+
+### Reinforced Alloy
+
+Inputs:
+- 5 Pure Ferronite.
+- 3 Pure Cobaltite.
+
+Processing time: 15 seconds.
+
+Output:
+- 4 Reinforced Alloy.
+
+### Advanced Alloy
+
+Inputs:
+- 4 Pure Stellarium.
+- 4 Pure Obsidianite.
+- 2 Pure Ferronite.
+
+Processing time: 30 seconds.
+
+Output:
+- 3 Advanced Alloy.
+
+## 6.3 Energy Cell Manufacturer
+
+Purpose: Produce advanced energy storage components.
+
+Recipe:
+
+### High-Capacity Energy Cell
+
+Inputs:
+- 4 Refined Crystallis.
+- 3 Advanced Electrolyte.
+- 3 Pure Copperite.
+
+Processing time: 25 seconds.
+
+Output:
+- 2 High-Capacity Energy Cells.
+
+Recipe:
+
+### Voltarite Energy Cell
+
+Inputs:
+- 4 Refined Voltarite.
+- 4 Advanced Electrolyte.
+- 2 Refined Aurorite.
+
+Processing time: 40 seconds.
+
+Output:
+- 1 Voltarite Energy Cell.
+
+---
+
+# PART 7. FINAL PRODUCT MANUFACTURING
+
+Introduce expensive endgame products.
+
+These products must require multiple intermediate materials.
+
+They should represent the player's progress through the entire expansion system.
+
+## 7.1 Quantum Assembly Plant
+
+Purpose: Produce advanced processors.
+
+Recipe:
+
+Inputs:
+- 2 Advanced Circuit Boards.
+- 2 High-Capacity Energy Cells.
+- 2 Advanced Alloy.
+- 1 Refined Aurorite.
+
+Processing time: 60 seconds.
+
+Output:
+- 1 Quantum Processor.
+
+## 7.2 Fusion Core Factory
+
+Purpose: Produce advanced industrial energy cores.
+
+Recipe:
+
+Inputs:
+- 5 Refined Voltarite.
+- 3 Pure Xenocrystal.
+- 2 Quantum Circuit Boards.
+- 3 Voltarite Energy Cells.
+
+Processing time: 90 seconds.
+
+Output:
+- 1 Fusion Core.
+
+## 7.3 Robotics Assembly Plant
+
+Purpose: Manufacture industrial robots.
+
+Recipe:
+
+Inputs:
+- 3 Advanced Alloy.
+- 2 Quantum Processors.
+- 2 High-Capacity Energy Cells.
+- 2 Pure Stellarium.
+
+Processing time: 75 seconds.
+
+Output:
+- 1 Industrial Robot.
+
+## 7.4 Advanced Reactor Factory
+
+Purpose: Manufacture high-value power generation equipment.
+
+Recipe:
+
+Inputs:
+- 2 Fusion Cores.
+- 4 Pure Stellarium.
+- 3 Advanced Circuit Boards.
+- 2 Pure Xenocrystal.
+
+Processing time: 120 seconds.
+
+Output:
+- 1 Advanced Reactor.
+
+All recipes must be configurable in a centralized recipe system.
+
+Do not hardcode recipes separately into every machine's logic.
+
+---
+
+# PART 8. COMPLETE PRODUCTION CHAIN SYSTEM
+
+This is one of the most important parts of the update.
+
+The production chains must work automatically.
+
+The player should be able to connect extraction machines, processing machines, and final manufacturing machines using the existing transportation system.
+
+Create a dependency system that understands which resources each machine needs.
+
+Example:
+
+Advanced Ore Extractor
+→ Industrial Crusher
+→ Ore Separator
+→ Advanced Smelter
+→ Electronic Fabricator
+→ Quantum Assembly Plant
+→ Quantum Processor.
+
+The same applies to the other resources.
+
+## 8.1 Multiple input support
+
+Many advanced machines need multiple different resources.
+
+The Electronic Fabricator, for example, needs:
+
+- Pure Copperite.
+- Refined Azurite.
+- Conductive Solution.
+
+The machine must wait until all required materials are available.
+
+Once all ingredients are available:
+
+1. Remove the required quantities from the input inventory.
+2. Start the production timer.
+3. Display production progress.
+4. Complete the recipe.
+5. Add the finished products to the output inventory.
+6. Continue production if more ingredients are available.
+
+If one ingredient is missing, display exactly which ingredient is missing and how much is required.
+
+## 8.2 Production status
+
+Every machine must have a clear status.
+
+Possible statuses:
+
+- Running.
+- Waiting for materials.
+- Output full.
+- No electricity.
+- No valid input.
+- No connected transport.
+- Disabled.
+- Deposit depleted, if resource depletion is implemented.
+
+Show the current production progress visually.
+
+## 8.3 Production statistics
+
+Display:
+
+- Input per minute.
+- Output per minute.
+- Electricity consumption.
+- Current production cycle.
+- Inventory quantity.
+- Maximum inventory capacity.
+
+These values must update dynamically.
+
+---
+
+# PART 9. NEW TRANSPORTATION REQUIREMENTS
+
+Integrate the new machines with the existing transport belt system.
+
+Do not introduce a separate transportation system if the game already has one.
+
+Requirements:
+
+- Machines must have clear input and output connections.
+- Multiple input materials must be supported.
+- Belts must transport all new resources.
+- Belts must work between different purchased land plots.
+- Machines must automatically receive compatible materials.
+- Full output inventories must stop or pause production correctly.
+- Transport must not duplicate or delete items.
+- Items must move at a consistent speed.
+
+If the existing belt system supports multiple lanes, preserve its behavior.
+
+Add new advanced belt tiers only if they fit the existing game's progression.
+
+---
+
+# PART 10. MACHINE UPGRADES
+
+All new machines should support five upgrade levels.
+
+Use the following suggested multipliers:
+
+| Level | Production speed | Upgrade effect |
+|---|---:|---|
+| 1 | 1.0x | Base production |
+| 2 | 1.25x | 25% faster |
+| 3 | 1.5x | 50% faster |
+| 4 | 2.0x | 100% faster |
+| 5 | 2.5x | 150% faster |
+
+Upgrade costs must increase progressively.
+
+For each machine, display:
+
+- Current level.
+- Current production speed.
+- Next level's production speed.
+- Upgrade price.
+- Electricity consumption after upgrading.
+
+Upgrades should never change the required recipe quantities unless specifically designed to do so.
+
+The player should not accidentally upgrade a machine by clicking its normal interface.
+
+Require a clear confirmation for expensive upgrades if the existing game uses confirmation dialogs.
+
+---
+
+# PART 11. ELECTRICITY AND INDUSTRIAL INFRASTRUCTURE
+
+The new machines should consume electricity.
+
+Integrate them into the existing electricity system.
+
+Do not create an independent power system.
+
+Advanced machines should generally consume more electricity than basic machines.
+
+Suggested base electricity consumption:
+
+| Machine | Electricity per second |
+|---|---:|
+| Advanced Ore Extractor | 20 |
+| Industrial Crusher | 10 |
+| Ore Separator | 15 |
+| Advanced Smelter | 35 |
+| Chemical Refinery | 30 |
+| Crystal Processor | 40 |
+| Electronic Fabricator | 35 |
+| Alloy Foundry | 30 |
+| Energy Cell Manufacturer | 45 |
+| Quantum Assembly Plant | 75 |
+| Fusion Core Factory | 100 |
+| Robotics Assembly Plant | 85 |
+| Advanced Reactor Factory | 150 |
+
+These are initial balancing values.
+
+If the existing electricity system uses different units, convert them consistently.
+
+If there is insufficient electricity:
+
+- Production must pause or slow according to the existing power rules.
+- The machine must display a power warning.
+- The machine must not consume ingredients without completing its recipe.
+- Production must resume automatically when enough power becomes available.
+
+---
+
+# PART 12. ECONOMY AND SELLING SYSTEM
+
+New materials and final products must integrate into the existing selling system.
+
+Suggested initial selling prices:
+
+| Resource or product | Suggested value |
+|---|---:|
+| Raw Copperite Ore | $20 |
+| Raw Ferronite Ore | $18 |
+| Raw Sulfurite Ore | $25 |
+| Pure Copperite | $120 |
+| Pure Ferronite | $100 |
+| Reinforced Alloy | $350 |
+| Advanced Circuit Board | $750 |
+| High-Capacity Energy Cell | $1,200 |
+| Quantum Circuit Board | $1,800 |
+| Quantum Processor | $4,000 |
+| Voltarite Energy Cell | $3,000 |
+| Fusion Core | $8,000 |
+| Industrial Robot | $15,000 |
+| Advanced Reactor | $30,000 |
+
+These values are starting points, not fixed requirements.
+
+The economy must consider:
+
+- Mineral extraction costs.
+- Machine purchase costs.
+- Electricity costs.
+- Production time.
+- Intermediate material value.
+- Final product value.
+
+The player should generally earn more by processing resources into advanced products than by selling raw materials.
+
+Do not make every production chain profitable automatically.
+
+The player must invest in machines, electricity, land, and infrastructure before receiving significant returns.
+
+---
+
+# PART 13. NEW USER INTERFACE
+
+The new systems need a polished interface that matches the existing Factory Empire design.
+
+Do not redesign the entire game interface.
+
+Use the existing visual style, colors, fonts, button styles, panels, and navigation.
+
+## 13.1 Expansion Menu
+
+Add a new section called Expansion.
+
+The player should be able to:
+
+- See all four regions.
+- View locked and purchased regions.
+- View individual plots.
+- See purchase prices.
+- Inspect available minerals.
+- Purchase land.
+- See expansion progress.
+
+## 13.2 Ore Discovery Menu
+
+Create a new resource overview for the expansion minerals.
+
+For each mineral display:
+
+- Icon.
+- Name.
+- Region.
+- Rarity.
+- Selling price.
+- Current inventory.
+- Production per minute.
+- Machines that use the material.
+
+Resources that have not yet been discovered should appear locked or hidden according to the existing game's discovery mechanics.
+
+## 13.3 Machine information panel
+
+Every new machine must have a detailed information panel.
+
+Include:
+
+- Machine name.
+- Machine level.
+- Current status.
+- Current recipe.
+- Input materials.
+- Output materials.
+- Production timer.
+- Production speed.
+- Electricity consumption.
+- Input inventory.
+- Output inventory.
+- Upgrade button.
+- Recipe selection, if applicable.
+
+The panel must update automatically while the machine operates.
+
+## 13.4 Production Tree
+
+Create an interactive Production Tree.
+
+This is an important feature.
+
+It should show the entire production chain visually.
+
+Example:
+
+Copperite Ore
+→ Crusher
+→ Ore Separator
+→ Advanced Smelter
+→ Pure Copperite
+→ Electronic Fabricator
+→ Advanced Circuit Board
+→ Quantum Assembly Plant
+→ Quantum Processor.
+
+The tree should support:
+
+- Zooming.
+- Panning.
+- Clicking individual resources.
+- Clicking individual machines.
+- Viewing recipes.
+- Viewing required materials.
+- Viewing production times.
+- Viewing missing ingredients.
+
+Use clear directional connections between production stages.
+
+The tree should not become unreadable when production chains get large.
+
+Provide a way to filter by region, resource, machine, or final product.
+
+## 13.5 Expansion map interface
+
+The expanded map should visually distinguish:
+
+- Original starting area.
+- Purchased expansion plots.
+- Available plots.
+- Locked regions.
+- Mineral deposits.
+- Existing factories.
+- Transport connections.
+
+Use a clear visual indication when the player hovers over a purchasable plot.
+
+---
+
+# PART 14. VISUAL DESIGN AND ASSETS
+
+Create original visual assets for the new content.
+
+The new content must look like it belongs in Factory Empire.
+
+Do not use Minecraft assets, copied assets from other games, or placeholder emojis as permanent resource icons.
+
+Create or implement:
+
+- Twelve unique mineral icons.
+- Twelve mineral deposit appearances.
+- Four unique region environments.
+- New machine models or illustrations matching the existing rendering style.
+- Machine animations where appropriate.
+- New resource inventory icons.
+- Production progress indicators.
+- New purchase and expansion interface graphics.
+
+Visual requirements:
+
+1. Each mineral must be immediately recognizable.
+2. Machines must visually communicate their function.
+3. Each region must have its own visual identity.
+4. Machine placement must look consistent with existing placement.
+5. Production animations must not negatively affect performance.
+6. New graphical effects must not obstruct the player's view.
+7. All assets must work with the existing game rendering engine.
+
+If the game uses 2D graphics, use consistent 2D assets.
+
+If the game uses 3D graphics, integrate compatible 3D models.
+
+Do not change the entire visual style of the original game.
+
+---
+
+# PART 15. GAME BALANCING AND PROGRESSION
+
+The new content must provide a meaningful long-term progression system.
+
+Suggested progression:
+
+STAGE 1: Original Factory
+
+The player develops their original factory and builds enough money to purchase the first expansion.
+
+STAGE 2: Copper Highlands
+
+The player discovers Copperite, Ferronite, and Sulfurite.
+
+They establish their first advanced mineral production lines.
+
+STAGE 3: Azure Caverns
+
+The player gains access to advanced electronics, crystals, and energy storage.
+
+They can manufacture Advanced Circuit Boards and High-Capacity Energy Cells.
+
+STAGE 4: Obsidian Basin
+
+The player discovers rare materials and develops advanced energy production.
+
+They can manufacture Fusion Cores.
+
+STAGE 5: Nova Frontier
+
+The player unlocks the rarest materials and final production machines.
+
+They can manufacture Quantum Processors, Industrial Robots, and Advanced Reactors.
+
+The player should always have another meaningful objective to work towards.
+
+Do not make the entire expansion system immediately available.
+
+---
+
+# PART 16. SAVE SYSTEM AND DATA STRUCTURE
+
+This is critical.
+
+All new progress must be saved.
+
+Persist:
+
+- Purchased regions.
+- Purchased individual plots.
+- Mineral deposit states.
+- Machine positions.
+- Machine IDs.
+- Machine upgrade levels.
+- Machine recipes.
+- Machine input inventories.
+- Machine output inventories.
+- Current production progress.
+- New resource inventories.
+- Transport belt connections.
+- Expansion-related unlocks.
+- Relevant economy information.
+
+When loading an old save:
+
+1. Detect missing expansion data.
+2. Initialize the new expansion system.
+3. Keep all existing player progress.
+4. Keep all existing machines and resources.
+5. Initialize all new regions as locked.
+6. Initialize the new resource inventories as empty.
+7. Continue loading the game normally.
+
+Saving and loading must not duplicate materials or machines.
+
+Test both new saves and older saves.
+
+---
+
+# PART 17. TECHNICAL REQUIREMENTS
+
+Implement the expansion system using a modular architecture.
+
+Separate the following responsibilities where compatible with the existing project:
+
+- LandExpansionManager.
+- RegionManager.
+- MineralDepositManager.
+- AdvancedResourceManager.
+- AdvancedMachineManager.
+- ProductionRecipeManager.
+- ProductionChainManager.
+- MachineUpgradeManager.
+- ExpansionUI.
+- ProductionTreeUI.
+- ExpansionSaveManager.
+
+These are suggested logical responsibilities. You do not need to create exactly these files if the existing architecture uses another structure.
+
+## Resource definitions
+
+Use unique permanent resource IDs.
+
+Suggested IDs:
+
+- copperite_ore
+- ferronite_ore
+- sulfurite_ore
+- azurite_ore
+- crystallis_ore
+- cobaltite_ore
+- voltarite_ore
+- obsidianite_ore
+- aurorite_ore
+- novarium_ore
+- stellarium_ore
+- xenocrystal_ore
+
+Create separate IDs for processed materials.
+
+For example:
+
+- copperite_concentrate
+- pure_copperite
+- refined_crystallis
+- sulfur_compound
+- conductive_solution
+- advanced_circuit_board
+- reinforced_alloy
+- high_capacity_energy_cell
+- quantum_processor
+- fusion_core
+- industrial_robot
+- advanced_reactor
+
+Use consistent naming conventions.
+
+## Performance
+
+The new systems must be optimized.
+
+Requirements:
+
+- Do not create unnecessary update loops.
+- Do not recalculate every production chain every frame.
+- Use efficient inventory updates.
+- Avoid excessive rendering of distant map areas.
+- Avoid unnecessary component re-renders.
+- Prevent duplicate production processing.
+- Prevent memory leaks.
+- Keep production calculations deterministic.
+- Maintain good performance when the player owns many machines.
+
+Use the existing game's update and rendering architecture.
+
+---
+
+# PART 18. TESTING AND QUALITY ASSURANCE
+
+Do not consider the update finished simply because the new interfaces appear.
+
+Every feature must actually work.
+
+Perform tests for:
+
+### Land expansion
+
+- Purchasing a plot with enough money.
+- Attempting to purchase a plot without enough money.
+- Attempting to purchase an already owned plot.
+- Loading a save with previously purchased land.
+- Building machines on newly purchased land.
+- Correct map expansion and boundaries.
+
+### Mineral extraction
+
+- Extracting each mineral.
+- Placing an extractor on the wrong deposit.
+- Handling full output storage.
+- Handling depleted deposits, if depletion exists.
+- Correct resource transfer.
+
+### Production machines
+
+- Correct input requirements.
+- Correct output quantities.
+- Correct processing times.
+- Multiple input ingredients.
+- Missing ingredients.
+- Full output inventory.
+- Insufficient electricity.
+- Machine upgrades.
+- Machine recipe selection.
+
+### Production chains
+
+- Copperite production.
+- Electronics production.
+- Energy cell production.
+- Alloy production.
+- Quantum Processor production.
+- Fusion Core production.
+- Industrial Robot production.
+- Advanced Reactor production.
+
+### Saving and loading
+
+- New game.
+- Existing save.
+- Purchased expansions.
+- Running machines.
+- Machines with materials in storage.
+- Transport connections.
+- Production progress.
+
+### General quality
+
+- No broken existing features.
+- No console errors.
+- No missing assets.
+- No broken interfaces.
+- No negative inventory quantities.
+- No duplicated products.
+- No duplicated purchases.
+- No broken machine connections.
+- No corrupted saves.
+
+Fix problems before declaring the update complete.
+
+---
+
+# PART 19. IMPLEMENTATION ORDER
+
+Implement the update in the following order.
+
+Do not attempt to implement everything in one uncontrolled code change.
+
+### Phase 1: Existing architecture
+
+Inspect the project and document the existing systems.
+
+Identify all necessary changes.
+
+### Phase 2: Expansion map
+
+Implement the four regions, purchasable land plots, purchase logic, map expansion, and saving.
+
+Test this before continuing.
+
+### Phase 3: Mineral resources
+
+Implement all twelve original minerals, icons, deposits, inventory integration, and resource definitions.
+
+### Phase 4: Extraction
+
+Implement Advanced Ore Extractor, Industrial Crusher, and Ore Separator.
+
+Test all extraction chains.
+
+### Phase 5: Processing
+
+Implement Advanced Smelter, Chemical Refinery, and Crystal Processor.
+
+Test all processing recipes.
+
+### Phase 6: Component manufacturing
+
+Implement Electronic Fabricator, Alloy Foundry, and Energy Cell Manufacturer.
+
+Test multiple input requirements.
+
+### Phase 7: Final production
+
+Implement Quantum Assembly Plant, Fusion Core Factory, Robotics Assembly Plant, and Advanced Reactor Factory.
+
+Test complete production chains.
+
+### Phase 8: Transport and electricity
+
+Integrate all machines with the existing transportation and electricity systems.
+
+### Phase 9: User interface
+
+Implement Expansion Menu, Ore Discovery Menu, machine panels, and Production Tree.
+
+### Phase 10: Balancing and optimization
+
+Adjust production times, costs, and resource quantities.
+
+Test performance with large factories.
+
+### Phase 11: Final compatibility testing
+
+Test existing saves and verify that the original game remains functional.
+
+---
+
+# PART 20. FINAL ACCEPTANCE CRITERIA
+
+The update is complete only when all of the following are true:
+
+1. The player can physically expand the existing map.
+2. The player can purchase additional land with in-game money.
+3. Four unique expansion regions exist.
+4. Twelve original fictional minerals exist.
+5. Each mineral has its own appearance and inventory icon.
+6. Minerals appear in the correct region.
+7. Mineral deposits can be mined.
+8. All new extraction machines work.
+9. All new processing machines work.
+10. All new manufacturing machines work.
+11. All recipes produce the correct materials.
+12. Machines support multiple input ingredients.
+13. Production chains work automatically.
+14. Machines integrate with existing transportation.
+15. Machines integrate with existing electricity.
+16. Machines can be upgraded.
+17. Advanced products can be manufactured and sold.
+18. The Production Tree displays the actual production dependencies.
+19. All new content saves and loads correctly.
+20. Existing game functionality remains intact.
+
+---
+
+# FINAL INSTRUCTIONS TO THE AI DEVELOPER
+
+Work directly in my existing Factory Empire project.
+
+Do not give me a tutorial instead of implementing the features.
+
+Do not just create visual mockups. All buttons, purchases, machines, recipes, production chains, and interfaces must have working functionality.
+
+Do not replace existing systems with simplified alternatives.
+
+Do not remove existing content to make room for the new features.
+
+Do not use Minecraft assets or Minecraft-inspired ore designs.
+
+Do not leave important features as placeholders.
+
+If a feature requires changes to an existing system, extend that system in a backward-compatible way.
+
+If a requested feature conflicts with the existing architecture, adapt it to the existing architecture while preserving the intended gameplay.
+
+If a large implementation exceeds your available context or execution limits, divide the work into smaller phases. Keep track of completed phases and continue from the last completed phase. Do not claim that a phase is finished until its functionality has been implemented and tested.
+
+After implementation, provide a concise report containing:
+
+1. All new features implemented.
+2. All new resources.
+3. All new machines.
+4. All completed production chains.
+5. All modified and created files.
+6. Tests performed and their results.
+7. Any remaining bugs or unfinished functionality.
+
+**THE MAIN OBJECTIVE:**
+
+Transform Factory Empire into a larger and more advanced industrial factory simulation where players expand their territory, discover increasingly rare fictional minerals, establish interconnected production facilities, manufacture advanced technology, and build an enormous industrial empire.
+
+The new expansion must feel like a natural and fully integrated part of the original Factory Empire game.

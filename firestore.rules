@@ -1,0 +1,172 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'authProvider', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'authProvider', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && isValidId(data.uid)
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 80
+        && data.authProvider in ['google', 'password']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserSaveMeta(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'mode', 'seed', 'mapSize',
+          'simTimeSec', 'money', 'population', 'era', 'isAutoSave',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'mode', 'seed', 'mapSize',
+          'simTimeSec', 'money', 'population', 'era', 'isAutoSave',
+          'hasFullSync', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 80
+        && data.mode in ['campaign', 'sandbox', 'challenge']
+        && data.seed is string
+        && data.seed.size() >= 1
+        && data.seed.size() <= 64
+        && data.mapSize in ['small', 'medium', 'large']
+        && data.simTimeSec is number
+        && data.simTimeSec >= 0
+        && data.money is number
+        && data.population is number
+        && data.population >= 0
+        && data.era is number
+        && data.era >= 1
+        && data.era <= 8
+        && data.isAutoSave is bool
+        && (!data.keys().hasAny(['hasFullSync']) || data.hasFullSync is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSavePayloadPart(data, userId, slotId, partId) {
+      return data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && data.slotId is string
+        && data.slotId == slotId
+        && isValidId(data.slotId)
+        && data.partId is string
+        && data.partId == partId
+        && data.partId in ['core', 'buildings', 'trains', 'deltas']
+        && data.updatedAt is timestamp;
+    }
+
+    // Connectivity probe path used at startup
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'authProvider', 'updatedAt']);
+
+      allow delete: if isValidId(userId) && isVerifiedOwner(userId);
+
+      match /saves/{slotId} {
+        allow get: if isValidId(userId) && isValidId(slotId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidId(slotId)
+          && isVerifiedOwner(userId)
+          && isValidUserSaveMeta(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isValidId(userId)
+          && isValidId(slotId)
+          && isVerifiedOwner(userId)
+          && isValidUserSaveMeta(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'mode', 'seed', 'mapSize',
+            'simTimeSec', 'money', 'population', 'era', 'isAutoSave', 'hasFullSync', 'updatedAt'
+          ])
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow delete: if isValidId(userId) && isValidId(slotId) && isVerifiedOwner(userId);
+
+        match /payload/{partId} {
+          allow get: if isValidId(userId) && isValidId(slotId) && isValidId(partId) && isOwner(userId);
+          allow list: if isValidId(userId) && isValidId(slotId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+          allow create, update: if isValidId(userId)
+            && isValidId(slotId)
+            && isValidId(partId)
+            && isVerifiedOwner(userId)
+            && isValidSavePayloadPart(incoming(), userId, slotId, partId)
+            && incoming().updatedAt == request.time
+            && exists(/databases/$(database)/documents/users/$(userId)/saves/$(slotId));
+
+          allow delete: if isValidId(userId) && isValidId(slotId) && isValidId(partId) && isVerifiedOwner(userId);
+        }
+      }
+    }
+  }
+}
