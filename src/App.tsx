@@ -9,6 +9,7 @@ import { EconomyView } from './components/EconomyView';
 import { ExpansionView } from './components/ExpansionView';
 import { GameViewport } from './components/GameViewport';
 import { InspectorPanel } from './components/InspectorPanel';
+import { JobPrioritiesView } from './components/JobPrioritiesView';
 import { LogicCenterView } from './components/LogicCenterView';
 import { LoginScreen } from './components/LoginScreen';
 import { MainMenu } from './components/MainMenu';
@@ -1572,6 +1573,12 @@ export default function App() {
                 setActiveView('city');
                 forceHudRefresh();
               }}
+            />
+          )}
+
+          {activeView === 'job-priorities' && (
+            <JobPrioritiesView
+              state={state}
               onChangeJobPriority={(order) => {
                 const activeJobTypes = new Set(order);
                 state.jobPriorityOrder = [

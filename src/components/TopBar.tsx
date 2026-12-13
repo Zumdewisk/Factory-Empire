@@ -52,6 +52,7 @@ const VIEW_LABEL_KEYS: Record<WorkspaceView, TranslationKey> = {
   minerals: 'viewMinerals',
   telemetry: 'viewTelemetry',
   missions: 'viewMissions',
+  'job-priorities': 'viewJobPriorities',
 };
 
 export const TopBar: React.FC<TopBarProps> = ({

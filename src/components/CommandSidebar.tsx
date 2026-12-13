@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import {
   BarChart3,
+  BriefcaseBusiness,
   Coins,
   Compass,
   Cpu,
@@ -33,7 +34,8 @@ export type WorkspaceView =
   | 'expansion'
   | 'minerals'
   | 'telemetry'
-  | 'missions';
+  | 'missions'
+  | 'job-priorities';
 
 interface CommandSidebarProps {
   state: GameState;
@@ -65,6 +67,7 @@ const NAV_ITEMS: {
   { id: 'logic', labelKey: 'navLogic', icon: Cpu },
   { id: 'telemetry', labelKey: 'navTelemetry', icon: BarChart3 },
   { id: 'missions', labelKey: 'navMissions', icon: Target },
+  { id: 'job-priorities', labelKey: 'navJobPriorities', icon: BriefcaseBusiness },
 ];
 
 export const CommandSidebar: React.FC<CommandSidebarProps> = ({
