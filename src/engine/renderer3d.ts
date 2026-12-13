@@ -16,7 +16,7 @@ function getModelFamily(def: BuildingDef): ModelFamily {
   }
   if (def.category === 'residential') return 'house';
   if (/tank|silo|reservoir|vessel/i.test(def.id)) return 'cylinder';
-  if (/tower|reactor|stack|drill|pump|extractor|mine|quarry/i.test(def.id)) return 'tower';
+  if (/tower|reactor|stack|drill|pump|mine|quarry|advanced_.*extractor/i.test(def.id)) return 'tower';
   if (def.category === 'agriculture') return 'farm';
   return 'industrial';
 }
@@ -58,6 +58,653 @@ function mergeModelParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   if (!geometry) throw new Error('Unable to combine the 3D building model geometry.');
   geometry.computeBoundingSphere();
   return geometry;
+}
+
+class BuildingModelBuilder {
+  private readonly parts: THREE.BufferGeometry[] = [];
+
+  box(
+    width: number,
+    height: number,
+    depth: number,
+    x: number,
+    y: number,
+    z: number,
+    color: THREE.ColorRepresentation,
+    rotationZ = 0,
+    rotationY = 0,
+    rotationX = 0
+  ): void {
+    const geometry = new THREE.BoxGeometry(width, height, depth);
+    geometry.rotateX(rotationX);
+    geometry.rotateZ(rotationZ);
+    geometry.rotateY(rotationY);
+    geometry.translate(x, y, z);
+    this.add(geometry, color);
+  }
+
+  cylinder(
+    radiusTop: number,
+    radiusBottom: number,
+    height: number,
+    x: number,
+    y: number,
+    z: number,
+    color: THREE.ColorRepresentation,
+    segments = 12,
+    rotationZ = 0
+  ): void {
+    const geometry = new THREE.CylinderGeometry(radiusTop, radiusBottom, height, segments);
+    geometry.rotateZ(rotationZ);
+    geometry.translate(x, y, z);
+    this.add(geometry, color);
+  }
+
+  cone(
+    radius: number,
+    height: number,
+    x: number,
+    y: number,
+    z: number,
+    color: THREE.ColorRepresentation,
+    segments = 8
+  ): void {
+    const geometry = new THREE.ConeGeometry(radius, height, segments);
+    geometry.translate(x, y, z);
+    this.add(geometry, color);
+  }
+
+  sphere(
+    radius: number,
+    x: number,
+    y: number,
+    z: number,
+    color: THREE.ColorRepresentation,
+    widthSegments = 8,
+    heightSegments = 6
+  ): void {
+    const geometry = new THREE.SphereGeometry(radius, widthSegments, heightSegments);
+    geometry.translate(x, y, z);
+    this.add(geometry, color);
+  }
+
+  beam(
+    from: THREE.Vector3,
+    to: THREE.Vector3,
+    thickness: number,
+    color: THREE.ColorRepresentation,
+    depth = thickness
+  ): void {
+    const direction = to.clone().sub(from);
+    const geometry = new THREE.BoxGeometry(thickness, direction.length(), depth);
+    geometry.applyQuaternion(
+      new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize())
+    );
+    geometry.translate(
+      (from.x + to.x) / 2,
+      (from.y + to.y) / 2,
+      (from.z + to.z) / 2
+    );
+    this.add(geometry, color);
+  }
+
+  torus(
+    radius: number,
+    tube: number,
+    x: number,
+    y: number,
+    z: number,
+    color: THREE.ColorRepresentation,
+    rotationX = Math.PI / 2
+  ): void {
+    const geometry = new THREE.TorusGeometry(radius, tube, 6, 14);
+    geometry.rotateX(rotationX);
+    geometry.translate(x, y, z);
+    this.add(geometry, color);
+  }
+
+  finish(): THREE.BufferGeometry {
+    return mergeModelParts(this.parts);
+  }
+
+  private add(geometry: THREE.BufferGeometry, color: THREE.ColorRepresentation): void {
+    addVertexColor(geometry, color);
+    this.parts.push(geometry);
+  }
+}
+
+function createBuildingModelGeometry(def: BuildingDef): THREE.BufferGeometry {
+  const model = new BuildingModelBuilder();
+  const identity = `${def.id} ${def.name}`.toLowerCase();
+  const wall = getBuildingColor(def);
+  const roof = new THREE.Color(def.roofColor || def.color);
+  const accent = new THREE.Color(def.accentColor || '#d49b38');
+  const metal = new THREE.Color('#59656a');
+  const dark = new THREE.Color('#343b3e');
+  const glass = new THREE.Color('#57818a');
+  const trim = new THREE.Color('#e0d1ad');
+  const resourceColors: Record<string, string> = {
+    wood: '#8a603a',
+    stone: '#99978d',
+    iron: '#a16e58',
+    coal: '#383d43',
+    copper: '#c77743',
+    sand: '#d3bd83',
+    clay: '#a65e48',
+    oil: '#272b30',
+  };
+  const resourceColor = resourceColors[def.requiredDeposit?.[0] ?? ''] || '#99978d';
+  let hash = 0;
+  for (let i = 0; i < def.id.length; i++) hash = (hash * 31 + def.id.charCodeAt(i)) | 0;
+  const variant = Math.abs(hash);
+
+  const foundation = () => model.box(0.96, 0.08, 0.96, 0, 0.04, 0, dark);
+  const windows = (count = 3, y = 0.38, width = 0.085, height = 0.13) => {
+    for (let i = 0; i < count; i++) {
+      const x = count === 1 ? 0 : -0.31 + (0.62 * i) / (count - 1);
+      model.box(width + 0.035, height + 0.035, 0.035, x, y, 0.422, trim);
+      model.box(width, height, 0.018, x, y, 0.445, glass);
+      model.box(0.012, height, 0.009, x, y, 0.457, '#c6d9d3');
+    }
+  };
+  const door = (x = 0, width = 0.13, height = 0.27) => {
+    model.box(width, height, 0.035, x, height / 2 + 0.08, 0.425, '#654b37');
+    model.box(0.025, 0.035, 0.015, x + width * 0.28, height / 2 + 0.08, 0.45, '#e3b65d');
+  };
+  const gabledShell = (
+    bodyWidth = 0.84,
+    bodyDepth = 0.82,
+    bodyHeight = 0.53,
+    bodyColor: THREE.ColorRepresentation = wall,
+    windowCount = 3
+  ) => {
+    foundation();
+    model.box(bodyWidth, bodyHeight, bodyDepth, 0, 0.08 + bodyHeight / 2, 0, bodyColor);
+    model.box(0.58, 0.065, bodyDepth + 0.08, -0.2, 0.69, 0, roof, 0.52);
+    model.box(0.58, 0.065, bodyDepth + 0.08, 0.2, 0.69, 0, roof, -0.52);
+    model.box(0.055, 0.055, bodyDepth + 0.1, 0, 0.82, 0, accent);
+    windows(windowCount, 0.38);
+    door();
+  };
+  const flatShell = (
+    bodyWidth = 0.88,
+    bodyDepth = 0.82,
+    bodyHeight = 0.58,
+    bodyColor: THREE.ColorRepresentation = wall,
+    windowCount = 4
+  ) => {
+    foundation();
+    model.box(bodyWidth, bodyHeight, bodyDepth, 0, 0.08 + bodyHeight / 2, 0, bodyColor);
+    model.box(bodyWidth + 0.04, 0.065, bodyDepth + 0.04, 0, 0.12 + bodyHeight, 0, roof);
+    windows(windowCount, 0.39, 0.07, 0.12);
+    door(0.29, 0.19, 0.38);
+  };
+  const chimney = (x: number, z: number, height = 0.4) => {
+    model.cylinder(0.055, 0.075, height, x, 0.5 + height / 2, z, dark, 8);
+    model.cylinder(0.075, 0.075, 0.045, x, 0.5 + height, z, accent, 8);
+  };
+  const tank = (x: number, z: number, radius = 0.2, height = 0.66) => {
+    model.cylinder(radius * 0.88, radius, height, x, 0.08 + height / 2, z, wall, 14);
+    model.cylinder(radius * 0.9, radius * 0.9, 0.035, x, 0.08 + height * 0.55, z, trim, 14);
+    model.cylinder(radius * 0.9, radius * 0.9, 0.035, x, 0.08 + height * 0.84, z, trim, 14);
+    model.cone(radius, 0.16, x, 0.08 + height + 0.08, z, roof, 12);
+    model.box(0.025, height * 0.8, 0.025, x + radius * 0.72, 0.08 + height * 0.46, z + radius * 0.72, metal);
+    for (let y = 0.18; y < height * 0.85; y += 0.13) {
+      model.box(0.07, 0.018, 0.025, x + radius * 0.83, y, z + radius * 0.83, accent);
+    }
+  };
+  const addMachineBlocks = (count = 3) => {
+    for (let i = 0; i < count; i++) {
+      const x = -0.3 + i * (0.6 / Math.max(1, count - 1));
+      model.box(0.13, 0.2 + ((variant + i) % 3) * 0.045, 0.15, x, 0.18, -0.25, metal);
+      model.box(0.09, 0.035, 0.17, x, 0.29 + ((variant + i) % 3) * 0.045, -0.25, accent);
+    }
+  };
+
+  if (def.isRoad) {
+    model.box(0.98, 0.1, 0.98, 0, 0.05, 0, '#665f52');
+    for (let x = -0.34; x <= 0.34; x += 0.22) {
+      for (let z = -0.34; z <= 0.34; z += 0.22) {
+        const stoneTone = (Math.abs(Math.round(x * 10) + Math.round(z * 10)) + variant) % 3;
+        const stoneColor = stoneTone === 0 ? '#aaa18b' : stoneTone === 1 ? '#8a8374' : '#756f64';
+        model.box(0.19, 0.045, 0.19, x, 0.12, z, stoneColor);
+      }
+    }
+  } else if (def.isBelt) {
+    const raised = /bridge|ramp/i.test(identity);
+    const beltY = raised ? 0.4 : 0.19;
+    if (/underground/i.test(identity)) {
+      model.box(0.84, 0.1, 0.84, 0, 0.05, 0, dark);
+      model.box(0.48, 0.08, 0.42, 0, 0.14, 0, metal);
+      model.box(0.28, 0.035, 0.19, 0, 0.2, 0, accent);
+    } else {
+      model.box(0.9, 0.06, 0.64, 0, beltY, 0, dark, 0, 0, /ramp/i.test(identity) ? 0.32 : 0);
+      model.box(0.82, 0.035, 0.48, 0, beltY + 0.05, 0, '#343a3d');
+      model.box(0.08, 0.12, 0.72, -0.39, beltY + 0.08, 0, metal);
+      model.box(0.08, 0.12, 0.72, 0.39, beltY + 0.08, 0, metal);
+      for (let z = -0.28; z <= 0.28; z += 0.14) {
+        model.cylinder(0.035, 0.035, 0.66, 0, beltY + 0.065, z, accent, 8, Math.PI / 2);
+      }
+      if (raised) {
+        for (const z of [-0.28, 0.28]) {
+          for (const x of [-0.32, 0.32]) model.box(0.06, beltY, 0.06, x, beltY / 2, z, metal);
+        }
+      }
+      if (/splitter|merger|filter/i.test(identity)) {
+        model.box(0.2, 0.18, 0.24, 0, beltY + 0.16, 0, accent);
+        model.box(0.42, 0.05, 0.2, 0, beltY + 0.2, -0.23, metal);
+        if (/splitter|merger/i.test(identity)) {
+          model.box(0.18, 0.04, 0.3, -0.28, beltY + 0.1, 0.22, dark, 0, -0.45);
+          model.box(0.18, 0.04, 0.3, 0.28, beltY + 0.1, 0.22, dark, 0, 0.45);
+        }
+      }
+      if (/loader|unloader/i.test(identity)) {
+        model.box(0.3, 0.18, 0.3, 0, beltY + 0.18, 0.24, roof);
+      }
+    }
+  } else if (def.isRail) {
+    if (/tunnel/i.test(identity)) {
+      model.box(0.18, 0.7, 0.18, -0.39, 0.35, 0.36, dark);
+      model.box(0.18, 0.7, 0.18, 0.39, 0.35, 0.36, dark);
+      model.box(0.96, 0.13, 0.18, 0, 0.72, 0.36, roof);
+      model.box(0.62, 0.52, 0.05, 0, 0.29, 0.27, '#202a2d');
+    }
+    if (/bridge/i.test(identity)) {
+      model.box(0.82, 0.13, 0.98, 0, 0.35, 0, '#62686a');
+      for (const x of [-0.34, 0.34]) {
+        model.box(0.12, 0.35, 0.12, x, 0.175, 0, metal);
+      }
+      for (const x of [-0.28, 0.28]) model.box(0.045, 0.055, 0.98, x, 0.45, 0, '#8a8e8d');
+    } else {
+      model.box(0.92, 0.07, 0.2, 0, 0.07, 0, '#6d5840');
+      for (let z = -0.43; z <= 0.43; z += 0.17) {
+        model.box(0.78, 0.045, 0.065, 0, 0.11, z, '#765d42');
+      }
+      model.box(0.045, 0.07, 0.98, -0.28, 0.16, 0, '#8a8e8d');
+      model.box(0.045, 0.07, 0.98, 0.28, 0.16, 0, '#8a8e8d');
+    }
+    if (/station/i.test(identity)) {
+      model.box(0.74, 0.18, 0.17, 0, 0.2, -0.3, trim);
+      model.box(0.68, 0.31, 0.28, 0, 0.43, -0.3, wall);
+      model.box(0.72, 0.06, 0.32, 0, 0.62, -0.3, roof);
+      for (const x of [-0.2, 0, 0.2]) model.box(0.08, 0.11, 0.02, x, 0.43, -0.14, glass);
+    }
+    if (/sales/i.test(identity)) {
+      model.box(0.58, 0.08, 0.04, 0, 0.83, 0.45, accent);
+      model.box(0.18, 0.22, 0.08, 0, 0.16, -0.28, wall);
+    }
+  } else if (def.isPowerLine) {
+    foundation();
+    model.cylinder(0.055, 0.055, 0.82, 0, 0.16, 0, metal, 10, Math.PI / 2);
+    for (const x of [-0.38, 0.38]) {
+      model.cylinder(0.09, 0.09, 0.06, x, 0.16, 0, accent, 10, Math.PI / 2);
+      model.box(0.08, 0.08, 0.08, x, 0.16, 0, trim);
+    }
+  } else if (def.isWaterPipe) {
+    model.box(0.92, 0.06, 0.92, 0, 0.03, 0, dark);
+    model.cylinder(0.08, 0.08, 0.85, 0, 0.19, 0, '#658d9b', 12, Math.PI / 2);
+    for (const x of [-0.3, 0.3]) {
+      model.cylinder(0.12, 0.12, 0.06, x, 0.19, 0, accent, 10, Math.PI / 2);
+    }
+  } else if (def.isPlatform) {
+    model.box(0.96, 0.12, 0.96, 0, 0.38, 0, wall);
+    model.box(0.98, 0.045, 0.98, 0, 0.46, 0, accent);
+    for (const x of [-0.38, 0.38]) {
+      for (const z of [-0.38, 0.38]) model.box(0.08, 0.38, 0.08, x, 0.19, z, metal);
+    }
+  } else if (def.category === 'extraction') {
+    if (/oil_pump/i.test(identity)) {
+      foundation();
+      for (const x of [-0.3, 0.3]) {
+        model.beam(new THREE.Vector3(x, 0.1, 0), new THREE.Vector3(x * 0.55, 0.78, 0), 0.045, metal);
+      }
+      model.beam(new THREE.Vector3(-0.38, 0.78, 0), new THREE.Vector3(0.38, 0.78, 0), 0.055, accent);
+      model.beam(new THREE.Vector3(-0.15, 0.78, 0), new THREE.Vector3(0.22, 0.56, 0), 0.055, dark);
+      model.cylinder(0.07, 0.08, 0.36, 0.29, 0.47, 0, metal, 10);
+      model.box(0.18, 0.07, 0.2, -0.25, 0.24, 0, wall);
+    } else if (/water_pump/i.test(identity)) {
+      gabledShell(0.66, 0.64, 0.42, wall, 1);
+      model.cylinder(0.12, 0.15, 0.34, -0.25, 0.2, -0.24, metal, 12);
+      model.cylinder(0.035, 0.035, 0.42, 0.28, 0.34, 0.22, glass, 8);
+    } else if (/lumber|woodcutter/i.test(identity)) {
+      gabledShell(0.82, 0.82, 0.5, wall, 2);
+      for (let i = 0; i < 4; i++) {
+        model.cylinder(0.045, 0.045, 0.36, -0.3 + i * 0.1, 0.11, -0.32, '#8a603a', 8, Math.PI / 2);
+      }
+      model.box(0.22, 0.08, 0.16, 0.3, 0.12, -0.28, accent);
+    } else if (/mine|quarry|advanced|deep|core/i.test(identity)) {
+      gabledShell(0.64, 0.58, 0.4, wall, 1);
+      for (const x of [-0.32, 0.32]) {
+        model.beam(new THREE.Vector3(x, 0.5, 0.18), new THREE.Vector3(x, 0.92, 0.18), 0.045, metal);
+      }
+      model.beam(new THREE.Vector3(-0.38, 0.9, 0.18), new THREE.Vector3(0.38, 0.9, 0.18), 0.05, accent);
+      model.cylinder(0.12, 0.08, 0.24, 0.1, 0.12, -0.32, resourceColor, 7);
+      model.cylinder(0.1, 0.07, 0.18, -0.12, 0.1, -0.28, new THREE.Color(resourceColor).multiplyScalar(0.8), 7);
+      if (/advanced|deep|core/i.test(identity)) {
+        model.cylinder(0.12, 0.16, 0.5, 0, 0.46, 0, '#4da9b2', 12);
+        model.torus(0.18, 0.025, 0, 0.45, 0, accent);
+      }
+    } else if (/sand/i.test(identity)) {
+      foundation();
+      model.box(0.8, 0.16, 0.6, 0, 0.14, 0, '#c7ae78');
+      for (let i = 0; i < 3; i++) {
+        model.cone(0.17, 0.2, -0.25 + i * 0.25, 0.25, -0.2, '#d3bd83', 7);
+      }
+      model.cylinder(0.09, 0.14, 0.32, 0.29, 0.3, 0.16, metal, 10);
+      model.beam(new THREE.Vector3(-0.3, 0.15, 0.28), new THREE.Vector3(0.28, 0.55, 0.28), 0.055, accent);
+    } else if (/clay/i.test(identity)) {
+      foundation();
+      model.box(0.76, 0.12, 0.62, 0, 0.13, 0, '#8e5643');
+      model.box(0.48, 0.05, 0.36, 0, 0.22, 0, '#a65e48');
+      model.cylinder(0.07, 0.09, 0.34, -0.25, 0.28, -0.2, metal, 10);
+      model.box(0.12, 0.28, 0.12, 0.25, 0.22, 0.24, roof);
+    } else {
+      foundation();
+      model.box(0.48, 0.28, 0.42, 0, 0.22, 0.05, wall);
+      model.cone(0.31, 0.3, 0, 0.53, 0.05, roof);
+      model.cylinder(0.08, 0.16, 0.34, 0.29, 0.19, -0.22, metal, 10);
+      model.box(0.28, 0.12, 0.22, -0.25, 0.13, -0.25, accent);
+    }
+  } else if (def.category === 'processing') {
+    if (/refinery|chemical|petro|oil/i.test(identity)) {
+      flatShell(0.9, 0.78, 0.46, wall, 2);
+      tank(-0.25, -0.22, 0.17, 0.67);
+      tank(0.23, -0.22, 0.17, 0.58);
+      chimney(0.34, 0.24, 0.38);
+      model.beam(new THREE.Vector3(-0.32, 0.45, 0.3), new THREE.Vector3(0.32, 0.45, 0.3), 0.045, accent);
+      model.beam(new THREE.Vector3(-0.25, 0.58, 0.28), new THREE.Vector3(0.25, 0.58, 0.28), 0.035, metal);
+    } else if (/furnace|smelt|foundry|kiln/i.test(identity)) {
+      flatShell(0.9, 0.84, 0.56, wall, 2);
+      for (const x of [-0.28, 0.25]) {
+        model.cylinder(0.14, 0.18, 0.45, x, 0.43, -0.12, dark, 10);
+        model.box(0.16, 0.12, 0.035, x, 0.22, 0.39, '#e58a42');
+      }
+      chimney(0.32, -0.28, 0.42);
+      if (/brick|kiln/i.test(identity)) {
+        for (let i = 0; i < 4; i++) model.box(0.16, 0.08, 0.13, -0.3 + i * 0.19, 0.12, -0.35, '#a35f42');
+      }
+    } else if (/glass|crystal/i.test(identity)) {
+      flatShell(0.9, 0.84, 0.5, wall, 2);
+      model.box(0.72, 0.24, 0.62, 0, 0.72, -0.03, glass);
+      chimney(0.32, -0.28, 0.36);
+      model.cylinder(0.12, 0.16, 0.25, -0.28, 0.2, -0.28, accent, 10);
+    } else {
+      flatShell(0.9, 0.84, 0.55, wall, 4);
+      addMachineBlocks(3 + (variant % 2));
+      if (/saw|cutter|crusher/i.test(identity)) {
+        model.torus(0.14, 0.025, -0.28, 0.24, 0.27, accent, 0);
+      }
+      if (/textile|mill/i.test(identity)) {
+        for (let x = -0.3; x <= 0.3; x += 0.3) model.box(0.16, 0.22, 0.22, x, 0.78, -0.2, roof);
+      } else {
+        chimney(0.34, -0.3, 0.3);
+      }
+    }
+  } else if (def.category === 'manufacturing') {
+    if (/vehicle|automotive/i.test(identity)) {
+      flatShell(0.94, 0.86, 0.5, wall, 2);
+      model.box(0.34, 0.22, 0.22, -0.2, 0.19, -0.28, accent);
+      model.box(0.28, 0.14, 0.18, 0.2, 0.15, -0.28, '#66818a');
+      for (const x of [-0.28, 0.2]) {
+        model.cylinder(0.07, 0.07, 0.04, x, 0.12, -0.28, dark, 10, Math.PI / 2);
+      }
+      model.box(0.75, 0.35, 0.04, 0, 0.35, 0.4, dark);
+    } else if (/electronic|robot|quantum|computer|fusion|advanced/i.test(identity)) {
+      flatShell(0.9, 0.84, 0.54, wall, 3);
+      for (let i = 0; i < 3; i++) {
+        const x = -0.28 + i * 0.28;
+        model.cylinder(0.075, 0.09, 0.52, x, 0.5, -0.16, i === 1 ? '#58bac3' : metal, 12);
+        model.box(0.13, 0.035, 0.16, x, 0.78, -0.16, accent);
+      }
+      model.beam(new THREE.Vector3(-0.35, 0.82, 0.25), new THREE.Vector3(0.35, 0.82, 0.25), 0.025, '#62c4c6');
+    } else if (/clothing|textile/i.test(identity)) {
+      flatShell(0.9, 0.82, 0.54, wall, 4);
+      for (let i = 0; i < 4; i++) {
+        model.box(0.1, 0.2, 0.12, -0.3 + i * 0.2, 0.76, -0.2, i % 2 ? accent : '#77a1a1');
+      }
+      addMachineBlocks(2);
+    } else if (/construction|material/i.test(identity)) {
+      flatShell(0.9, 0.82, 0.54, wall, 3);
+      for (let row = 0; row < 2; row++) {
+        for (let i = 0; i < 3; i++) {
+          model.box(0.17, 0.1, 0.14, -0.28 + i * 0.28, 0.13 + row * 0.11, -0.28, row ? '#8a7770' : '#aa6d52');
+        }
+      }
+    } else if (/alloy|foundry/i.test(identity)) {
+      flatShell(0.9, 0.82, 0.54, wall, 2);
+      for (const x of [-0.24, 0.24]) {
+        model.cylinder(0.12, 0.16, 0.4, x, 0.35, -0.18, dark, 10);
+        model.box(0.14, 0.1, 0.035, x, 0.18, 0.34, '#e58a42');
+      }
+      chimney(0.32, -0.28, 0.38);
+    } else if (/energy_cell|battery/i.test(identity)) {
+      flatShell(0.9, 0.82, 0.54, wall, 3);
+      for (let i = 0; i < 4; i++) {
+        const x = -0.3 + i * 0.2;
+        model.box(0.12, 0.26, 0.12, x, 0.78, -0.18, i % 2 ? '#529ba8' : '#59656a');
+        model.box(0.07, 0.035, 0.07, x, 0.93, -0.18, accent);
+      }
+    } else {
+      flatShell(0.9, 0.82, 0.56, wall, 4);
+      addMachineBlocks(3);
+      if (/furniture|wood|tool|machine/i.test(identity)) {
+        for (let i = 0; i < 3; i++) {
+          model.box(0.16, 0.12, 0.16, -0.27 + i * 0.27, 0.13, -0.3, accent);
+        }
+      } else {
+        chimney(0.32, -0.28, 0.32);
+      }
+    }
+  } else if (def.category === 'agriculture') {
+    if (/orchard/i.test(identity)) {
+      model.box(0.96, 0.09, 0.96, 0, 0.045, 0, '#76583a');
+      for (const x of [-0.28, 0, 0.28]) {
+        for (const z of [-0.28, 0.2]) {
+          model.cylinder(0.035, 0.045, 0.25, x, 0.21, z, '#765035', 7);
+          model.sphere(0.15, x, 0.42, z, variant % 2 ? '#668844' : '#76964b');
+          model.sphere(0.045, x + 0.05, 0.45, z, accent, 6, 5);
+        }
+      }
+    } else if (/livestock|cattle|dairy|ranch/i.test(identity)) {
+      gabledShell(0.86, 0.72, 0.51, wall, 2);
+      for (const x of [-0.35, -0.12, 0.12, 0.35]) {
+        model.box(0.035, 0.23, 0.035, x, 0.12, -0.3, trim);
+      }
+      model.box(0.78, 0.035, 0.04, 0, 0.16, -0.3, trim);
+      model.box(0.78, 0.035, 0.04, 0, 0.27, -0.3, trim);
+      for (const x of [-0.22, 0.18]) {
+        model.sphere(0.075, x, 0.17, -0.1, '#e5ddd0');
+        model.sphere(0.045, x, 0.18, -0.02, dark);
+      }
+      if (/dairy/i.test(identity)) tank(0.29, -0.25, 0.11, 0.45);
+    } else if (/greenhouse/i.test(identity)) {
+      foundation();
+      model.box(0.84, 0.48, 0.82, 0, 0.32, 0, '#79a7a4');
+      model.box(0.87, 0.045, 0.88, 0, 0.58, 0, metal, 0.52);
+      model.box(0.04, 0.52, 0.04, -0.38, 0.34, -0.36, metal);
+      model.box(0.04, 0.52, 0.04, 0.38, 0.34, -0.36, metal);
+      for (const x of [-0.24, 0, 0.24]) model.box(0.025, 0.48, 0.82, x, 0.33, 0, trim);
+      for (let z = -0.25; z <= 0.25; z += 0.24) model.box(0.78, 0.06, 0.035, 0, 0.15, z, '#678747');
+    } else if (/mill/i.test(identity)) {
+      gabledShell(0.7, 0.72, 0.54, wall, 2);
+      model.cylinder(0.055, 0.075, 0.38, 0.25, 0.62, 0.32, metal, 8);
+      model.beam(new THREE.Vector3(0.25, 0.62, 0.32), new THREE.Vector3(0.25, 0.92, 0.32), 0.045, trim);
+      model.beam(new THREE.Vector3(0.1, 0.77, 0.32), new THREE.Vector3(0.4, 0.77, 0.32), 0.045, trim);
+    } else if (/bakery|butcher/i.test(identity)) {
+      gabledShell(0.82, 0.78, 0.48, wall, 2);
+      model.box(0.62, 0.1, 0.06, 0, 0.65, 0.45, accent);
+      model.box(0.35, 0.13, 0.025, 0, 0.53, 0.46, '#f0d7a4');
+    } else {
+      model.box(0.98, 0.07, 0.98, 0, 0.035, 0, '#76583a');
+      const rows = /wheat|grain/i.test(identity) ? 5 : 4;
+      for (let row = 0; row < rows; row++) {
+        const z = -0.36 + row * (0.72 / Math.max(1, rows - 1));
+        model.box(0.84, 0.055, 0.05, 0, 0.1, z, '#574936');
+        for (let x = -0.32; x <= 0.32; x += 0.16) {
+          model.cylinder(0.018, 0.025, 0.17, x, 0.2, z, /wheat|grain/i.test(identity) ? '#c2a147' : '#6a9043', 5);
+          model.sphere(0.035, x, 0.29, z, accent, 5, 4);
+        }
+      }
+      if (/automated|mega/i.test(identity)) {
+        model.box(0.26, 0.16, 0.18, 0, 0.16, 0.33, accent);
+        for (const x of [-0.1, 0.1]) model.cylinder(0.05, 0.05, 0.035, x, 0.12, 0.33, dark, 8, Math.PI / 2);
+      }
+    }
+  } else if (def.category === 'storage') {
+    if (/tank|silo|reservoir|vessel/i.test(identity)) {
+      foundation();
+      const count = /silo|reservoir/i.test(identity) ? 2 : 1;
+      for (let i = 0; i < count; i++) {
+        const x = count === 1 ? 0 : (i === 0 ? -0.22 : 0.22);
+        tank(x, -0.03, count === 1 ? 0.33 : 0.21, 0.75);
+      }
+    } else {
+      flatShell(0.94, 0.86, 0.56, /cold|refriger/i.test(identity) ? '#7698a4' : wall, 4);
+      for (let i = 0; i < 3; i++) {
+        const x = -0.28 + i * 0.28;
+        model.box(0.18, 0.35, 0.04, x, 0.28, 0.43, dark);
+        model.box(0.14, 0.28, 0.02, x, 0.28, 0.46, /cold|refriger/i.test(identity) ? '#91c4ce' : '#887050');
+      }
+      if (/distribution/i.test(identity)) {
+        for (const x of [-0.3, 0, 0.3]) model.box(0.18, 0.12, 0.18, x, 0.12, -0.34, accent);
+      }
+    }
+  } else if (def.category === 'residential') {
+    if (/apartment|arcology|residential_complex/i.test(identity)) {
+      foundation();
+      const floors = /arcology/i.test(identity) ? 5 : 4;
+      for (let floor = 0; floor < floors; floor++) {
+        const y = 0.09 + floor * (0.78 / floors);
+        model.box(0.78 - (floor % 2) * 0.05, 0.78 / floors - 0.025, 0.72, 0, y + 0.78 / floors / 2, 0, floor % 2 ? wall : roof);
+        for (let x = -0.27; x <= 0.27; x += 0.18) {
+          model.box(0.09, 0.12, 0.025, x, y + 0.09, 0.37, glass);
+          model.box(0.12, 0.045, 0.07, x, y + 0.025, 0.4, accent);
+        }
+      }
+      model.box(0.12, 0.14, 0.12, 0, 0.95, 0, metal);
+    } else if (/barrack/i.test(identity)) {
+      gabledShell(0.92, 0.76, 0.52, wall, 5);
+      for (let i = 0; i < 3; i++) model.box(0.015, 0.55, 0.84, -0.31 + i * 0.31, 0.36, 0, roof);
+    } else if (/manor/i.test(identity)) {
+      gabledShell(0.58, 0.7, 0.54, wall, 2);
+      model.box(0.24, 0.36, 0.7, -0.28, 0.26, 0, wall);
+      model.box(0.24, 0.36, 0.7, 0.28, 0.26, 0, wall);
+      for (const x of [-0.35, -0.2, 0.2, 0.35]) model.box(0.035, 0.42, 0.035, x, 0.22, 0.39, trim);
+    } else {
+      gabledShell(0.82, 0.78, 0.53, wall, /townhouse/i.test(identity) ? 4 : 3);
+      if (/townhouse/i.test(identity)) {
+        model.box(0.055, 0.53, 0.84, -0.2, 0.345, 0, roof);
+        model.box(0.055, 0.53, 0.84, 0.2, 0.345, 0, roof);
+        door(-0.23, 0.1, 0.25);
+        door(0.23, 0.1, 0.25);
+      }
+    }
+  } else if (def.category === 'commercial') {
+    flatShell(0.88, 0.8, 0.52, wall, /mall|market/i.test(identity) ? 5 : 3);
+    const signColor = /bakery/i.test(identity) ? '#c87f53' :
+      /grocery|market/i.test(identity) ? '#6d9650' :
+      /clothing|boutique/i.test(identity) ? '#9a6f9c' :
+      /furniture/i.test(identity) ? '#98714b' : accent;
+    model.box(0.7, 0.1, 0.05, 0, 0.69, 0.43, signColor);
+    model.box(0.88, 0.07, 0.16, 0, 0.55, 0.48, roof);
+    if (/mall|market/i.test(identity)) {
+      model.box(0.92, 0.18, 0.86, 0, 0.78, 0, wall);
+      for (let x = -0.3; x <= 0.3; x += 0.3) model.box(0.14, 0.08, 0.14, x, 0.91, -0.2, trim);
+    }
+  } else if (def.category === 'infrastructure') {
+    if (/wind_turbine/i.test(identity)) {
+      foundation();
+      model.cylinder(0.035, 0.085, 0.62, 0, 0.35, 0, trim, 10);
+      model.sphere(0.09, 0, 0.67, 0, metal);
+      for (let blade = 0; blade < 3; blade++) {
+        const angle = blade * Math.PI * 2 / 3;
+        const end = new THREE.Vector3(Math.sin(angle) * 0.29, 0.67 + Math.cos(angle) * 0.29, 0);
+        model.beam(new THREE.Vector3(0, 0.67, 0), end, 0.055, '#e7e4dc', 0.07);
+      }
+    } else if (/solar/i.test(identity)) {
+      foundation();
+      for (let row = 0; row < 2; row++) {
+        for (let col = 0; col < 3; col++) {
+          const x = -0.29 + col * 0.29;
+          const z = -0.2 + row * 0.4;
+          model.box(0.24, 0.035, 0.28, x, 0.38, z, '#416b87', -0.32);
+          model.box(0.025, 0.28, 0.025, x, 0.2, z, metal);
+        }
+      }
+    } else if (/water_tower/i.test(identity)) {
+      foundation();
+      for (const x of [-0.28, 0.28]) {
+        for (const z of [-0.28, 0.28]) model.beam(new THREE.Vector3(x, 0.08, z), new THREE.Vector3(x * 0.55, 0.65, z * 0.55), 0.045, metal);
+      }
+      model.cylinder(0.32, 0.3, 0.28, 0, 0.75, 0, wall, 14);
+      model.cone(0.33, 0.12, 0, 0.94, 0, roof, 14);
+    } else if (/dam|hydro/i.test(identity)) {
+      model.box(0.96, 0.68, 0.38, 0, 0.34, 0, wall);
+      for (let x = -0.3; x <= 0.3; x += 0.2) {
+        model.box(0.1, 0.4, 0.1, x, 0.22, 0.24, '#6a9aa0');
+        model.box(0.12, 0.06, 0.13, x, 0.45, 0.24, trim);
+      }
+    } else if (/power_plant|coal/i.test(identity)) {
+      flatShell(0.9, 0.82, 0.54, wall, 3);
+      for (const x of [-0.28, 0.28]) {
+        model.cylinder(0.14, 0.2, 0.48, x, 0.36, -0.18, metal, 12);
+        model.cylinder(0.08, 0.11, 0.38, x, 0.73, -0.18, dark, 10);
+        model.cylinder(0.13, 0.13, 0.04, x, 0.94, -0.18, accent, 10);
+      }
+    } else if (/fusion|reactor/i.test(identity)) {
+      foundation();
+      model.cylinder(0.31, 0.34, 0.6, 0, 0.39, 0, dark, 16);
+      model.cylinder(0.23, 0.23, 0.36, 0, 0.39, 0, '#4da9b2', 16);
+      for (let i = 0; i < 4; i++) {
+        const angle = i * Math.PI / 2;
+        const x = Math.cos(angle) * 0.37;
+        const z = Math.sin(angle) * 0.37;
+        model.cylinder(0.055, 0.075, 0.58, x, 0.39, z, metal, 10);
+      }
+    } else if (/water[_ ]?wheel/i.test(identity)) {
+      foundation();
+      model.torus(0.32, 0.06, 0, 0.42, 0, '#76583a', 0);
+      model.cylinder(0.06, 0.06, 0.76, 0, 0.42, 0, metal, 10, Math.PI / 2);
+      for (let i = 0; i < 8; i++) {
+        const angle = i * Math.PI / 4;
+        model.beam(
+          new THREE.Vector3(0, 0.42, 0),
+          new THREE.Vector3(Math.cos(angle) * 0.3, 0.42 + Math.sin(angle) * 0.3, 0),
+          0.035,
+          accent
+        );
+      }
+    } else if (/substation|transformer/i.test(identity)) {
+      flatShell(0.82, 0.72, 0.38, wall, 1);
+      for (const x of [-0.28, 0, 0.28]) {
+        model.box(0.15, 0.28, 0.17, x, 0.53, -0.12, metal);
+        model.box(0.21, 0.035, 0.21, x, 0.69, -0.12, accent);
+      }
+    } else if (/hospital|clinic|fire_station|administration|research|maintenance|water_treatment/i.test(identity)) {
+      flatShell(0.9, 0.82, 0.6, wall, 4);
+      model.box(0.23, 0.13, 0.04, 0, 0.7, 0.43, accent);
+      if (/hospital|clinic/i.test(identity)) {
+        model.box(0.07, 0.22, 0.045, 0, 0.7, 0.46, '#f4f0e5');
+        model.box(0.22, 0.07, 0.045, 0, 0.7, 0.46, '#f4f0e5');
+      } else if (/fire_station/i.test(identity)) {
+        model.box(0.3, 0.22, 0.04, 0, 0.23, 0.45, '#be5540');
+      } else if (/water_treatment/i.test(identity)) {
+        tank(-0.28, -0.24, 0.18, 0.48);
+        tank(0.28, -0.24, 0.18, 0.48);
+      } else {
+        model.box(0.4, 0.06, 0.06, 0, 0.82, -0.2, glass);
+      }
+    } else {
+      flatShell(0.88, 0.82, 0.54, wall, 4);
+      addMachineBlocks(3);
+      chimney(0.32, -0.28, 0.36);
+    }
+  } else {
+    flatShell(0.9, 0.82, 0.55, wall, 4);
+    addMachineBlocks(2 + (variant % 3));
+  }
+
+  return model.finish();
 }
 
 function getTerrainColor(tile: Tile): THREE.Color {
@@ -129,7 +776,7 @@ export class ThreeWorldRenderer implements WorldRenderer {
   private hoverMarker: THREE.Mesh | null = null;
   private selectionMarker: THREE.Mesh | null = null;
   private markerMaterial: THREE.MeshBasicMaterial | null = null;
-  private buildingSurfaceTextures = new Map<ModelFamily, THREE.CanvasTexture>();
+  private buildingModelGeometries = new Map<string, THREE.BufferGeometry>();
   private fadedInstances: Array<{
     mesh: THREE.InstancedMesh;
     instanceId: number;
@@ -173,8 +820,6 @@ export class ThreeWorldRenderer implements WorldRenderer {
     sun.shadow.normalBias = 0.025;
     this.sunLight = sun;
     this.scene.add(sun);
-    this.createBuildingSurfaceTextures();
-
     this.dynamicGeometry = new THREE.PlaneGeometry(1, 1);
     this.previewGeometry = new THREE.BoxGeometry(1, 1, 1);
     this.dynamicMaterial = new THREE.MeshBasicMaterial({
@@ -269,7 +914,7 @@ export class ThreeWorldRenderer implements WorldRenderer {
   dispose(): void {
     for (const object of this.staticMeshes) {
       if (object instanceof THREE.Mesh) {
-        object.geometry.dispose();
+        if (object.userData.sharedBuildingGeometry !== true) object.geometry.dispose();
         const material = object.material;
         if (Array.isArray(material)) material.forEach((entry) => entry.dispose());
         else material.dispose();
@@ -277,6 +922,8 @@ export class ThreeWorldRenderer implements WorldRenderer {
       this.scene?.remove(object);
     }
     this.staticMeshes = [];
+    this.buildingModelGeometries.forEach((geometry) => geometry.dispose());
+    this.buildingModelGeometries.clear();
     for (const mesh of this.dynamicMeshes.values()) {
       this.scene?.remove(mesh);
       mesh.material.dispose();
@@ -289,8 +936,6 @@ export class ThreeWorldRenderer implements WorldRenderer {
     this.disposeOverlayObject();
     this.scene?.clear();
     this.terrainTexture?.dispose();
-    this.buildingSurfaceTextures.forEach((texture) => texture.dispose());
-    this.buildingSurfaceTextures.clear();
     this.dynamicGeometry?.dispose();
     this.dynamicMaterial?.dispose();
     this.previewGeometry?.dispose();
@@ -357,212 +1002,6 @@ export class ThreeWorldRenderer implements WorldRenderer {
     );
     this.camera.lookAt(target);
     this.camera.updateMatrixWorld();
-  }
-
-  private createBuildingSurfaceTextures(): void {
-    const families: ModelFamily[] = ['infra', 'house', 'cylinder', 'tower', 'farm', 'industrial'];
-    for (const family of families) {
-      const canvas = document.createElement('canvas');
-      canvas.width = 128;
-      canvas.height = 128;
-      const context = canvas.getContext('2d');
-      if (!context) throw new Error('Unable to create the 3D building surface textures.');
-
-      context.fillStyle = '#ffffff';
-      context.fillRect(0, 0, canvas.width, canvas.height);
-      context.strokeStyle = 'rgba(24, 30, 34, 0.28)';
-      context.lineWidth = 2;
-
-      if (family === 'house') {
-        context.strokeRect(5, 5, 118, 118);
-        for (const x of [22, 76]) {
-          for (const y of [22, 65]) {
-            context.fillStyle = '#52636a';
-            context.fillRect(x - 3, y - 3, 32, 29);
-            context.fillStyle = '#355668';
-            context.fillRect(x, y, 26, 23);
-            context.fillStyle = 'rgba(205, 231, 236, 0.7)';
-            context.fillRect(x + 3, y + 3, 8, 16);
-            context.strokeRect(x - 3, y - 3, 32, 29);
-          }
-        }
-        context.fillStyle = '#704b35';
-        context.fillRect(52, 101, 24, 27);
-        context.fillStyle = '#c9a771';
-        context.fillRect(55, 104, 7, 11);
-        context.strokeRect(52, 101, 24, 27);
-      } else if (family === 'farm') {
-        for (let x = 8; x <= 120; x += 16) {
-          context.beginPath();
-          context.moveTo(x, 4);
-          context.lineTo(x, 124);
-          context.stroke();
-        }
-        context.strokeRect(6, 6, 116, 116);
-        context.fillStyle = '#80613d';
-        context.fillRect(35, 67, 58, 57);
-        context.strokeRect(35, 67, 58, 57);
-        context.beginPath();
-        context.moveTo(64, 67);
-        context.lineTo(64, 124);
-        context.stroke();
-      } else if (family === 'industrial') {
-        for (let y = 12; y <= 116; y += 18) {
-          context.beginPath();
-          context.moveTo(5, y);
-          context.lineTo(123, y);
-          context.stroke();
-        }
-        for (const x of [18, 54, 90]) {
-          context.fillStyle = '#435963';
-          context.fillRect(x, 29, 25, 16);
-          context.fillStyle = '#8ca7a9';
-          context.fillRect(x + 3, 31, 7, 12);
-          context.strokeRect(x, 29, 25, 16);
-        }
-        context.fillStyle = '#4d5353';
-        context.fillRect(49, 82, 31, 43);
-        context.strokeRect(49, 82, 31, 43);
-        for (let y = 90; y < 120; y += 8) {
-          context.beginPath();
-          context.moveTo(51, y);
-          context.lineTo(78, y);
-          context.stroke();
-        }
-      } else if (family === 'cylinder') {
-        for (let y = 12; y <= 120; y += 18) {
-          context.beginPath();
-          context.moveTo(0, y);
-          context.lineTo(128, y);
-          context.stroke();
-        }
-        for (const x of [18, 108]) {
-          context.beginPath();
-          context.moveTo(x, 3);
-          context.lineTo(x, 125);
-          context.stroke();
-        }
-      } else if (family === 'tower') {
-        for (let x = 14; x <= 114; x += 25) {
-          context.beginPath();
-          context.moveTo(x, 4);
-          context.lineTo(x, 124);
-          context.stroke();
-        }
-        for (let y = 22; y <= 110; y += 28) {
-          context.fillStyle = '#384c54';
-          context.fillRect(46, y, 36, 8);
-          context.fillStyle = '#9bb3b4';
-          context.fillRect(49, y + 2, 12, 3);
-        }
-      } else {
-        for (let y = 0; y < 128; y += 24) {
-          context.fillStyle = y % 48 === 0 ? '#d9d9d9' : '#f2f2f2';
-          context.fillRect(0, y, 128, 12);
-        }
-        context.strokeRect(3, 3, 122, 122);
-        context.fillStyle = '#586163';
-        context.fillRect(12, 56, 104, 18);
-        context.fillStyle = '#d7bd71';
-        for (let x = 16; x < 112; x += 24) {
-          context.fillRect(x, 58, 12, 14);
-        }
-      }
-
-      const texture = new THREE.CanvasTexture(canvas);
-      texture.colorSpace = THREE.SRGBColorSpace;
-      texture.anisotropy = Math.min(4, this.renderer?.capabilities.getMaxAnisotropy() ?? 1);
-      texture.needsUpdate = true;
-      this.buildingSurfaceTextures.set(family, texture);
-    }
-  }
-
-  private roofGeometryForFamily(family: ModelFamily): THREE.BufferGeometry | null {
-    switch (family) {
-      case 'house':
-      case 'farm':
-        return this.gabledRoofGeometry();
-      case 'industrial':
-        return this.industrialRoofGeometry();
-      case 'cylinder': {
-        const geometry = new THREE.ConeGeometry(0.5, 1, 12);
-        addVertexColor(geometry, '#ffffff');
-        return geometry;
-      }
-      case 'tower': {
-        const geometry = new THREE.ConeGeometry(0.5, 1, 8);
-        addVertexColor(geometry, '#ffffff');
-        return geometry;
-      }
-      case 'infra':
-        return null;
-    }
-  }
-
-  private gabledRoofGeometry(): THREE.BufferGeometry {
-    const positions = [
-      -0.56, -0.5, 0.56, 0, 0.5, 0.56, 0, 0.5, -0.56, -0.56, -0.5, -0.56,
-      0, 0.5, 0.56, 0.56, -0.5, 0.56, 0.56, -0.5, -0.56, 0, 0.5, -0.56,
-      -0.56, -0.5, 0.56, 0, 0.5, 0.56, 0.56, -0.5, 0.56,
-      -0.56, -0.5, -0.56, 0.56, -0.5, -0.56, 0, 0.5, -0.56,
-    ];
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(positions.length / 3 * 2), 2));
-    geometry.setIndex([
-      0, 1, 2, 0, 2, 3,
-      4, 5, 6, 4, 6, 7,
-      8, 9, 10,
-      11, 12, 13,
-    ]);
-    geometry.computeVertexNormals();
-    addVertexColor(geometry, '#ffffff');
-
-    const parts = [geometry];
-    for (const x of [-0.4, -0.25, 0.25, 0.4]) {
-      const y = 0.5 - Math.abs(x) / 0.56 + 0.01;
-      const tileSeam = new THREE.BoxGeometry(0.025, 0.014, 1.08);
-      tileSeam.translate(x, y, 0);
-      addVertexColor(tileSeam, '#a9a9a9');
-      parts.push(tileSeam);
-    }
-    const ridge = new THREE.BoxGeometry(0.055, 0.055, 1.16);
-    ridge.translate(0, 0.49, 0);
-    addVertexColor(ridge, '#d4d0c8');
-    parts.push(ridge);
-    return mergeModelParts(parts);
-  }
-
-  private industrialRoofGeometry(): THREE.BufferGeometry {
-    const parts: THREE.BufferGeometry[] = [];
-    const add = (
-      geometry: THREE.BufferGeometry,
-      color: THREE.ColorRepresentation,
-      x: number,
-      y: number,
-      z: number
-    ) => {
-      geometry.translate(x, y, z);
-      addVertexColor(geometry, color);
-      parts.push(geometry);
-    };
-    add(new THREE.BoxGeometry(1.04, 1, 1.04), '#ffffff', 0, 0, 0);
-    for (const x of [-0.32, 0, 0.32]) {
-      add(new THREE.BoxGeometry(0.18, 0.24, 0.24), '#c7c7c7', x, 0.56, -0.12);
-    }
-    add(new THREE.BoxGeometry(0.62, 0.12, 0.16), '#b5b5b5', 0, 0.53, 0.3);
-    return mergeModelParts(parts);
-  }
-
-  private roofHeight(family: ModelFamily, modelHeight: number): number {
-    const roofFraction =
-      family === 'house' ? 0.34 :
-      family === 'farm' ? 0.24 :
-      family === 'industrial' ? 0.1 :
-      family === 'cylinder' ? 0.08 :
-      family === 'tower' ? 0.08 :
-      0;
-    return Math.min(modelHeight * roofFraction, modelHeight * 0.42);
   }
 
   private createTerrainTexture(state: GameState): THREE.CanvasTexture {
@@ -665,7 +1104,7 @@ export class ThreeWorldRenderer implements WorldRenderer {
     for (const object of this.staticMeshes) {
       if (object === retainedTerrain) continue;
       if (object instanceof THREE.Mesh) {
-        object.geometry.dispose();
+        if (object.userData.sharedBuildingGeometry !== true) object.geometry.dispose();
         const material = object.material;
         if (Array.isArray(material)) material.forEach((entry) => entry.dispose());
         else material.dispose();
@@ -694,113 +1133,61 @@ export class ThreeWorldRenderer implements WorldRenderer {
       this.terrainKey = nextTerrainKey;
     }
 
-    const buildingModels = new Map<ModelFamily, BuildingInstanceLike[]>();
+    const buildingModels = new Map<string, BuildingInstanceLike[]>();
     for (const building of Object.values(state.buildings)) {
       if (building.constructionProgress <= 0) continue;
       const def = BUILDINGS[building.defId];
       if (!def) continue;
-      const family = getModelFamily(def);
-      const modelEntries = buildingModels.get(family) || [];
+      const modelEntries = buildingModels.get(def.id) || [];
       modelEntries.push({ building, def });
-      buildingModels.set(family, modelEntries);
+      buildingModels.set(def.id, modelEntries);
     }
 
-    for (const [family, entries] of buildingModels) {
-      const geometry = this.geometryForFamily(family);
+    for (const entries of buildingModels.values()) {
+      const def = entries[0].def;
+      let geometry = this.buildingModelGeometries.get(def.id);
+      if (!geometry) {
+        geometry = createBuildingModelGeometry(def);
+        this.buildingModelGeometries.set(def.id, geometry);
+      }
       const material = new THREE.MeshStandardMaterial({
         color: '#ffffff',
         vertexColors: true,
-        map: this.buildingSurfaceTextures.get(family),
-        roughness: 0.7,
-        metalness: family === 'infra' || family === 'industrial' ? 0.16 : 0.03,
+        roughness: 0.72,
+        metalness: 0.1,
         emissive: '#28251c',
-        emissiveIntensity: 0.22,
+        emissiveIntensity: 0.12,
       });
       const mesh = new THREE.InstancedMesh(geometry, material, entries.length);
+      mesh.userData.sharedBuildingGeometry = true;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
-      const detailGeometry = this.detailsGeometryForFamily(family);
-      const detailMesh = detailGeometry
-        ? new THREE.InstancedMesh(
-          detailGeometry,
-          new THREE.MeshStandardMaterial({
-            vertexColors: true,
-            roughness: 0.72,
-            metalness: family === 'industrial' ? 0.08 : 0.02,
-          }),
-          entries.length
-        )
-        : null;
-      if (detailMesh) {
-        detailMesh.castShadow = true;
-        detailMesh.receiveShadow = true;
-      }
-      const roofGeometry = this.roofGeometryForFamily(family);
-      const roofMesh = roofGeometry
-        ? new THREE.InstancedMesh(
-          roofGeometry,
-          new THREE.MeshStandardMaterial({
-            color: '#ffffff',
-            vertexColors: true,
-            roughness: 0.78,
-            metalness: family === 'industrial' || family === 'tower' ? 0.18 : 0.02,
-            emissive: '#28251c',
-            emissiveIntensity: 0.18,
-          }),
-          entries.length
-        )
-        : null;
-      if (roofMesh) {
-        roofMesh.castShadow = true;
-        roofMesh.receiveShadow = true;
-      }
       const matrix = new THREE.Matrix4();
       const position = new THREE.Vector3();
       const scale = new THREE.Vector3();
       const rotation = new THREE.Quaternion();
       const originalMatrices: THREE.Matrix4[] = [];
-      const detailMatrices: THREE.Matrix4[] = [];
-      const roofMatrices: THREE.Matrix4[] = [];
       entries.forEach(({ building, def }, i) => {
         const footprint = getRotatedFootprint(def, building.rotation);
-        const width = Math.max(0.35, footprint.w * 0.84);
-        const depth = Math.max(0.35, footprint.h * 0.84);
-        const height = this.modelHeight(family, building.level, building.constructionProgress);
-        const roofHeight = this.roofHeight(family, height);
-        const bodyHeight = Math.max(0.12, height - roofHeight);
+        const width = Math.max(0.35, def.width * 0.84);
+        const depth = Math.max(0.35, def.height * 0.84);
+        const height = this.modelHeight(def, building.level, building.constructionProgress);
         const worldX = building.x + (footprint.w - 1) / 2 - (state.width - 1) / 2;
         const worldZ = building.y + (footprint.h - 1) / 2 - (state.height - 1) / 2;
         const terrain = getTile(state, Math.round(building.x), Math.round(building.y));
         const groundY = terrain?.biome === 'water' ? 0.18 : 0;
-        position.set(worldX, groundY + bodyHeight / 2, worldZ);
-        scale.set(width, bodyHeight, depth);
+        position.set(worldX, groundY + height / 2, worldZ);
+        scale.set(width, height, depth);
         rotation.setFromAxisAngle(new THREE.Vector3(0, 1, 0), building.rotation * Math.PI / 2);
         matrix.compose(position, rotation, scale);
         mesh.setMatrixAt(i, matrix);
         originalMatrices.push(matrix.clone());
-        detailMesh?.setMatrixAt(i, matrix);
-        if (detailMesh) detailMatrices.push(matrix.clone());
-        const bodyColor = getBuildingColor(def);
         mesh.setColorAt(
           i,
           building.id === selectedBuildingId
-            ? bodyColor.clone().lerp(new THREE.Color('#fff0c8'), 0.45)
-            : bodyColor
+            ? new THREE.Color('#fff0c8')
+            : new THREE.Color('#ffffff')
         );
-        if (roofMesh) {
-          position.set(worldX, groundY + bodyHeight + roofHeight / 2, worldZ);
-          scale.set(width * 1.04, roofHeight, depth * 1.04);
-          matrix.compose(position, rotation, scale);
-          roofMesh.setMatrixAt(i, matrix);
-          roofMatrices.push(matrix.clone());
-          const roofColor = new THREE.Color(def.roofColor || def.color || '#87919b');
-          roofMesh.setColorAt(
-            i,
-            building.id === selectedBuildingId
-              ? roofColor.clone().lerp(new THREE.Color('#fff0c8'), 0.35)
-              : roofColor
-          );
-        }
       });
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
@@ -809,87 +1196,6 @@ export class ThreeWorldRenderer implements WorldRenderer {
       mesh.userData.originalMatrices = originalMatrices;
       this.scene.add(mesh);
       this.staticMeshes.push(mesh);
-      if (detailMesh) {
-        detailMesh.instanceMatrix.needsUpdate = true;
-        detailMesh.computeBoundingSphere();
-        detailMesh.userData.buildingIds = entries.map(({ building }) => building.id);
-        detailMesh.userData.originalMatrices = detailMatrices;
-        this.scene.add(detailMesh);
-        this.staticMeshes.push(detailMesh);
-      }
-      if (roofMesh) {
-        roofMesh.instanceMatrix.needsUpdate = true;
-        if (roofMesh.instanceColor) roofMesh.instanceColor.needsUpdate = true;
-        roofMesh.computeBoundingSphere();
-        roofMesh.userData.buildingIds = entries.map(({ building }) => building.id);
-        roofMesh.userData.originalMatrices = roofMatrices;
-        this.scene.add(roofMesh);
-        this.staticMeshes.push(roofMesh);
-      }
-    }
-
-    const stackEntries = Array.from(buildingModels.entries()).flatMap(([family, entries]) =>
-      family === 'infra'
-        ? []
-        : entries
-          .filter(({ def }) =>
-            /power|mine|quarry|smelt|furnace|refinery|kiln|factory|boiler|steam|cement|chemical|extractor|drill/i
-              .test(def.id)
-          )
-          .map((entry) => ({ ...entry, family }))
-    );
-    if (stackEntries.length > 0) {
-      const stackMesh = new THREE.InstancedMesh(
-        new THREE.CylinderGeometry(0.34, 0.46, 1, 8),
-        new THREE.MeshStandardMaterial({
-          color: '#ffffff',
-          roughness: 0.76,
-          metalness: 0.16,
-          emissive: '#28251c',
-          emissiveIntensity: 0.18,
-        }),
-        stackEntries.length
-      );
-      stackMesh.castShadow = true;
-      stackMesh.receiveShadow = true;
-      const stackMatrices: THREE.Matrix4[] = [];
-      const stackIds: string[] = [];
-      const stackHeight = 0.34;
-      stackEntries.forEach(({ building, def, family }, index) => {
-        const footprint = getRotatedFootprint(def, building.rotation);
-        const width = Math.max(0.35, footprint.w * 0.84);
-        const depth = Math.max(0.35, footprint.h * 0.84);
-        const modelHeight = this.modelHeight(family, building.level, building.constructionProgress);
-        const tile = getTile(state, Math.round(building.x), Math.round(building.y));
-        const groundY = tile?.biome === 'water' ? 0.18 : 0;
-        const angle = building.rotation * Math.PI / 2;
-        const offsetX = width * 0.28;
-        const offsetZ = -depth * 0.28;
-        const position = new THREE.Vector3(
-          building.x + (footprint.w - 1) / 2 - (state.width - 1) / 2 +
-            offsetX * Math.cos(angle) + offsetZ * Math.sin(angle),
-          groundY + modelHeight + stackHeight * 0.08,
-          building.y + (footprint.h - 1) / 2 - (state.height - 1) / 2 -
-            offsetX * Math.sin(angle) + offsetZ * Math.cos(angle)
-        );
-        const scale = new THREE.Vector3(0.28, stackHeight, 0.28);
-        const rotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), angle);
-        const matrix = new THREE.Matrix4().compose(position, rotation, scale);
-        stackMesh.setMatrixAt(index, matrix);
-        stackMesh.setColorAt(
-          index,
-          new THREE.Color(def.accentColor || def.roofColor || '#87919b')
-        );
-        stackMatrices.push(matrix.clone());
-        stackIds.push(building.id);
-      });
-      stackMesh.instanceMatrix.needsUpdate = true;
-      if (stackMesh.instanceColor) stackMesh.instanceColor.needsUpdate = true;
-      stackMesh.computeBoundingSphere();
-      stackMesh.userData.buildingIds = stackIds;
-      stackMesh.userData.originalMatrices = stackMatrices;
-      this.scene.add(stackMesh);
-      this.staticMeshes.push(stackMesh);
     }
 
   }
@@ -1054,7 +1360,7 @@ export class ThreeWorldRenderer implements WorldRenderer {
     const target = new THREE.Vector3(
       targetBuilding.x + (footprint.w - 1) / 2 - (frame.state.width - 1) / 2,
       (targetTile?.biome === 'water' ? 0.18 : 0) +
-        this.modelHeight(getModelFamily(def), targetBuilding.level, 1) * 0.65,
+        this.modelHeight(def, targetBuilding.level, 1) * 0.65,
       targetBuilding.y + (footprint.h - 1) / 2 - (frame.state.height - 1) / 2
     );
     const direction = target.clone().sub(this.camera.position);
@@ -1150,7 +1456,7 @@ export class ThreeWorldRenderer implements WorldRenderer {
       const def = preview.demolish ? null : buildDef;
       const footprint = def ? getRotatedFootprint(def, preview.direction) : { w: 1, h: 1 };
       const height = def
-        ? this.modelHeight(getModelFamily(def), 1, 0.55)
+        ? this.modelHeight(def, 1, 0.55)
         : 0.16;
       const material = new THREE.MeshBasicMaterial({
         color: preview.demolish ? '#c46f65' : preview.valid ? '#86b88a' : '#c46f65',
@@ -1164,7 +1470,11 @@ export class ThreeWorldRenderer implements WorldRenderer {
         (tile.biome === 'water' ? 0.18 : 0) + height / 2,
         preview.gy + (footprint.h - 1) / 2 - (frame.state.height - 1) / 2
       );
-      mesh.scale.set(Math.max(0.35, footprint.w * 0.84), height, Math.max(0.35, footprint.h * 0.84));
+      mesh.scale.set(
+        Math.max(0.35, (def?.width ?? footprint.w) * 0.84),
+        height,
+        Math.max(0.35, (def?.height ?? footprint.h) * 0.84)
+      );
       mesh.rotation.y = preview.direction * Math.PI / 2;
       mesh.renderOrder = 2;
       this.previewObjects.push(mesh);
@@ -1180,156 +1490,27 @@ export class ThreeWorldRenderer implements WorldRenderer {
     this.previewObjects = [];
   }
 
-  private geometryForFamily(family: ModelFamily): THREE.BufferGeometry {
-    const parts: THREE.BufferGeometry[] = [];
-    const add = (
-      geometry: THREE.BufferGeometry,
-      color: THREE.ColorRepresentation,
-      x = 0,
-      y = 0,
-      z = 0,
-      rotationY = 0
-    ) => {
-      if (rotationY !== 0) geometry.rotateY(rotationY);
-      geometry.translate(x, y, z);
-      addVertexColor(geometry, color);
-      parts.push(geometry);
-    };
-    const addBox = (
-      width: number,
-      height: number,
-      depth: number,
-      x: number,
-      y: number,
-      z: number,
-      color: THREE.ColorRepresentation
-    ) => add(new THREE.BoxGeometry(width, height, depth), color, x, y, z);
-
-    switch (family) {
-      case 'cylinder':
-        add(new THREE.CylinderGeometry(0.48, 0.58, 1, 16), '#ffffff');
-        break;
-      case 'tower':
-        add(new THREE.CylinderGeometry(0.28, 0.42, 0.62, 10), '#ffffff', 0, -0.19, 0);
-        addBox(0.52, 0.28, 0.48, 0, 0.2, 0, '#ffffff');
-        addBox(0.88, 0.12, 0.16, 0, 0.4, 0, '#e3d2ad');
-        for (const x of [-0.34, 0.34]) {
-          addBox(0.075, 0.9, 0.075, x, -0.02, 0.02, '#ddd0b0');
-        }
-        break;
-      case 'farm':
-        add(new THREE.BoxGeometry(1, 1, 1), '#ffffff');
-        break;
-      case 'infra':
-        add(new THREE.BoxGeometry(1, 0.16, 1), '#ffffff');
-        break;
-      case 'house':
-      case 'industrial':
-        add(new THREE.BoxGeometry(1, 1, 1), '#ffffff');
-        break;
-    }
-    return mergeModelParts(parts);
-  }
-
-  private detailsGeometryForFamily(family: ModelFamily): THREE.BufferGeometry | null {
-    if (family === 'infra') return null;
-    const parts: THREE.BufferGeometry[] = [];
-    const add = (
-      geometry: THREE.BufferGeometry,
-      color: THREE.ColorRepresentation,
-      x = 0,
-      y = 0,
-      z = 0,
-      rotationY = 0
-    ) => {
-      if (rotationY !== 0) geometry.rotateY(rotationY);
-      geometry.translate(x, y, z);
-      addVertexColor(geometry, color);
-      parts.push(geometry);
-    };
-    const box = (
-      width: number,
-      height: number,
-      depth: number,
-      x: number,
-      y: number,
-      z: number,
-      color: THREE.ColorRepresentation,
-      rotationY = 0
-    ) => add(new THREE.BoxGeometry(width, height, depth), color, x, y, z, rotationY);
-    const window = (x: number, y: number, z: number, rotationY = 0, frontSign = 1) => {
-      box(0.25, 0.27, 0.045, x, y, z, '#745d44', rotationY);
-      box(0.19, 0.2, 0.025, x, y, z + frontSign * 0.027, '#365362', rotationY);
-      box(0.045, 0.16, 0.012, x - 0.045, y, z + frontSign * 0.047, '#c6d9d3', rotationY);
-    };
-
-    switch (family) {
-      case 'house':
-        for (const z of [-0.515, 0.515]) {
-          for (const x of [-0.28, 0.28]) {
-            window(x, 0.12, z, 0, z > 0 ? 1 : -1);
-          }
-        }
-        for (const x of [-0.515, 0.515]) {
-          for (const z of [-0.24, 0.24]) {
-            window(x, 0.12, z, x > 0 ? Math.PI / 2 : -Math.PI / 2);
-          }
-        }
-        box(0.23, 0.48, 0.05, 0, -0.25, 0.52, '#704b35');
-        box(0.035, 0.035, 0.025, 0.07, -0.25, 0.56, '#d6ae6e');
-        break;
-      case 'industrial':
-        for (const x of [-0.36, -0.12, 0.12, 0.36]) window(x, 0.22, 0.515);
-        for (const z of [-0.28, 0, 0.28]) window(0.515, 0.22, z, Math.PI / 2);
-        box(0.36, 0.52, 0.055, 0.27, -0.2, 0.52, '#5e5147');
-        for (const y of [-0.38, -0.2, -0.02]) {
-          box(0.32, 0.035, 0.022, 0.27, y, 0.557, '#c8ae7a');
-        }
-        for (const x of [-0.32, 0.32]) {
-          box(0.09, 0.72, 0.08, x, 0, -0.36, '#c5b084');
-        }
-        break;
-      case 'farm':
-        box(0.5, 0.56, 0.055, 0, -0.21, 0.52, '#805d3c');
-        box(0.035, 0.56, 0.02, 0, -0.21, 0.56, '#d1aa70');
-        for (const x of [-0.43, -0.22, 0.22, 0.43]) {
-          box(0.025, 0.88, 0.025, x, 0, 0.515, '#ddc397');
-        }
-        window(-0.3, 0.25, 0.515);
-        window(0.3, 0.25, 0.515);
-        break;
-      case 'cylinder':
-        for (const y of [-0.34, -0.08, 0.18, 0.42]) {
-          const ring = new THREE.TorusGeometry(0.48, 0.018, 5, 16);
-          ring.rotateX(Math.PI / 2);
-          add(ring, '#d4c29c', 0, y);
-        }
-        box(0.045, 0.86, 0.045, 0.3, 0, 0.4, '#695b49');
-        box(0.045, 0.86, 0.045, 0.43, 0, 0.4, '#695b49');
-        for (const y of [-0.36, -0.16, 0.04, 0.24, 0.44]) {
-          box(0.18, 0.035, 0.045, 0.365, y, 0.42, '#cbb68b');
-        }
-        break;
-      case 'tower':
-        for (const x of [-0.22, 0.22]) {
-          const brace = new THREE.BoxGeometry(0.045, 0.72, 0.055);
-          brace.rotateZ(x < 0 ? -0.32 : 0.32);
-          add(brace, '#d6bd8b', x, -0.04, 0.17);
-        }
-        add(new THREE.TorusGeometry(0.18, 0.035, 6, 12), '#d7ae65', 0, 0.34, 0.27);
-        break;
-    }
-    return mergeModelParts(parts);
-  }
-
-  private modelHeight(family: ModelFamily, level: number, construction: number): number {
-    const baseHeight =
-      family === 'infra' ? 0.18 :
-      family === 'house' ? 1.15 :
-      family === 'farm' ? 0.65 :
-      family === 'cylinder' ? 1.8 :
-      family === 'tower' ? 2.2 :
-      1.45;
+  private modelHeight(def: BuildingDef, level: number, construction: number): number {
+    const identity = `${def.id} ${def.name}`;
+    const family = getModelFamily(def);
+    let baseHeight: number;
+    if (def.isPowerLine) baseHeight = 0.22;
+    else if (def.isBelt) {
+      baseHeight = /bridge|ramp/i.test(identity) && !/underground/i.test(identity) ? 0.75 : 0.18;
+    } else if (def.isWaterPipe || def.isRoad) baseHeight = 0.18;
+    else if (def.isRail) baseHeight = /station|tunnel|bridge/i.test(identity) ? 0.82 : 0.2;
+    else if (def.isPlatform) baseHeight = 0.58;
+    else if (/wind_turbine|water_tower|oil_pump|advanced_.*extractor/i.test(def.id)) baseHeight = 2.4;
+    else if (def.id === 'water_pump') baseHeight = 0.9;
+    else if (def.id === 'advanced_residential_complex') baseHeight = 2;
+    else if (def.id === 'apartment_building') baseHeight = 1.6;
+    else if (def.category === 'agriculture' && /livestock|dairy|greenhouse|bakery|butcher/i.test(identity)) baseHeight = 1.15;
+    else if (family === 'infra') baseHeight = 0.18;
+    else if (family === 'house') baseHeight = 1.15;
+    else if (family === 'farm') baseHeight = 0.65;
+    else if (family === 'cylinder') baseHeight = 1.8;
+    else if (family === 'tower') baseHeight = 2.2;
+    else baseHeight = 1.45;
     return Math.max(0.12, (baseHeight + Math.max(0, level - 1) * 0.16) * Math.max(0.25, construction));
   }
 
@@ -1419,7 +1600,7 @@ export class ThreeWorldRenderer implements WorldRenderer {
         const centerX = building.x + (footprint.w - 1) / 2;
         const centerY = building.y + (footprint.h - 1) / 2;
         const tile = getTile(frame.state, Math.round(building.x), Math.round(building.y));
-        const buildingHeight = this.modelHeight(getModelFamily(def), building.level, 1);
+        const buildingHeight = this.modelHeight(def, building.level, 1);
         const groundY = tile?.biome === 'water' ? 0.18 : 0;
         const pos = this.gridToScreen(
           centerX,
