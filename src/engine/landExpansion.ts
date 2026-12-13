@@ -439,6 +439,11 @@ export function migrateGameState(rawState: GameState): GameState {
   if (!Array.isArray(state.couriers)) {
     state.couriers = [];
   }
+  if (!Array.isArray(state.jobPriorityOrder)) {
+    state.jobPriorityOrder = [];
+  } else {
+    state.jobPriorityOrder = [...new Set(state.jobPriorityOrder.filter((id) => typeof id === 'string'))];
+  }
   if (!state.sandboxOptions || typeof state.sandboxOptions !== 'object') {
     state.sandboxOptions = {
       unlimitedMoney: false,

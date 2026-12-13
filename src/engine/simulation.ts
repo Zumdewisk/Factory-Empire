@@ -118,6 +118,7 @@ export function createNewGameState(config: NewGameConfig): GameState {
     simTimeSec: 0,
     simSpeed: config.initialSpeed || 1,
     sandboxOptions: { ...config.sandboxOptions },
+    jobPriorityOrder: [],
     tiles: world.tiles,
     buildings: {},
     trains: {},
@@ -440,10 +441,32 @@ function getWorkplacePriority(def: (typeof BUILDINGS)[string]): number {
   return 3; // Storage, transport, research, civic
 }
 
+export function getJobPriorityOrder(
+  state: Pick<GameState, 'jobPriorityOrder'>,
+  jobDefIds: readonly string[]
+): string[] {
+  const activeJobTypes = [...new Set(jobDefIds)].filter(
+    (defId) => (BUILDINGS[defId]?.workersRequired || 0) > 0
+  );
+  const activeSet = new Set(activeJobTypes);
+  const ordered: string[] = [];
+  for (const defId of state.jobPriorityOrder || []) {
+    if (activeSet.has(defId) && !ordered.includes(defId)) ordered.push(defId);
+  }
+
+  const remaining = activeJobTypes.filter((defId) => !ordered.includes(defId));
+  remaining.sort(
+    (a, b) =>
+      getWorkplacePriority(BUILDINGS[a]) - getWorkplacePriority(BUILDINGS[b]) ||
+      a.localeCompare(b)
+  );
+  return [...ordered, ...remaining];
+}
+
 export function syncBuildingStaffAndHousing(state: GameState): void {
   const allBuildings = getLayoutCache(state).all;
   const houses: { b: BuildingInstance; cap: number }[] = [];
-  const workplaces: { b: BuildingInstance; req: number; priority: number }[] = [];
+  const workplaces: { b: BuildingInstance; req: number }[] = [];
 
   let builtHousingCapacity = 0;
   let jobsAvailable = 0;
@@ -473,11 +496,7 @@ export function syncBuildingStaffAndHousing(state: GameState): void {
 
     if (def.workersRequired > 0) {
       jobsAvailable += def.workersRequired;
-      workplaces.push({
-        b,
-        req: def.workersRequired,
-        priority: getWorkplacePriority(def),
-      });
+      workplaces.push({ b, req: def.workersRequired });
     } else {
       b.assignedWorkers = 0;
     }
@@ -502,42 +521,24 @@ export function syncBuildingStaffAndHousing(state: GameState): void {
     }
   }
 
-  // Distribute exact integer workers across workplaces (sum(assignedWorkers) === employed <= residents)
+  // Fill higher-priority job types first, grouping workers by building type priority.
   const totalEmployed = Math.min(residents, jobsAvailable);
   pop.jobsAvailable = jobsAvailable;
-
-  if (jobsAvailable > 0 && workplaces.length > 0) {
-    if (jobsAvailable <= totalEmployed) {
-      for (const w of workplaces) {
-        w.b.assignedWorkers = w.req;
-      }
-    } else {
-      let allocatedWorkers = 0;
-      const allocations = workplaces.map((w) => {
-        const base = Math.min(w.req, Math.floor((w.req * totalEmployed) / jobsAvailable));
-        allocatedWorkers += base;
-        return { ...w, assigned: base };
-      });
-
-      let remWorkers = totalEmployed - allocatedWorkers;
-      if (remWorkers > 0) {
-        allocations.sort((a, b) => {
-          if (a.priority !== b.priority) return a.priority - b.priority;
-          return getBuildingNumericId(a.b.id) - getBuildingNumericId(b.b.id);
-        });
-        for (const w of allocations) {
-          if (remWorkers <= 0) break;
-          if (w.assigned < w.req) {
-            w.assigned++;
-            remWorkers--;
-          }
-        }
-      }
-
-      for (const w of allocations) {
-        w.b.assignedWorkers = w.assigned;
-      }
-    }
+  const jobTypeOrder = getJobPriorityOrder(
+    state,
+    workplaces.map((workplace) => workplace.b.defId)
+  );
+  const jobTypePriority = new Map(jobTypeOrder.map((defId, index) => [defId, index]));
+  const orderedWorkplaces = [...workplaces].sort(
+    (a, b) =>
+      (jobTypePriority.get(a.b.defId) ?? Number.MAX_SAFE_INTEGER) -
+        (jobTypePriority.get(b.b.defId) ?? Number.MAX_SAFE_INTEGER) ||
+      getBuildingNumericId(a.b.id) - getBuildingNumericId(b.b.id)
+  );
+  let remainingWorkers = totalEmployed;
+  for (const workplace of orderedWorkplaces) {
+    workplace.b.assignedWorkers = Math.min(workplace.req, remainingWorkers);
+    remainingWorkers -= workplace.b.assignedWorkers;
   }
 
   const actuallyEmployed = workplaces.reduce(
@@ -552,11 +553,6 @@ export function syncBuildingStaffAndHousing(state: GameState): void {
     b: house.b,
     remaining: house.b.assignedResidents ?? 0,
   }));
-  const orderedWorkplaces = [...workplaces].sort(
-    (a, b) =>
-      a.priority - b.priority ||
-      getBuildingNumericId(a.b.id) - getBuildingNumericId(b.b.id)
-  );
   for (const workplace of orderedWorkplaces) {
     let remainingWorkers = Math.max(0, workplace.b.assignedWorkers || 0);
     for (const household of residentCapacity) {

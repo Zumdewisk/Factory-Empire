@@ -1572,6 +1572,16 @@ export default function App() {
                 setActiveView('city');
                 forceHudRefresh();
               }}
+              onChangeJobPriority={(order) => {
+                const activeJobTypes = new Set(order);
+                state.jobPriorityOrder = [
+                  ...order,
+                  ...(state.jobPriorityOrder || []).filter((id) => !activeJobTypes.has(id)),
+                ];
+                syncBuildingStaffAndHousing(state);
+                soundEngine.playClick();
+                forceHudRefresh();
+              }}
             />
           )}
         </main>

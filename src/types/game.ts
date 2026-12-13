@@ -645,6 +645,7 @@ export interface GameState {
   simTimeSec: number;
   simSpeed: number; // 0, 1, 2, 4, 8
   sandboxOptions: SandboxOptions;
+  jobPriorityOrder?: string[];
   tiles: Tile[];
   buildings: Record<string, BuildingInstance>;
   trains: Record<string, TrainEntity>;

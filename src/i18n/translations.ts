@@ -403,6 +403,12 @@ export const TRANSLATIONS = {
     missSandboxTitle: 'Sandbox Milestones',
     missChallengeTitle: 'Active Challenge Directive',
     replayTutorial: 'Replay Onboarding Guide',
+    jobPriorityTitle: 'Workforce Priorities',
+    jobPriorityDescription:
+      'Workers fill higher-ranked job types first. Identical workplaces are grouped together.',
+    noPrioritizableJobs: 'No completed workplaces with jobs to prioritize.',
+    moveJobUp: 'Move job up',
+    moveJobDown: 'Move job down',
 
     // Extra Dashboard / Economy / Research / Telemetry / Logic / Inspector
     active: 'active',
@@ -1025,6 +1031,12 @@ export const TRANSLATIONS = {
     missSandboxTitle: 'Sandlådemål',
     missChallengeTitle: 'Aktiv utmaning',
     replayTutorial: 'Spela upp introduktionsguide',
+    jobPriorityTitle: 'Arbetsprioritering',
+    jobPriorityDescription:
+      'Arbetskraft fyller jobbtyper högre upp först. Identiska arbetsplatser grupperas tillsammans.',
+    noPrioritizableJobs: 'Inga färdigbyggda arbetsplatser att prioritera.',
+    moveJobUp: 'Flytta jobb upp',
+    moveJobDown: 'Flytta jobb ner',
 
     // Extra Dashboard / Economy / Research / Telemetry / Logic / Inspector
     active: 'aktiva',

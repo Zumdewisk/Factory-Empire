@@ -444,6 +444,7 @@ export async function syncFullSaveToCloud(
       simTimeSec: state.simTimeSec,
       simSpeed: state.simSpeed,
       sandboxOptions: state.sandboxOptions,
+      jobPriorityOrder: state.jobPriorityOrder || [],
       pollutionAvg: state.pollutionAvg ?? 0,
       terrainRevision: state.terrainRevision ?? 1,
       economy: state.economy,
