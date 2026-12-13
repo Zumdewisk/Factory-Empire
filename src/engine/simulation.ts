@@ -495,8 +495,6 @@ export function syncBuildingStaffAndHousing(state: GameState): void {
   // Distribute exact integer workers across workplaces (sum(assignedWorkers) === employed <= residents)
   const totalEmployed = Math.min(residents, jobsAvailable);
   pop.jobsAvailable = jobsAvailable;
-  pop.employed = totalEmployed;
-  pop.unemployed = Math.max(0, residents - totalEmployed);
 
   if (jobsAvailable > 0 && workplaces.length > 0) {
     if (jobsAvailable <= totalEmployed) {
@@ -531,6 +529,14 @@ export function syncBuildingStaffAndHousing(state: GameState): void {
       }
     }
   }
+
+  const actuallyEmployed = workplaces.reduce(
+    (total, workplace) =>
+      total + Math.max(0, Math.min(workplace.req, workplace.b.assignedWorkers || 0)),
+    0
+  );
+  pop.employed = actuallyEmployed;
+  pop.unemployed = Math.max(0, residents - actuallyEmployed);
 }
 
 function updatePopulationAndServices(

@@ -76,7 +76,10 @@ export const TopBar: React.FC<TopBarProps> = ({
   const residents = Math.floor(state.population.total);
   const housingCap = state.population.housingCapacity;
   const jobsAvailable = state.population.jobsAvailable;
-  const filledJobs = Math.min(residents, jobsAvailable);
+  const filledJobs = Math.max(
+    0,
+    Math.min(residents, jobsAvailable, Math.floor(state.population.employed))
+  );
   const hasJobShortage = jobsAvailable > 0 && filledJobs < jobsAvailable;
 
   const cycleMobileSpeed = () => {
