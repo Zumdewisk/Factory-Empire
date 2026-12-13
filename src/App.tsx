@@ -156,7 +156,10 @@ export default function App() {
     y: 24,
     zoom: 1.0,
     rotation: 0,
+    orbitYaw: settings.cameraOrbitYaw ?? 0,
+    orbitTilt: settings.cameraOrbitTilt ?? 0.72,
   });
+  const lastCameraPreferenceSaveAtRef = useRef(0);
 
   const [, setHudTick] = useState(0);
   const [activeView, setActiveView] = useState<WorkspaceView>('city');
@@ -233,6 +236,18 @@ export default function App() {
     [forceHudRefresh]
   );
 
+  const handleCameraActivity = useCallback(() => {
+    markTutorialSignal('cameraMoved');
+    const now = Date.now();
+    if (now - lastCameraPreferenceSaveAtRef.current < 750) return;
+    lastCameraPreferenceSaveAtRef.current = now;
+    setSettings((current) => ({
+      ...current,
+      cameraOrbitYaw: cameraRef.current.orbitYaw ?? 0,
+      cameraOrbitTilt: cameraRef.current.orbitTilt ?? 0.72,
+    }));
+  }, [markTutorialSignal]);
+
   const handleMinimapCenterCamera = useCallback(() => {
     markTutorialSignal('cameraMoved');
     forceHudRefresh();
@@ -259,11 +274,16 @@ export default function App() {
   const handleRotateCamera = useCallback(
     (delta: 1 | -1) => {
       cameraRef.current.rotation = ((cameraRef.current.rotation + delta + 4) % 4) as Direction;
-      markTutorialSignal('cameraMoved');
+      if (settings.worldRendererMode === '3d') {
+        cameraRef.current.orbitYaw = (cameraRef.current.orbitYaw ?? 0) + delta * Math.PI / 2;
+        handleCameraActivity();
+      } else {
+        markTutorialSignal('cameraMoved');
+      }
       soundEngine.playClick();
       forceHudRefresh();
     },
-    [forceHudRefresh, markTutorialSignal]
+    [forceHudRefresh, handleCameraActivity, markTutorialSignal, settings.worldRendererMode]
   );
 
   const handleRotateBuilding = useCallback(() => {
@@ -1227,7 +1247,10 @@ export default function App() {
                   onRotateBuilding={handleRotateBuilding}
                   onZoomCamera={handleZoomCamera}
                   onRotateCamera={handleRotateCamera}
-                  onCameraActivity={() => markTutorialSignal('cameraMoved')}
+                  onCameraActivity={handleCameraActivity}
+                  onSetRendererMode={(worldRendererMode) =>
+                    setSettings((current) => ({ ...current, worldRendererMode }))
+                  }
                   onDepositInspected={() => markTutorialSignal('tileInspected')}
                   onEyedropTile={handleEyedropTile}
                   onInspectPlot={(plotId) => {
