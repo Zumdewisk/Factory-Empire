@@ -279,6 +279,7 @@ export const GameViewport: React.FC<GameViewportProps> = ({
   useEffect(() => {
     let raf = 0;
     let lastTs = performance.now();
+    let lastRenderTs = 0;
 
     const frame = (ts: number) => {
       const dt = Math.min(0.05, (ts - lastTs) / 1000);
@@ -333,7 +334,9 @@ export const GameViewport: React.FC<GameViewportProps> = ({
       }
 
       const canvas = canvasRef.current;
-      if (canvas) {
+      const renderInterval = rp.settings.graphicsQuality === 'ultra_low' ? 50 : 32;
+      if (canvas && ts - lastRenderTs >= renderInterval) {
+        lastRenderTs = ts;
         const quality = rp.settings.graphicsQuality || 'balanced';
         const rawDpr = window.devicePixelRatio || 1;
         const resScale = rp.settings.resolutionScale ?? 'auto';

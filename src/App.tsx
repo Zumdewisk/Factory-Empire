@@ -533,7 +533,7 @@ export default function App() {
       }
 
       hudAccumSec += dt;
-      if (hudAccumSec >= 0.45) {
+      if (st.simSpeed > 0 && hudAccumSec >= 0.45) {
         hudAccumSec = 0;
         forceHudRefresh();
       }

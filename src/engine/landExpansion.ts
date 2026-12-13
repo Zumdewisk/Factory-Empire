@@ -429,6 +429,26 @@ export function isUnshiftedCorruptedSave(state: GameState): boolean {
 export function migrateGameState(rawState: GameState): GameState {
   const state: GameState = { ...rawState };
 
+  if (!state.buildings || typeof state.buildings !== 'object' || Array.isArray(state.buildings)) {
+    state.buildings = {};
+  }
+  if (!state.trains || typeof state.trains !== 'object' || Array.isArray(state.trains)) {
+    state.trains = {};
+  }
+  if (!Array.isArray(state.couriers)) {
+    state.couriers = [];
+  }
+  if (!state.sandboxOptions || typeof state.sandboxOptions !== 'object') {
+    state.sandboxOptions = {
+      unlimitedMoney: false,
+      instantBuild: false,
+      unlockAllTech: false,
+      unlimitedStorage: false,
+    };
+  }
+  if (!Array.isArray(state.history)) {
+    state.history = [];
+  }
   // Ensure market covers all new expansion items while preserving existing pricing/settings
   state.market = syncMarketWithItems(state.market);
 
@@ -442,6 +462,15 @@ export function migrateGameState(rawState: GameState): GameState {
     state.mapSize
   );
   state.mapSize = effectiveMapSize;
+
+  if (
+    state.expansion &&
+    (!state.expansion.plots || typeof state.expansion.plots !== 'object' || Array.isArray(state.expansion.plots))
+  ) {
+    state.expansion = buildExpansionState(effectiveMapSize);
+  } else if (state.expansion && !Array.isArray(state.expansion.unlockedRegions)) {
+    state.expansion.unlockedRegions = [];
+  }
 
   const baseDims = getBaseStarterDimensions(effectiveMapSize);
   const pad = EXPANSION_RING_PAD;

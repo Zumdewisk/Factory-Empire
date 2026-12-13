@@ -403,12 +403,20 @@ export function validateSaveData(data: unknown): data is GameState {
   const s = data as Partial<GameState>;
   return (
     typeof s.version === 'number' &&
-    typeof s.width === 'number' &&
-    typeof s.height === 'number' &&
+    Number.isFinite(s.width) &&
+    Number.isFinite(s.height) &&
+    Number.isInteger(s.width) &&
+    Number.isInteger(s.height) &&
+    (s.width ?? 0) > 0 &&
+    (s.height ?? 0) > 0 &&
     Array.isArray(s.tiles) &&
-    s.tiles.length === s.width * s.height &&
+    s.tiles.length === (s.width ?? 0) * (s.height ?? 0) &&
+    s.buildings !== null &&
     typeof s.buildings === 'object' &&
+    !Array.isArray(s.buildings) &&
+    s.economy !== null &&
     typeof s.economy === 'object' &&
+    s.population !== null &&
     typeof s.population === 'object'
   );
 }
@@ -420,8 +428,10 @@ export function exportSaveAsJson(state: GameState): void {
   const a = document.createElement('a');
   a.href = url;
   a.download = `${state.saveName.replace(/[^a-z0-9_-]/gi, '_')}_${state.seed}.json`;
+  document.body.appendChild(a);
   a.click();
-  URL.revokeObjectURL(url);
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 export function parseImportedSaveJson(rawText: string): GameState {
