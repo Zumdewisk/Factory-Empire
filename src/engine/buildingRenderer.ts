@@ -3239,61 +3239,33 @@ export function drawDetailedBuilding(
 
     case 'apartment_building': {
       drawPad(ctx, sx, sy, dispW, dispH, z, '#444B53', '#68727E');
-      const isAdvanced = false;
-      const hPx = 32;
 
-      const box = drawIsoBoxTextured(ctx, {
-        cx: sx,
-        cy: sy,
-        wTiles: dispW * 0.78,
-        hTiles: dispH * 0.78,
-        heightPx: hPx,
-        z,
-        topCol: def.roofColor,
-        leftCol: def.color,
-        rightCol: shadeHex(def.color, -22),
-        texture: isAdvanced ? 'glass' : 'brick',
-        outline,
-      });
+      // Compact, terraced apartment mass: five occupied levels around a glazed stair/core axis.
+      const podium = drawLocalBox(-0.88, -0.88, 0.88, 0.88, 0, 10, '#C98259', '#996044', '#704733', 'brick', outline);
+      drawLocalBox(-0.92, -0.92, 0.92, 0.92, 10, 1.8, '#86B88A', '#5D8561', '#426145', 'none');
 
-      // Rooftop industrial wooden water tank on timber stilts
-      const tankX = box.roofCenter.x - 2 * z;
-      const tankY = box.roofCenter.y - 4 * z;
-      // Stilt legs
-      ctx.strokeStyle = '#281E16';
-      ctx.lineWidth = Math.max(0.8, 1.2 * z);
-      ctx.beginPath();
-      ctx.moveTo(tankX - 4 * z, tankY + 4 * z);
-      ctx.lineTo(tankX - 4 * z, tankY + 1 * z);
-      ctx.moveTo(tankX + 4 * z, tankY + 4 * z);
-      ctx.lineTo(tankX + 4 * z, tankY + 1 * z);
-      ctx.stroke();
-      // Wooden vat cylinder
-      drawIsoCylinder(ctx, tankX, tankY - 1 * z, 6, 3.2, 9, z, '#8C6747', '#5C4028', 4);
+      drawLocalBox(-0.82, -0.82, 0.18, 0.16, 11.8, 10, '#75B4D1', '#4D7187', '#385467', 'glass', outline);
+      drawLocalBox(0.16, -0.24, 0.82, 0.82, 15, 9.5, '#79AFC5', '#4A6B7C', '#36505F', 'glass', outline);
+      drawLocalBox(-0.82, -0.82, 0.12, 0.16, 24.5, 9.5, '#75B4D1', '#4D7187', '#385467', 'glass', outline);
+      drawLocalBox(0.12, -0.18, 0.82, 0.82, 28.5, 9, '#79AFC5', '#4A6B7C', '#36505F', 'glass', outline);
+      drawLocalBox(-0.68, -0.7, 0.68, 0.68, 38, 11, '#91B7C7', '#5D7E8F', '#405866', 'glass', outline);
 
-      // Multi-story warm apartment windows
-      const floors = isAdvanced ? 4 : 3;
-      for (let f = 0; f < floors; f++) {
-        drawWindowRow(ctx, box.leftPt.x, box.leftPt.y, box.botPt.x, box.botPt.y, 3, 4 + f * 7, 3.5, 4, z, true);
-        drawWindowRow(ctx, box.botPt.x, box.botPt.y, box.rightPt.x, box.rightPt.y, 3, 4 + f * 7, 3.5, 4, z, true);
-      }
+      // Slim glazed center and exposed switchback stairs preserve the arcology silhouette.
+      drawLocalBox(-0.18, -0.18, 0.18, 0.18, 11.8, 37, '#91B7C7', '#5D7E8F', '#405866', 'glass', outline);
+      drawLocalPipe(
+        [[0.58, -0.7, 13], [0.58, 0.7, 18], [0.58, -0.7, 23], [0.58, 0.7, 28], [0.58, -0.7, 33], [0.58, 0.7, 38]],
+        1.8,
+        '#C7DCE5',
+        '#EFF8FC'
+      );
 
-      // Exterior iron fire escape ladder on left side wall
-      ctx.strokeStyle = 'rgba(20, 24, 30, 0.75)';
-      ctx.lineWidth = Math.max(0.8, 1.1 * z);
-      ctx.beginPath();
-      ctx.moveTo(box.leftPt.x + 3 * z, box.leftPt.y + 4 * z);
-      ctx.lineTo(box.leftPt.x + 3 * z, box.leftPt.y + hPx * z - 2 * z);
-      ctx.moveTo(box.leftPt.x + 6 * z, box.leftPt.y + 4 * z);
-      ctx.lineTo(box.leftPt.x + 6 * z, box.leftPt.y + hPx * z - 2 * z);
-      for (let r = 0; r < 6; r++) {
-        const ry = box.leftPt.y + 6 * z + r * 4 * z;
-        ctx.moveTo(box.leftPt.x + 3 * z, ry);
-        ctx.lineTo(box.leftPt.x + 6 * z, ry);
-      }
-      ctx.stroke();
+      // Warm floor bands and planted terrace edges read clearly at the map scale.
+      drawLocalBox(-0.76, -0.76, 0.76, 0.76, 21.5, 1.3, '#C98259', '#996044', '#704733', 'metal');
+      drawLocalBox(-0.76, -0.76, 0.76, 0.76, 34.5, 1.3, '#C98259', '#996044', '#704733', 'metal');
+      drawLocalBox(-0.64, 0.18, 0.64, 0.72, 22.8, 1.5, '#86B88A', '#5D8561', '#426145', 'none');
+      drawLocalBox(-0.64, 0.18, 0.64, 0.72, 37.5, 1.5, '#86B88A', '#5D8561', '#426145', 'none');
 
-      topLabelY = box.topPt.y - 18 * z;
+      topLabelY = isoPt(0, 0, 52).y - 10 * z;
       break;
     }
 
