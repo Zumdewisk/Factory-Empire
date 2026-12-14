@@ -464,48 +464,43 @@ export function drawStorageRetailHousing(d: BuildingDesignContext): number | nul
     }
 
     case 'advanced_residential_complex': {
-      // 3x3 Era 6 Arcology Complex: stepped terraced podium + lush green sky-gardens + dual glass towers + skybridge + spire
+      // 3x3 Era 6 Arcology Complex: inhabited podium, stacked residences, green terraces and a glazed central core
       drawPadBase('#2F3842', '#526273');
-      // Stepped plaza podium
-      drawLocalBox(-1.38, -1.38, 1.38, 1.38, 0, 8, '#6B798A', '#4E5A69', '#38414D', 'stone', outline);
-      // Green terraced planter beds on podium rim
-      drawLocalBox(-1.26, 0.84, -0.2, 1.24, 8, 2.2, '#86B88A', '#5D8561', '#426145', 'none');
-      drawLocalBox(0.2, 0.84, 1.26, 1.24, 8, 2.2, '#86B88A', '#5D8561', '#426145', 'none');
+      // Continuous inhabited podium keeps the footprint grounded instead of leaving an open undercroft.
+      const podium = drawLocalBox(-1.38, -1.38, 1.38, 1.38, 0, 15, '#A87558', '#7D5946', '#5C4236', 'brick', outline);
+      drawLocalBox(-1.3, -1.3, 1.3, 1.3, 15, 2.2, '#C49A57', '#8F6E3C', '#694F2A', 'metal');
 
-      // Twin Arcology Towers sorted back-to-front
-      const towers: Array<{ depth: number; draw: () => number }> = [
-        {
-          depth: isoPt(-0.55, -0.55, 0).depth,
-          draw: () => {
-            const t1 = drawLocalBox(-1.12, -1.12, 0.08, 0.04, 8, 36, '#6EB5D9', '#4A6982', '#344B5E', 'glass', outline);
-            drawLocalBox(-0.96, -0.96, -0.1, -0.12, 44, 6, '#87C4E3', '#537691', '#3B566B', 'metal');
-            // Solar louver terrace
-            drawLocalBox(-0.82, -0.82, -0.24, -0.24, 50, 2.5, '#C49A57', '#8F6E3C', '#694F2A', 'metal');
-            return t1.topY - 10 * z;
-          },
-        },
-        {
-          depth: isoPt(0.55, 0.35, 0).depth,
-          draw: () => {
-            const t2 = drawLocalBox(0.18, -0.32, 1.16, 0.72, 8, 28, '#6EB5D9', '#435E75', '#2E4354', 'glass', outline);
-            drawLocalBox(0.3, -0.2, 1.04, 0.6, 36, 4, '#86B88A', '#5B8560', '#416145', 'none');
-            return t2.topY - 6 * z;
-          },
-        },
-      ];
-      towers.sort((a, c) => a.depth - c.depth);
-      let topY = Infinity;
-      for (const tw of towers) topY = Math.min(topY, tw.draw());
+      // Broad, occupied residential wings step inward as the building rises.
+      const lowerWing = drawLocalBox(-1.3, -1.24, 0.1, 0.18, 17.2, 17, '#6EB5D9', '#4A6982', '#344B5E', 'glass', outline);
+      drawLocalBox(0.14, -0.18, 1.3, 1.24, 17.2, 13, '#78AFC7', '#496A7E', '#354D5D', 'glass', outline);
+      drawLocalBox(-1.18, -1.12, -0.04, 0.12, 34.2, 13, '#79B5D2', '#4D7187', '#385467', 'glass', outline);
+      drawLocalBox(0.24, -0.28, 1.2, 1.08, 30.2, 12, '#6BA6C2', '#45677C', '#324A5A', 'glass', outline);
 
-      // Elevated glazed skybridge connecting both towers at mid-height
-      drawLocalBox(-0.22, -0.24, 0.38, 0.24, 24, 5.5, '#9BC8DE', '#5B8096', '#415E70', 'glass');
+      // Central lift and service core ties every occupied level together.
+      const core = drawLocalBox(-0.28, -0.34, 0.28, 0.34, 17.2, 35, '#91B7C7', '#5D7E8F', '#405866', 'glass', outline);
+      drawLocalBox(-0.34, -0.4, 0.34, 0.4, 52.2, 2.4, '#C49A57', '#8F6E3C', '#694F2A', 'metal');
 
+      // Green roofs soften the stepped massing and mark usable communal terraces.
+      drawLocalBox(-1.28, 0.22, -0.02, 1.28, 34.2, 2, '#86B88A', '#5D8561', '#426145', 'none');
+      drawLocalBox(0.22, -1.24, 1.28, -0.32, 30.2, 2, '#86B88A', '#5D8561', '#426145', 'none');
+      drawLocalBox(-1.12, 0.2, -0.08, 1.14, 47.2, 2, '#86B88A', '#5D8561', '#426145', 'none');
+
+      // A compact glazed link connects the offset residential wings.
+      drawLocalBox(-0.3, -0.26, 0.3, 0.26, 38, 4.5, '#9BC8DE', '#5B8096', '#415E70', 'glass');
+
+      // Warm facade bands and tall windows make the occupied podium legible at game scale.
+      drawLocalWallPanel(-1.08, 1.385, -0.68, 1.385, 5.5, 12, '#9BC8DE', '#3F5967');
+      drawLocalWallPanel(-0.48, 1.385, -0.08, 1.385, 5.5, 12, '#9BC8DE', '#3F5967');
+      drawLocalWallPanel(0.12, 1.385, 0.52, 1.385, 5.5, 12, '#9BC8DE', '#3F5967');
+      drawLocalWallPanel(0.72, 1.385, 1.12, 1.385, 5.5, 12, '#9BC8DE', '#3F5967');
+
+      const topY = Math.min(podium.topY, lowerWing.topY, core.topY);
       // Gentle rooftop beacon pulse
-      const spPt = isoPt(-0.52, -0.52, 56);
+      const spPt = isoPt(0, 0, 58);
       drawLocalPipe(
         [
-          [-0.52, -0.52, 52.5],
-          [-0.52, -0.52, 56],
+          [0, 0, 54.6],
+          [0, 0, 58],
         ],
         1.5,
         '#E5E9EC'
@@ -515,7 +510,7 @@ export function drawStorageRetailHousing(d: BuildingDesignContext): number | nul
       ctx.arc(spPt.x, spPt.y, 1.9 * z, 0, Math.PI * 2);
       ctx.fill();
 
-      return topY - 4 * z;
+      return Math.min(topY, spPt.y) - 4 * z;
     }
 
     default:
