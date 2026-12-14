@@ -464,74 +464,384 @@ export function drawStorageRetailHousing(d: BuildingDesignContext): number | nul
     }
 
     case 'advanced_residential_complex': {
-      // 3x3 Era 6 Arcology Complex: cantilevered homes around a central core and glazed stair tower
-      drawPadBase('#2F3842', '#526273');
-      // A low, fully occupied base anchors the overhanging upper residences.
-      const base = drawLocalBox(-1.36, -1.36, 1.36, 1.36, 0, 9, '#77838E', '#56616B', '#3D4852', 'stone', outline);
-      drawLocalBox(-1.3, -1.3, 1.3, 1.3, 9, 1.8, '#C98259', '#996044', '#704733', 'metal');
+      // 3x3 Era 6 Arcology Complex: sweeping tri-wing blue-silver glazed spire with warm golden-lit
+      // interior atrium, central vertical shaft, suspended circular sky-deck, and needle pinnacle
+      drawPadBase('#23313D', '#5D8AA8');
 
-      // The service core and stair tower rise continuously behind the offset homes.
-      const core = drawLocalBox(-0.34, -0.42, 0.34, 0.42, 10.8, 44, '#647B89', '#465B68', '#32444F', 'glass', outline);
-      drawLocalBox(0.62, -1.28, 1.34, 1.22, 10.8, 43, '#9BC8DE', '#5B8096', '#415E70', 'glass', outline);
+      const detailMode = z >= 0.45;
+      const segs = detailMode ? 10 : 6;
+      const baseElev = 4;
+      const spireTopElev = 122;
+      const needleTopElev = 140;
 
-      // Alternating cantilevered apartment pods create the stepped silhouette.
-      const pods = [
-        { u0: -1.35, v0: -1.3, u1: 0.08, v1: 0.14, base: 10.8, height: 12.5 },
-        { u0: -0.1, v0: -0.12, u1: 1.34, v1: 1.3, base: 14.5, height: 12 },
-        { u0: -1.34, v0: -1.3, u1: 0.04, v1: 0.12, base: 27, height: 11.5 },
-        { u0: 0.16, v0: -1.2, u1: 1.34, v1: 0.18, base: 31, height: 10.5 },
-        { u0: -1.32, v0: -1.26, u1: 0.1, v1: 0.12, base: 40, height: 11.5 },
-      ];
-      for (const pod of pods) {
-        drawLocalBox(pod.u0, pod.v0, pod.u1, pod.v1, pod.base, pod.height, '#75B4D1', '#4D7187', '#385467', 'glass', outline);
-        drawLocalBox(pod.u0, pod.v0, pod.u1, pod.v1, pod.base + pod.height - 1.4, 1.4, '#C98259', '#996044', '#704733', 'metal');
+      // Helper to sample a closed radial ring in isometric local space
+      const drawIsoDisc = (
+        rad: number,
+        elevBottom: number,
+        elevTop: number,
+        topCol: string,
+        wallDark: string,
+        wallLight: string,
+        sides = 18,
+        strokeCol?: string
+      ) => {
+        const botPts: ReturnType<typeof isoPt>[] = [];
+        const topPts: ReturnType<typeof isoPt>[] = [];
+        for (let i = 0; i < sides; i++) {
+          const a = (i / sides) * Math.PI * 2;
+          const lu = Math.cos(a) * rad;
+          const lv = Math.sin(a) * rad;
+          botPts.push(isoPt(lu, lv, elevBottom));
+          topPts.push(isoPt(lu, lv, elevTop));
+        }
+
+        if (elevTop > elevBottom) {
+          const wallQuads: Array<{ depth: number; draw: () => void }> = [];
+          for (let i = 0; i < sides; i++) {
+            const j = (i + 1) % sides;
+            const b0 = botPts[i];
+            const b1 = botPts[j];
+            const t1 = topPts[j];
+            const t0 = topPts[i];
+            const cross = (b1.x - b0.x) * (t0.y - b0.y) - (b1.y - b0.y) * (t0.x - b0.x);
+            if (cross <= 0) continue;
+            const midDepth = (b0.depth + b1.depth) * 0.5;
+            const shade = b1.x - b0.x < 0 && b1.y - b0.y >= 0 ? wallLight : wallDark;
+            wallQuads.push({
+              depth: midDepth,
+              draw: () => drawLocalPoly([b0, b1, t1, t0], shade, strokeCol, 0.7),
+            });
+          }
+          wallQuads.sort((a, c) => a.depth - c.depth);
+          for (const q of wallQuads) q.draw();
+        }
+
+        drawLocalPoly(topPts, topCol, strokeCol, 0.8);
+      };
+
+      // 1. Waterfront promenade plinth & terraced park plaza inside the 3x3 pad
+      drawIsoDisc(1.38, 0, baseElev, '#6B7D8C', '#34424F', '#4E6173', 20, outline || 'rgba(18, 26, 34, 0.75)');
+      // Reflective waterfront ring around the tower base
+      drawIsoDisc(1.28, baseElev, baseElev, '#215473', '#183C52', '#215473', 20, 'rgba(130, 210, 240, 0.42)');
+      // Landscaped inner garden island & warm plaza deck
+      drawIsoDisc(1.02, baseElev, baseElev + 1.2, '#4E7A5D', '#375442', '#476E55', 16, 'rgba(20, 28, 30, 0.5)');
+      drawIsoDisc(0.78, baseElev + 1.2, baseElev + 1.2, '#8F7A5A', '#5C4D38', '#78664B', 14);
+
+      // 2. Central elevator/atrium core + multi-tiered inner podium + suspended sky-decks
+      const renderQueue: Array<{ depth: number; draw: () => void }> = [];
+
+      // Helper to queue a tapered cylindrical/polygonal tower volume into the depth-sorted queue
+      const queueTaperedVolume = (
+        rBottom: number,
+        rTop: number,
+        eBottom: number,
+        eTop: number,
+        segsV: number,
+        sides: number,
+        litCol: string,
+        darkCol: string,
+        accentBandCol: string | null,
+        floorBands = 0
+      ) => {
+        for (let cs = 0; cs < segsV; cs++) {
+          const f0 = cs / segsV;
+          const f1 = (cs + 1) / segsV;
+          const e0 = eBottom + f0 * (eTop - eBottom);
+          const e1 = eBottom + f1 * (eTop - eBottom);
+          const r0 = rBottom + f0 * (rTop - rBottom);
+          const r1 = rBottom + f1 * (rTop - rBottom);
+
+          for (let k = 0; k < sides; k++) {
+            const a0 = (k / sides) * Math.PI * 2;
+            const a1 = ((k + 1) / sides) * Math.PI * 2;
+            const p0 = isoPt(Math.cos(a0) * r0, Math.sin(a0) * r0, e0);
+            const p1 = isoPt(Math.cos(a1) * r0, Math.sin(a1) * r0, e0);
+            const p2 = isoPt(Math.cos(a1) * r1, Math.sin(a1) * r1, e1);
+            const p3 = isoPt(Math.cos(a0) * r1, Math.sin(a0) * r1, e1);
+            const cross = (p1.x - p0.x) * (p3.y - p0.y) - (p1.y - p0.y) * (p3.x - p0.x);
+            if (cross <= 0) continue;
+
+            const nx = p1.x - p0.x;
+            const isLit = nx < -0.4;
+            const isStrip = accentBandCol && k % 3 === 0 && detailMode;
+            const col = isStrip ? accentBandCol : isLit ? litCol : darkCol;
+            const depth = (p0.depth + p1.depth + p2.depth + p3.depth) * 0.25;
+            renderQueue.push({
+              depth,
+              draw: () => {
+                drawLocalPoly([p0, p1, p2, p3], col, 'rgba(15, 22, 29, 0.32)', 0.5);
+                if (floorBands > 0 && detailMode) {
+                  ctx.strokeStyle = 'rgba(255, 238, 190, 0.35)';
+                  ctx.lineWidth = Math.max(0.5, 0.7 * z);
+                  ctx.beginPath();
+                  for (let fb = 1; fb <= floorBands; fb++) {
+                    const ff = fb / (floorBands + 1);
+                    ctx.moveTo(p0.x + (p3.x - p0.x) * ff, p0.y + (p3.y - p0.y) * ff);
+                    ctx.lineTo(p1.x + (p2.x - p1.x) * ff, p1.y + (p2.y - p1.y) * ff);
+                  }
+                  ctx.stroke();
+                }
+              },
+            });
+          }
+        }
+      };
+
+      const coreBase = baseElev + 1.2;
+      // Three-tiered solid golden-glazed atrium podium filling the lower & mid space up to the sky-deck
+      queueTaperedVolume(0.70, 0.53, coreBase, 22, detailMode ? 3 : 2, 12, '#DFAC48', '#9A6D22', '#52809E', 2);
+      queueTaperedVolume(0.50, 0.35, 22, 41, detailMode ? 3 : 2, 12, '#EAC062', '#AC7C2C', '#4D7B99', 2);
+      queueTaperedVolume(0.33, 0.25, 41, 56, detailMode ? 2 : 1, 12, '#D7B05C', '#93702A', '#5685A3', 2);
+      // Central heavy structural shaft rising straight through the open atrium up into the spire
+      queueTaperedVolume(0.24, 0.11, coreBase, 112, detailMode ? 6 : 4, detailMode ? 12 : 8, '#4E677A', '#263542', '#64A2C4', 1);
+
+      // Helper to queue a suspended saucer/ring sky-deck around the central shaft
+      const queueSkyDeck = (rad: number, elevBot: number, elevTop: number, rimGlowCol: string) => {
+        const sides = 16;
+        const botPts: ReturnType<typeof isoPt>[] = [];
+        const midPts: ReturnType<typeof isoPt>[] = [];
+        const topPts: ReturnType<typeof isoPt>[] = [];
+        const elevMid = elevBot + (elevTop - elevBot) * 0.45;
+        for (let i = 0; i < sides; i++) {
+          const a = (i / sides) * Math.PI * 2;
+          const ca = Math.cos(a);
+          const sa = Math.sin(a);
+          botPts.push(isoPt(ca * rad * 0.65, sa * rad * 0.65, elevBot));
+          midPts.push(isoPt(ca * rad, sa * rad, elevMid));
+          topPts.push(isoPt(ca * rad * 0.94, sa * rad * 0.94, elevTop));
+        }
+
+        // Bottom tapered saucer belly
+        for (let i = 0; i < sides; i++) {
+          const j = (i + 1) % sides;
+          const p0 = botPts[i];
+          const p1 = botPts[j];
+          const p2 = midPts[j];
+          const p3 = midPts[i];
+          const cross = (p1.x - p0.x) * (p3.y - p0.y) - (p1.y - p0.y) * (p3.x - p0.x);
+          if (cross <= 0) continue;
+          const depth = (p0.depth + p1.depth + p2.depth + p3.depth) * 0.25;
+          renderQueue.push({
+            depth,
+            draw: () => drawLocalPoly([p0, p1, p2, p3], '#7A8E9E', 'rgba(20, 28, 36, 0.4)', 0.6),
+          });
+        }
+
+        // Upper glazed observation band
+        for (let i = 0; i < sides; i++) {
+          const j = (i + 1) % sides;
+          const p0 = midPts[i];
+          const p1 = midPts[j];
+          const p2 = topPts[j];
+          const p3 = topPts[i];
+          const cross = (p1.x - p0.x) * (p3.y - p0.y) - (p1.y - p0.y) * (p3.x - p0.x);
+          if (cross <= 0) continue;
+          const depth = (p0.depth + p1.depth + p2.depth + p3.depth) * 0.25;
+          renderQueue.push({
+            depth,
+            draw: () => drawLocalPoly([p0, p1, p2, p3], rimGlowCol, '#DCE8F2', 0.7),
+          });
+        }
+
+        // Deck roof
+        const roofCenterDepth = isoPt(0, 0, elevTop).depth;
+        renderQueue.push({
+          depth: roofCenterDepth,
+          draw: () => drawLocalPoly(topPts, '#D6E2EC', '#5E7285', 0.75),
+        });
+      };
+
+      // Mid-level main circular observation sky-deck & upper structural collar ring
+      queueSkyDeck(0.41, 55, 62.5, '#F5D682');
+      queueSkyDeck(0.26, 84, 89, '#8AD0EE');
+
+      // 3. Three broad, full-bodied sweeping glass & golden-atrium wings
+      // Angles chosen so front-left shows broad blue-silver facade, front-right sweeps down,
+      // and back wing frames the sunlit golden atrium behind the central shaft
+      const wingBaseAngles = [2.0, -0.094, -2.188];
+
+      const getWingCrossSection = (baseAng: number, t: number) => {
+        const elev = baseElev + 1.2 + t * (spireTopElev - (baseElev + 1.2));
+        // Broad solid base tapering gracefully inward; upper spire merges cleanly into a solid needle
+        const r = 0.88 * Math.pow(1 - t, 1.15) + 0.02;
+        const ang = baseAng + t * 0.42; // subtle organic spiral twist toward apex
+        const dr = 0.37 * Math.pow(1 - t, 0.92) + 0.015;
+        const dt = 0.54 * Math.pow(1 - t, 0.95) + 0.018;
+
+        const cr = Math.cos(ang);
+        const sr = Math.sin(ang);
+        const tx = -sr;
+        const ty = cr;
+
+        // Full streamlined airfoil/fin profile: R (right flank), O (outer crest), L (left flank), I (inner atrium)
+        const rInner = Math.max(0.02, r - 0.82 * dr);
+        const R = isoPt((r + 0.05 * dr) * cr - dt * tx, (r + 0.05 * dr) * sr - dt * ty, elev);
+        const O = isoPt((r + 1.18 * dr) * cr, (r + 1.18 * dr) * sr, elev);
+        const L = isoPt((r + 0.05 * dr) * cr + dt * tx, (r + 0.05 * dr) * sr + dt * ty, elev);
+        const I = isoPt(rInner * cr, rInner * sr, elev);
+        return { R, O, L, I, elev };
+      };
+
+      for (let w = 0; w < 3; w++) {
+        const baseAng = wingBaseAngles[w];
+        const rings = [];
+        for (let i = 0; i <= segs; i++) {
+          rings.push(getWingCrossSection(baseAng, i / segs));
+        }
+
+        for (let i = 0; i < segs; i++) {
+          const tMid = (i + 0.5) / segs;
+          const lo = rings[i];
+          const hi = rings[i + 1];
+
+          // Clockwise cross-section edges around the fin: R->O, O->L, L->I, I->R
+          const quadDefs: Array<{
+            b0: typeof lo.R;
+            b1: typeof lo.R;
+            t1: typeof hi.R;
+            t0: typeof hi.R;
+            isInner: boolean;
+            isSpine?: boolean;
+          }> = [
+            { b0: lo.R, b1: lo.O, t1: hi.O, t0: hi.R, isInner: false, isSpine: true },
+            { b0: lo.O, b1: lo.L, t1: hi.L, t0: hi.O, isInner: false },
+            { b0: lo.L, b1: lo.I, t1: hi.I, t0: hi.L, isInner: true },
+            { b0: lo.I, b1: lo.R, t1: hi.R, t0: hi.I, isInner: true },
+          ];
+
+          for (const q of quadDefs) {
+            const cross =
+              (q.b1.x - q.b0.x) * (q.t0.y - q.b0.y) - (q.b1.y - q.b0.y) * (q.t0.x - q.b0.x);
+            if (cross <= 0) continue;
+
+            // Directional light check relative to upper-left solar illumination
+            const edgeDx = q.b1.x - q.b0.x;
+            const edgeDy = q.b1.y - q.b0.y;
+            const sunFacing = -edgeDy * 0.7 - edgeDx * 0.4;
+
+            let fillCol: string;
+            let ribCol: string;
+            if (q.isInner) {
+              // Warm golden-amber illuminated interior faces inside the spire cavity
+              if (tMid < 0.58) {
+                fillCol = sunFacing > 0 ? '#F2C35B' : '#C98F30';
+                ribCol = 'rgba(255, 240, 185, 0.48)';
+              } else {
+                fillCol = sunFacing > 0 ? '#D4B66A' : '#8A7B56';
+                ribCol = 'rgba(220, 235, 245, 0.38)';
+              }
+            } else {
+              // Cool shimmering cyan-steel exterior glazing
+              if (sunFacing > 1.5) {
+                fillCol = tMid > 0.65 ? '#75B8DE' : '#5697BF';
+                ribCol = 'rgba(218, 242, 255, 0.5)';
+              } else if (sunFacing > -1.5) {
+                fillCol = '#3A7499';
+                ribCol = 'rgba(180, 224, 248, 0.38)';
+              } else {
+                fillCol = '#264E6B';
+                ribCol = 'rgba(130, 185, 218, 0.3)';
+              }
+            }
+
+            const avgDepth = (q.b0.depth + q.b1.depth + q.t1.depth + q.t0.depth) * 0.25;
+            const b0 = q.b0;
+            const b1 = q.b1;
+            const t1 = q.t1;
+            const t0 = q.t0;
+
+            renderQueue.push({
+              depth: avgDepth,
+              draw: () => {
+                drawLocalPoly([b0, b1, t1, t0], fillCol, outline || 'rgba(16, 26, 36, 0.42)', outline ? 1.1 : 0.65);
+
+                // Dense horizontal floor-plate mullions & vertical architectural lattice ribs
+                if (detailMode) {
+                  const subFloors = 3;
+                  ctx.strokeStyle = ribCol;
+                  ctx.lineWidth = Math.max(0.55, 0.72 * z);
+                  ctx.beginPath();
+                  for (let sf = 1; sf <= subFloors; sf++) {
+                    const f = sf / (subFloors + 1);
+                    ctx.moveTo(b0.x + (t0.x - b0.x) * f, b0.y + (t0.y - b0.y) * f);
+                    ctx.lineTo(b1.x + (t1.x - b1.x) * f, b1.y + (t1.y - b1.y) * f);
+                  }
+                  // Center vertical mullion rib for structural solidity
+                  ctx.moveTo((b0.x + b1.x) * 0.5, (b0.y + b1.y) * 0.5);
+                  ctx.lineTo((t0.x + t1.x) * 0.5, (t0.y + t1.y) * 0.5);
+                  ctx.stroke();
+
+                  // Subtle sunlit window shimmer dots on lower-mid glass facade
+                  if (z >= 0.65 && tMid < 0.72) {
+                    ctx.fillStyle = q.isInner
+                      ? 'rgba(255, 245, 200, 0.55)'
+                      : 'rgba(195, 238, 255, 0.4)';
+                    const wx = (b0.x + b1.x + t0.x + t1.x) * 0.25;
+                    const wy = (b0.y + b1.y + t0.y + t1.y) * 0.25;
+                    ctx.fillRect(wx - 0.8 * z, wy - 0.6 * z, 1.6 * z, 1.2 * z);
+                  }
+                }
+              },
+            });
+          }
+
+          // Bright silver metallic crest rib along outer spine edge O(lo)->O(hi)
+          const oLo = lo.O;
+          const oHi = hi.O;
+          renderQueue.push({
+            depth: (oLo.depth + oHi.depth) * 0.5 + 0.02,
+            draw: () => {
+              ctx.strokeStyle = '#DCEBF7';
+              ctx.lineWidth = Math.max(1.0, (1.6 - tMid * 0.9) * z);
+              ctx.beginPath();
+              ctx.moveTo(oLo.x, oLo.y);
+              ctx.lineTo(oHi.x, oHi.y);
+              ctx.stroke();
+            },
+          });
+        }
       }
 
-      // Green roofs fill the setbacks between each apartment level.
-      drawLocalBox(-1.28, 0.2, 0.02, 1.26, 23.3, 1.6, '#86B88A', '#5D8561', '#426145', 'none');
-      drawLocalBox(0.18, -1.18, 1.28, 0.1, 26.5, 1.6, '#86B88A', '#5D8561', '#426145', 'none');
-      drawLocalBox(-1.22, 0.18, -0.04, 1.24, 38.5, 1.6, '#86B88A', '#5D8561', '#426145', 'none');
-      drawLocalBox(-1.18, 0.18, 0.02, 1.18, 51.5, 1.5, '#86B88A', '#5D8561', '#426145', 'none');
-
-      // Visible switchback flights trace the stair route across the glazed tower.
-      drawLocalPipe(
-        [
-          [0.7, 1.24, 12], [1.25, 1.24, 18], [0.7, 1.24, 24],
-          [1.25, 1.24, 30], [0.7, 1.24, 36], [1.25, 1.24, 42],
-          [0.7, 1.24, 48], [1.18, 1.24, 53],
-        ],
-        2.4,
-        '#C7DCE5',
-        '#EFF8FC'
-      );
-
-      // Warm vertical corner frames accent the cantilevered glazed modules.
-      for (const pod of [pods[0], pods[2], pods[4]]) {
-        drawLocalPipe(
-          [[pod.u0 + 0.08, pod.v1 + 0.02, pod.base], [pod.u0 + 0.08, pod.v1 + 0.02, pod.base + pod.height]],
-          2.8,
-          '#C98259',
-          '#E3A579'
-        );
+      // Draw all sorted architectural facets back-to-front
+      renderQueue.sort((a, c) => a.depth - c.depth);
+      for (const item of renderQueue) {
+        item.draw();
       }
 
-      drawLocalBox(-0.4, -0.48, 0.4, 0.48, 54.8, 2.2, '#C49A57', '#8F6E3C', '#694F2A', 'metal');
-      // Gentle rooftop beacon pulse
-      const spPt = isoPt(0, 0, 59);
-      drawLocalPipe(
-        [
-          [0, 0, 57],
-          [0, 0, 59],
-        ],
-        1.5,
-        '#E5E9EC'
-      );
-      ctx.fillStyle = '#86B88A';
+      // 4. Needle Spire Pinnacle & Vertical Beacon Lights
+      const spireBase = isoPt(0, 0, spireTopElev - 2);
+      const needleTip = isoPt(0, 0, needleTopElev);
+      ctx.strokeStyle = '#263847';
+      ctx.lineWidth = Math.max(1.6, 2.5 * z);
       ctx.beginPath();
-      ctx.arc(spPt.x, spPt.y, 1.9 * z, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.moveTo(spireBase.x, spireBase.y);
+      ctx.lineTo(needleTip.x, needleTip.y);
+      ctx.stroke();
 
-      return Math.min(base.topY, core.topY, spPt.y) - 4 * z;
+      ctx.strokeStyle = '#E6F2FA';
+      ctx.lineWidth = Math.max(0.8, 1.25 * z);
+      ctx.beginPath();
+      ctx.moveTo(spireBase.x, spireBase.y);
+      ctx.lineTo(needleTip.x, needleTip.y);
+      ctx.stroke();
+
+      // Vertical stack of sky-beacon lights up the spire needle (just like the reference tower!)
+      const pulse = animRunning ? 0.65 + 0.35 * Math.sin(timeSec * 2.8) : 0.85;
+      for (let bIdx = 0; bIdx < 3; bIdx++) {
+        const bElev = spireTopElev + 5 + bIdx * 6.5;
+        const bPt = isoPt(0, 0, bElev);
+        const rDot = (1.5 - bIdx * 0.25) * z;
+        ctx.fillStyle = `rgba(180, 235, 255, ${0.45 * pulse})`;
+        ctx.beginPath();
+        ctx.arc(bPt.x, bPt.y, rDot * 2.0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#F0FAFF';
+        ctx.beginPath();
+        ctx.arc(bPt.x, bPt.y, rDot, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      return needleTip.y - 6 * z;
     }
 
     default:

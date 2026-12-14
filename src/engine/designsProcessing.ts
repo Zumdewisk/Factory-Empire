@@ -509,36 +509,315 @@ export function drawProcessingOrManufacturing(d: BuildingDesignContext): number 
     }
 
     case 'advanced_component_factory': {
-      // 3x3 Era 6 High-Tech Robotics Fab: Modular cleanroom bay + cryo cooling dome + dual capacitors + robotic loader arm
-      drawPadBase('#27313D', '#4A5E73');
-      const bay = drawLocalBox(-1.32, -1.32, 0.62, 0.72, 0, 19, '#5D6C82', '#3E4857', '#2C3440', 'glass', outline);
-      drawLocalBox(-1.12, -1.12, 0.42, 0.52, 19, 4, '#73859E', '#4B586B', '#343E4D', 'metal');
+      // 3x3 Era 6 High-Tech Robotics Fab: Stepped titanium-glass cleanroom + cryo-synthesis dome +
+      // depth-sorted HV capacitor yard + overhead gantry assembly deck + dual articulated robotic arms
+      drawPadBase('#1E2733', '#4F7799');
+      const detailMode = z >= 0.45;
+      let minTopY = Infinity;
 
-      // Central pressurized synthesis dome on roof
-      const dome = drawCylinderAt(-0.35, -0.3, 23, 12, 6.5, 9, '#4B5E75', running ? '#7DB9DE' : '#65809E', 5);
+      // Subtle floor markings on pad apron
+      if (detailMode) {
+        drawLocalPoly(
+          [isoPt(-1.38, 0.36, 0.2), isoPt(1.38, 0.36, 0.2), isoPt(1.38, 1.34, 0.2), isoPt(-1.38, 1.34, 0.2)],
+          'rgba(32, 46, 62, 0.55)',
+          'rgba(105, 168, 212, 0.32)',
+          0.7
+        );
+      }
 
-      // Twin capacitor towers on right apron
-      drawCylinderAt(1.02, -0.82, 0, 6.2, 3.4, 21, '#3B4B5E', running ? '#E5B756' : '#68788C', 2);
-      drawCylinderAt(1.02, -0.1, 0, 6.2, 3.4, 18, '#3B4B5E', running ? '#7DB9DE' : '#68788C', 2);
+      // Helper to draw an articulated 3D-shaded robotic arm with cylindrical servo turret & claw
+      const drawRoboticArm = (
+        baseU: number,
+        baseV: number,
+        baseElev: number,
+        armCol: string,
+        armHighlight: string,
+        phaseOffset: number,
+        reachScale = 1.0
+      ) => {
+        drawCylinderAt(baseU, baseV, baseElev, 3.6 * reachScale, 2.0 * reachScale, 3.2, '#2B3642', '#52657A');
+        const shoulder = isoPt(baseU, baseV, baseElev + 3.2);
+        const swing = animRunning ? Math.sin(timeSec * 3.1 + phaseOffset) * 6.8 * z * reachScale : Math.cos(phaseOffset) * 2.5 * z;
+        const bob = animRunning ? Math.cos(timeSec * 6.2 + phaseOffset) * 2.2 * z * reachScale : 0;
+        const elbow = {
+          x: shoulder.x + swing * 0.48,
+          y: shoulder.y - 11.5 * z * reachScale + bob * 0.5,
+        };
+        const wrist = {
+          x: shoulder.x + swing,
+          y: shoulder.y - 6.2 * z * reachScale + bob,
+        };
 
-      // Articulated amber robotic test arm on front apron
-      const armBase = isoPt(0.9, 0.85, 1.5);
-      const swing = animRunning ? Math.sin(timeSec * 3.0) * 6 * z : 2 * z;
-      const joint = { x: armBase.x + swing * 0.5, y: armBase.y - 14 * z };
-      const tip = { x: armBase.x + swing, y: armBase.y - 7 * z };
-      ctx.strokeStyle = '#C49A57';
-      ctx.lineWidth = Math.max(2.0, 2.8 * z);
-      ctx.beginPath();
-      ctx.moveTo(armBase.x, armBase.y);
-      ctx.lineTo(joint.x, joint.y);
-      ctx.lineTo(tip.x, tip.y);
-      ctx.stroke();
-      ctx.fillStyle = '#E5E9EC';
-      ctx.beginPath();
-      ctx.arc(joint.x, joint.y, 2.2 * z, 0, Math.PI * 2);
-      ctx.fill();
+        // Dark outer casing + colored arm + metallic specular strip
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = '#141A21';
+        ctx.lineWidth = Math.max(2.6, 3.8 * z * reachScale);
+        ctx.beginPath();
+        ctx.moveTo(shoulder.x, shoulder.y);
+        ctx.lineTo(elbow.x, elbow.y);
+        ctx.lineTo(wrist.x, wrist.y);
+        ctx.stroke();
 
-      return Math.min(bay.topY, dome.y - 14 * z) - 6 * z;
+        ctx.strokeStyle = armCol;
+        ctx.lineWidth = Math.max(1.8, 2.5 * z * reachScale);
+        ctx.beginPath();
+        ctx.moveTo(shoulder.x, shoulder.y);
+        ctx.lineTo(elbow.x, elbow.y);
+        ctx.lineTo(wrist.x, wrist.y);
+        ctx.stroke();
+
+        if (detailMode) {
+          ctx.strokeStyle = armHighlight;
+          ctx.lineWidth = Math.max(0.8, 1.0 * z * reachScale);
+          ctx.beginPath();
+          ctx.moveTo(shoulder.x, shoulder.y - 0.5 * z);
+          ctx.lineTo(elbow.x, elbow.y - 0.5 * z);
+          ctx.lineTo(wrist.x, wrist.y - 0.5 * z);
+          ctx.stroke();
+        }
+        ctx.lineCap = 'butt';
+        ctx.lineJoin = 'miter';
+
+        // Servo joint hub & glowing status ring
+        ctx.fillStyle = '#1F2833';
+        ctx.beginPath();
+        ctx.arc(elbow.x, elbow.y, 2.4 * z * reachScale, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = running ? '#8CE0FF' : '#94A6B8';
+        ctx.beginPath();
+        ctx.arc(elbow.x, elbow.y, 1.3 * z * reachScale, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Dual-prong precision end-effector & occasional assembly spark
+        ctx.strokeStyle = '#DCE6F0';
+        ctx.lineWidth = Math.max(0.9, 1.2 * z);
+        ctx.beginPath();
+        ctx.moveTo(wrist.x - 1.6 * z, wrist.y + 2.2 * z);
+        ctx.lineTo(wrist.x, wrist.y);
+        ctx.lineTo(wrist.x + 1.6 * z, wrist.y + 2.2 * z);
+        ctx.stroke();
+
+        if (showParticles && Math.sin(timeSec * 14 + phaseOffset) > 0.72) {
+          ctx.fillStyle = '#FFE082';
+          ctx.beginPath();
+          ctx.arc(wrist.x, wrist.y + 2.2 * z, 2.2 * z, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      };
+
+      // Build depth-sorted sub-assemblies across the 3x3 pad so all 4 rotations render cleanly
+      const modules: Array<{ depth: number; draw: () => void }> = [];
+
+      // 1. Main Stepped Titanium & Glass Cleanroom Complex (back-left quadrant)
+      modules.push({
+        depth: isoPt(-0.44, -0.5, 0).depth,
+        draw: () => {
+          // Armored foundation skirt
+          drawLocalBox(-1.36, -1.36, 0.48, 0.36, 0, 5.2, '#4A5B6E', '#33404F', '#232C38', 'metal', outline);
+          // Main glazed cleanroom hall
+          const bay = drawLocalBox(-1.32, -1.32, 0.44, 0.32, 5.2, 15.5, '#68839E', '#3D5770', '#2B3E52', 'glass', outline);
+          // Glowing cyan cleanroom trim line & titanium pillars strictly on front-facing walls
+          const bayCorners: Array<[number, number]> = [
+            [-1.33, -1.33],
+            [0.45, -1.33],
+            [0.45, 0.33],
+            [-1.33, 0.33],
+          ];
+          let frontIdx = 0;
+          let maxCornerDepth = -Infinity;
+          for (let ci = 0; ci < 4; ci++) {
+            const d = isoPt(bayCorners[ci][0], bayCorners[ci][1], 5.2).depth;
+            if (d > maxCornerDepth) {
+              maxCornerDepth = d;
+              frontIdx = ci;
+            }
+          }
+          const sideA = bayCorners[(frontIdx + 3) % 4];
+          const frontC = bayCorners[frontIdx];
+          const sideB = bayCorners[(frontIdx + 1) % 4];
+
+          const trimCol = running ? '#6ED3FF' : '#58748C';
+          drawLocalPipe(
+            [
+              [sideA[0], sideA[1], 18.5],
+              [frontC[0], frontC[1], 18.5],
+              [sideB[0], sideB[1], 18.5],
+            ],
+            1.2,
+            trimCol,
+            '#D4F3FF'
+          );
+
+          if (detailMode) {
+            const pillars: Array<[number, number]> = [
+              sideA,
+              [(sideA[0] + frontC[0]) * 0.5, (sideA[1] + frontC[1]) * 0.5],
+              frontC,
+              [(frontC[0] + sideB[0]) * 0.5, (frontC[1] + sideB[1]) * 0.5],
+              sideB,
+            ];
+            for (const [pu, pv] of pillars) {
+              drawLocalPipe(
+                [
+                  [pu, pv, 5.2],
+                  [pu, pv, 20.7],
+                ],
+                1.5,
+                '#7D91A8'
+              );
+            }
+          }
+
+          // Second-tier cleanroom penthouse & HEPA filtration deck
+          const upper = drawLocalBox(-1.14, -1.14, 0.26, 0.14, 20.7, 6.2, '#7D92A8', '#4F6278', '#384657', 'metal');
+          drawLocalVentFan(-0.82, -0.5, 27.1, 3.8, '#2C3745', '#7ED4FA');
+          drawLocalVentFan(-0.08, -0.5, 27.1, 3.8, '#2C3745', '#7ED4FA');
+
+          // Pressurized Cryo-Synthesis / AI Core Dome on roof
+          const dome = drawCylinderAt(-0.46, -0.52, 26.9, 10.5, 5.6, 8.5, '#41556B', running ? '#82CEF2' : '#65809E', 5.5);
+          // Sensor mast & beacon above dome
+          const mastBase = isoPt(-0.46, -0.52, 39.5);
+          const mastTop = isoPt(-0.46, -0.52, 47.5);
+          ctx.strokeStyle = '#B8CCE0';
+          ctx.lineWidth = Math.max(1.0, 1.5 * z);
+          ctx.beginPath();
+          ctx.moveTo(mastBase.x, mastBase.y);
+          ctx.lineTo(mastTop.x, mastTop.y);
+          ctx.stroke();
+          ctx.fillStyle = running ? '#7CE2FF' : '#738599';
+          ctx.beginPath();
+          ctx.arc(mastTop.x, mastTop.y, 1.7 * z, 0, Math.PI * 2);
+          ctx.fill();
+
+          minTopY = Math.min(minTopY, bay.topY, upper.topY, dome.y - 16 * z, mastTop.y - 4 * z);
+        },
+      });
+
+      // 2. Overhead Coolant & Power Conduit Bridge between Main Hall and Capacitor Yard
+      modules.push({
+        depth: isoPt(0.56, -0.52, 18).depth,
+        draw: () => {
+          drawLocalPipe(
+            [
+              [0.36, -0.88, 17],
+              [0.98, -0.88, 17],
+            ],
+            2.2,
+            running ? '#E5B756' : '#738294',
+            '#FFE49E'
+          );
+          drawLocalPipe(
+            [
+              [0.36, -0.18, 15.5],
+              [0.98, -0.18, 15.5],
+            ],
+            2.2,
+            running ? '#75C9ED' : '#64768A',
+            '#CBEFFF'
+          );
+        },
+      });
+
+      // 3. Cryo-Power & Dual Capacitor Cooling Yard (right apron)
+      modules.push({
+        depth: isoPt(0.98, -0.5, 0).depth,
+        draw: () => {
+          drawLocalBox(0.64, -1.26, 1.32, 0.24, 0, 3.2, '#536478', '#3B4857', '#29333E', 'metal');
+          const capTowers = [
+            { lu: 0.98, lv: -0.88, h: 20, capCol: running ? '#E5B756' : '#68788C', ringCol: '#FFE08A' },
+            { lu: 0.98, lv: -0.18, h: 17.5, capCol: running ? '#75C9ED' : '#68788C', ringCol: '#9EE4FF' },
+          ]
+            .map((t) => ({ ...t, d: isoPt(t.lu, t.lv, 3.2).depth }))
+            .sort((a, c) => a.d - c.d);
+
+          for (const t of capTowers) {
+            const top = drawCylinderAt(t.lu, t.lv, 3.2, 6.2, 3.4, t.h, '#344457', t.capCol, 2.8);
+            // Mid-height energy status collar ring
+            if (running && detailMode) {
+              const rPt = isoPt(t.lu, t.lv, 3.2 + t.h * 0.55);
+              ctx.strokeStyle = t.ringCol;
+              ctx.lineWidth = Math.max(1.2, 1.6 * z);
+              ctx.beginPath();
+              ctx.ellipse(rPt.x, rPt.y, 6.2 * z, 3.3 * z, 0, 0, Math.PI);
+              ctx.stroke();
+            }
+            minTopY = Math.min(minTopY, top.y - 22 * z);
+          }
+        },
+      });
+
+      // 4. Open Automated Robotics Assembly & Calibration Deck (front-left quadrant)
+      modules.push({
+        depth: isoPt(-0.44, 0.85, 0).depth,
+        draw: () => {
+          drawLocalBox(-1.3, 0.44, 0.44, 1.28, 0, 2.6, '#435363', '#2E3945', '#1F2730', 'metal');
+
+          // Overhead steel-amber gantry arch spanning the assembly deck
+          drawLocalPipe(
+            [
+              [-1.16, 0.86, 2.6],
+              [-1.16, 0.86, 15.5],
+              [0.3, 0.86, 15.5],
+              [0.3, 0.86, 2.6],
+            ],
+            1.7,
+            '#C49A57',
+            '#EDD095'
+          );
+
+          // Depth-sort central chassis jig & dual articulated robotic arms together
+          const assemblyItems: Array<{ d: number; render: () => void }> = [
+            {
+              d: isoPt(-0.43, 0.87, 2.6).depth,
+              render: () => {
+                drawLocalBox(-0.68, 0.68, -0.18, 1.06, 2.6, 4.2, '#7391A8', '#4F677A', '#364754', 'metal');
+                drawLocalBox(-0.54, 0.76, -0.32, 0.98, 6.8, 2.8, running ? '#7AD7FF' : '#5E758A', '#448BB0', '#2E627D', 'glass');
+              },
+            },
+            {
+              d: isoPt(-1.04, 0.94, 2.6).depth,
+              render: () => drawRoboticArm(-1.04, 0.94, 2.6, '#D6A449', '#FCE1A6', 0, 0.95),
+            },
+            {
+              d: isoPt(0.14, 0.86, 2.6).depth,
+              render: () => drawRoboticArm(0.14, 0.86, 2.6, '#7AB4D6', '#CDEEFF', Math.PI, 0.95),
+            },
+          ];
+          assemblyItems.sort((a, c) => a.d - c.d);
+          for (const item of assemblyItems) item.render();
+        },
+      });
+
+      // 5. Automated Output Cargo & Calibration Dock (front-right quadrant)
+      modules.push({
+        depth: isoPt(0.95, 0.84, 0).depth,
+        draw: () => {
+          drawLocalBox(0.62, 0.44, 1.28, 1.26, 0, 2.4, '#4B5A6B', '#333F4D', '#232B36', 'metal');
+          // Precision robotic shipping container pods + loader arm sorted by depth
+          const dockItems: Array<{ d: number; render: () => void }> = [
+            {
+              d: isoPt(0.85, 0.66, 2.4).depth,
+              render: () => drawLocalBox(0.7, 0.52, 1.0, 0.8, 2.4, 4.5, '#9CB0C4', '#687C91', '#4A5969', 'metal'),
+            },
+            {
+              d: isoPt(1.09, 0.98, 2.4).depth,
+              render: () => drawLocalBox(0.96, 0.84, 1.22, 1.12, 2.4, 5.5, '#9CB0C4', '#687C91', '#4A5969', 'metal'),
+            },
+            {
+              d: isoPt(0.76, 1.04, 2.4).depth,
+              render: () => drawRoboticArm(0.76, 1.04, 2.4, '#D6A449', '#FCE1A6', 1.2, 0.82),
+            },
+          ];
+          dockItems.sort((a, c) => a.d - c.d);
+          for (const item of dockItems) item.render();
+        },
+      });
+
+      modules.sort((a, c) => a.depth - c.depth);
+      for (const m of modules) m.draw();
+
+      return minTopY - 6 * z;
     }
 
     default:

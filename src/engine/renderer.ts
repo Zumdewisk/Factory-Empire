@@ -274,6 +274,128 @@ function drawTileDiamond(
   }
 }
 
+function worldDeltaToIso(
+  sx: number,
+  sy: number,
+  dx: number,
+  dy: number,
+  rot: Direction,
+  hw: number,
+  hh: number
+): { x: number; y: number } {
+  let drx = dx;
+  let dry = dy;
+  if (rot === 1) {
+    drx = -dy;
+    dry = dx;
+  } else if (rot === 2) {
+    drx = -dx;
+    dry = -dy;
+  } else if (rot === 3) {
+    drx = dy;
+    dry = -dx;
+  }
+  return {
+    x: sx + (drx - dry) * hw,
+    y: sy + (drx + dry) * hh,
+  };
+}
+
+function drawWaterTileBaseDetail(
+  ctx: CanvasRenderingContext2D,
+  sx: number,
+  sy: number,
+  z: number,
+  tile: Tile,
+  state: GameState,
+  rot: Direction
+): void {
+  const hw = (TILE_W / 2) * z;
+  const hh = (TILE_H / 2) * z;
+  const gx = tile.x;
+  const gy = tile.y;
+
+  const isWater = (x: number, y: number): boolean => {
+    const nb = getTile(state, x, y);
+    return !nb || nb.biome === 'water';
+  };
+
+  const wN = isWater(gx, gy - 1);
+  const wE = isWater(gx + 1, gy);
+  const wS = isWater(gx, gy + 1);
+  const wW = isWater(gx - 1, gy);
+  const wNE = isWater(gx + 1, gy - 1);
+  const wSE = isWater(gx + 1, gy + 1);
+  const wSW = isWater(gx - 1, gy + 1);
+  const wNW = isWater(gx - 1, gy - 1);
+
+  const isCoastal = !wN || !wE || !wS || !wW || !wNE || !wSE || !wSW || !wNW;
+  const isDeep =
+    !isCoastal &&
+    isWater(gx, gy - 2) &&
+    isWater(gx + 2, gy) &&
+    isWater(gx, gy + 2) &&
+    isWater(gx - 2, gy);
+
+  // 1. Bathymetric depth tint (shallow turquoise near coast, rich cobalt-navy in deep water)
+  if (isCoastal) {
+    ctx.beginPath();
+    ctx.moveTo(sx, sy - hh);
+    ctx.lineTo(sx + hw, sy);
+    ctx.lineTo(sx, sy + hh);
+    ctx.lineTo(sx - hw, sy);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(72, 168, 184, 0.24)';
+    ctx.fill();
+  } else if (isDeep) {
+    ctx.beginPath();
+    ctx.moveTo(sx, sy - hh);
+    ctx.lineTo(sx + hw, sy);
+    ctx.lineTo(sx, sy + hh);
+    ctx.lineTo(sx - hw, sy);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(14, 42, 74, 0.26)';
+    ctx.fill();
+  }
+
+  // 2. Subtle organic water caustic & submerged ripple texture baked into chunk
+  const h1 = hashOil2D(gx, gy, 201);
+  const h2 = hashOil2D(gx, gy, 202);
+  const h3 = hashOil2D(gx, gy, 203);
+  const pA = worldDeltaToIso(sx, sy, (h1 - 0.5) * 0.35, (h2 - 0.5) * 0.35, rot, hw, hh);
+  ctx.fillStyle = isCoastal ? 'rgba(130, 212, 232, 0.14)' : 'rgba(98, 176, 216, 0.09)';
+  ctx.beginPath();
+  ctx.ellipse(pA.x, pA.y, hw * (0.26 + h3 * 0.12), hh * (0.2 + h3 * 0.08), -0.35, 0, Math.PI * 2);
+  ctx.fill();
+
+  const pB = worldDeltaToIso(sx, sy, (h2 - 0.5) * 0.38, (h3 - 0.5) * 0.38, rot, hw, hh);
+  ctx.fillStyle = 'rgba(12, 36, 62, 0.11)';
+  ctx.beginPath();
+  ctx.ellipse(pB.x, pB.y, hw * 0.22, hh * 0.16, 0.3, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 3. Soft sandy shallow bank & shoreline foam fringe along land edges
+  const drawShoreEdge = (dx0: number, dy0: number, dx1: number, dy1: number, inDx: number, inDy: number) => {
+    const e0 = worldDeltaToIso(sx, sy, dx0, dy0, rot, hw, hh);
+    const e1 = worldDeltaToIso(sx, sy, dx1, dy1, rot, hw, hh);
+    const i1 = worldDeltaToIso(sx, sy, dx1 + inDx, dy1 + inDy, rot, hw, hh);
+    const i0 = worldDeltaToIso(sx, sy, dx0 + inDx, dy0 + inDy, rot, hw, hh);
+    ctx.fillStyle = 'rgba(176, 208, 198, 0.28)';
+    ctx.beginPath();
+    ctx.moveTo(e0.x, e0.y);
+    ctx.lineTo(e1.x, e1.y);
+    ctx.lineTo(i1.x, i1.y);
+    ctx.lineTo(i0.x, i0.y);
+    ctx.closePath();
+    ctx.fill();
+  };
+
+  if (!wN) drawShoreEdge(-0.5, -0.5, 0.5, -0.5, 0, 0.16);
+  if (!wE) drawShoreEdge(0.5, -0.5, 0.5, 0.5, -0.16, 0);
+  if (!wS) drawShoreEdge(0.5, 0.5, -0.5, 0.5, 0, -0.16);
+  if (!wW) drawShoreEdge(-0.5, 0.5, -0.5, -0.5, 0.16, 0);
+}
+
 interface TerrainChunkEntry {
   key: string;
   crx: number;
@@ -361,6 +483,9 @@ function getOrBuildTerrainChunk(
     const cx = (item.wx - originWx) * cacheZoom;
     const cy = (item.wy - originWy) * cacheZoom;
     drawTileDiamond(cctx, cx, cy, cacheZoom, item.tile, 0, showGrid, true);
+    if (item.tile.biome === 'water') {
+      drawWaterTileBaseDetail(cctx, cx, cy, cacheZoom, item.tile, state, camRot);
+    }
   }
 
   const entry: TerrainChunkEntry = {
@@ -392,40 +517,222 @@ function drawDepositVisual(
   const fx = getRenderEffectsConfig();
 
   if (tile.deposit === 'wood') {
-    const sway = fx.showAmbientAnimations ? Math.sin(timeSec * 1.5 + tile.x + tile.y) * 1.2 * z : 0;
-    // Draw 2 stylized pines/oaks
-    const offsets = [
-      [-9, -3, 1.0],
-      [8, 2, 0.85],
+    const isFast = z < 0.45 || fx.quality === 'ultra_low' || fx.quality === 'performance';
+    const sway = fx.showAmbientAnimations
+      ? Math.sin(timeSec * 1.45 + tile.x * 0.73 + tile.y * 0.51) * 1.15 * z
+      : 0;
+
+    // Deterministic 2-3 trees per tile, sorted back-to-front by screen Y (oy)
+    const h0 = hashOil2D(tile.x, tile.y, 101);
+    const h1 = hashOil2D(tile.x, tile.y, 102);
+    const h2 = hashOil2D(tile.x, tile.y, 103);
+    const h3 = hashOil2D(tile.x, tile.y, 104);
+    const h4 = hashOil2D(tile.x, tile.y, 105);
+
+    interface TreeSpec {
+      ox: number;
+      oy: number;
+      scale: number;
+      isBroadleaf: boolean;
+      hueShift: number;
+    }
+
+    const isTemperate = tile.biome === 'grassland' || tile.biome === 'forest';
+    const trees: TreeSpec[] = [
+      {
+        ox: -10 + (h0 - 0.5) * 5,
+        oy: -4 + (h1 - 0.5) * 4,
+        scale: 0.94 + h2 * 0.18,
+        isBroadleaf: isTemperate && h3 < 0.36,
+        hueShift: h4,
+      },
+      {
+        ox: 7.5 + (h2 - 0.5) * 5,
+        oy: 1.5 + (h3 - 0.5) * 4,
+        scale: 0.8 + h0 * 0.16,
+        isBroadleaf: isTemperate && h4 < 0.4,
+        hueShift: h1,
+      },
     ];
-    for (const [ox, oy, scale] of offsets) {
-      const tx = sx + ox * z;
-      const ty = sy + oy * z;
-      // Shadow
+    if (!isFast && h4 > 0.42) {
+      trees.push({
+        ox: (h1 - 0.5) * 8,
+        oy: 5 + (h0 - 0.5) * 3,
+        scale: 0.62 + h3 * 0.14,
+        isBroadleaf: isTemperate && h2 < 0.45,
+        hueShift: h0,
+      });
+    }
+    trees.sort((a, b) => a.oy - b.oy);
+
+    for (const t of trees) {
+      const s = t.scale * z;
+      const tx = sx + t.ox * z;
+      const ty = sy + t.oy * z;
+
+      // Ground contact & cast shadow (angled toward lower-right away from upper-left sun)
       if (fx.showShadows) {
-        ctx.fillStyle = 'rgba(0,0,0,0.22)';
+        ctx.fillStyle = 'rgba(10, 18, 12, 0.28)';
         ctx.beginPath();
-        ctx.ellipse(tx + 3 * z, ty + 2 * z, 7 * z * scale, 3.5 * z * scale, 0, 0, Math.PI * 2);
+        ctx.ellipse(tx + 3.2 * s, ty + 1.8 * s, 8.2 * s, 3.8 * s, 0.15, 0, Math.PI * 2);
         ctx.fill();
       }
-      // Trunk
-      ctx.fillStyle = '#5C3D28';
-      ctx.fillRect(tx - 1.5 * z, ty - 7 * z * scale, 3 * z, 8 * z * scale);
-      // Foliage
-      ctx.fillStyle = '#336136';
+
+      // Tapered 3D bark trunk with root flare & sunlit left side
+      const trunkH = (t.isBroadleaf ? 9.5 : 8.2) * s;
+      const trunkW = 2.0 * s;
+      const topSway = sway * 0.25 * t.scale;
+      ctx.fillStyle = '#3B2516';
       ctx.beginPath();
-      ctx.moveTo(tx + sway, ty - 22 * z * scale);
-      ctx.lineTo(tx + 8 * z * scale, ty - 6 * z * scale);
-      ctx.lineTo(tx - 8 * z * scale, ty - 6 * z * scale);
+      ctx.moveTo(tx - trunkW * 1.15, ty + 1.1 * s);
+      ctx.lineTo(tx - trunkW * 0.6 + topSway, ty - trunkH);
+      ctx.lineTo(tx + trunkW * 0.6 + topSway, ty - trunkH);
+      ctx.lineTo(tx + trunkW * 1.15, ty + 1.1 * s);
+      ctx.quadraticCurveTo(tx, ty + 2.0 * s, tx - trunkW * 1.15, ty + 1.1 * s);
       ctx.closePath();
       ctx.fill();
-      ctx.fillStyle = '#427A45';
+
+      // Sunlit left bark highlight
+      ctx.fillStyle = '#6E4A30';
       ctx.beginPath();
-      ctx.moveTo(tx + sway, ty - 22 * z * scale);
-      ctx.lineTo(tx, ty - 6 * z * scale);
-      ctx.lineTo(tx - 8 * z * scale, ty - 6 * z * scale);
+      ctx.moveTo(tx - trunkW * 1.05, ty + 1.0 * s);
+      ctx.lineTo(tx - trunkW * 0.55 + topSway, ty - trunkH);
+      ctx.lineTo(tx + topSway, ty - trunkH);
+      ctx.lineTo(tx - trunkW * 0.1, ty + 1.4 * s);
       ctx.closePath();
       ctx.fill();
+
+      if (t.isBroadleaf) {
+        // 3D Sculpted Broadleaf / Oak Canopy (layered spherical lobes with depth shading)
+        const cSway = sway * 0.75 * t.scale;
+        const cx = tx + cSway;
+        const cy = ty - 12.5 * s;
+
+        const darkCol = t.hueShift > 0.5 ? '#204725' : '#254D28';
+        const midCol = t.hueShift > 0.5 ? '#326B37' : '#3A733D';
+        const litCol = t.hueShift > 0.5 ? '#4E944B' : '#589B52';
+        const hiCol = t.hueShift > 0.5 ? '#6BB35E' : '#74BA65';
+
+        // Back-right deep shadow lobe
+        ctx.fillStyle = darkCol;
+        ctx.beginPath();
+        ctx.ellipse(cx + 2.6 * s, cy + 1.4 * s, 6.2 * s, 5.2 * s, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Lower-left mid-tone lobe
+        ctx.fillStyle = midCol;
+        ctx.beginPath();
+        ctx.ellipse(cx - 2.4 * s, cy + 1.6 * s, 5.6 * s, 4.7 * s, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Main central volumetric crown
+        ctx.fillStyle = midCol;
+        ctx.beginPath();
+        ctx.ellipse(cx + 0.3 * s, cy - 0.8 * s, 6.4 * s, 5.6 * s, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Sunlit upper-left foliage cluster
+        ctx.fillStyle = litCol;
+        ctx.beginPath();
+        ctx.ellipse(cx - 1.8 * s, cy - 2.2 * s, 5.0 * s, 4.3 * s, -0.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Sun-kissed top crown highlight
+        if (!isFast) {
+          ctx.fillStyle = hiCol;
+          ctx.beginPath();
+          ctx.ellipse(cx - 2.3 * s, cy - 3.6 * s, 3.1 * s, 2.4 * s, -0.25, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Subtle leaf cluster rim outline
+          ctx.strokeStyle = 'rgba(18, 36, 20, 0.35)';
+          ctx.lineWidth = Math.max(0.6, 0.8 * z);
+          ctx.beginPath();
+          ctx.ellipse(cx + 0.2 * s, cy - 0.4 * s, 7.6 * s, 6.4 * s, 0, 0.15, Math.PI * 0.9);
+          ctx.stroke();
+        }
+      } else {
+        // 3D Stacked Conifer / Pine (3 volumetric curved cones with 3-tone shading)
+        const tiers = isFast
+          ? [
+              { baseY: -5.5, h: 10.5, rad: 8.2, swayMul: 0.45 },
+              { baseY: -12.0, h: 10.5, rad: 6.0, swayMul: 0.95 },
+            ]
+          : [
+              { baseY: -5.0, h: 9.2, rad: 8.5, swayMul: 0.35 },
+              { baseY: -10.2, h: 9.0, rad: 6.8, swayMul: 0.65 },
+              { baseY: -15.2, h: 8.8, rad: 4.8, swayMul: 1.0 },
+            ];
+
+        const darkPine = t.hueShift > 0.5 ? '#1D3D23' : '#214226';
+        const midPine = t.hueShift > 0.5 ? '#2F6135' : '#35693A';
+        const litPine = t.hueShift > 0.5 ? '#488A48' : '#51944E';
+        const tipPine = '#64AD5D';
+
+        for (let ti = 0; ti < tiers.length; ti++) {
+          const tier = tiers[ti];
+          const bY = ty + tier.baseY * s;
+          const tipX = tx + sway * tier.swayMul * t.scale;
+          const tipY = bY - tier.h * s;
+          const r = tier.rad * s;
+          const belly = 2.4 * s * (r / (8.5 * s));
+          const cxBase = tx + sway * tier.swayMul * 0.35 * t.scale;
+
+          // Ambient occlusion under cone skirt
+          if (!isFast && ti > 0) {
+            ctx.fillStyle = 'rgba(10, 22, 13, 0.35)';
+            ctx.beginPath();
+            ctx.ellipse(cxBase, bY + 1.0 * s, r * 0.72, belly * 0.75, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          // Full cone silhouette (dark shadow side)
+          ctx.fillStyle = darkPine;
+          ctx.beginPath();
+          ctx.moveTo(tipX, tipY);
+          ctx.lineTo(cxBase + r, bY);
+          ctx.quadraticCurveTo(cxBase, bY + belly * 1.5, cxBase - r, bY);
+          ctx.closePath();
+          ctx.fill();
+
+          // Center-left mid-tone wedge
+          ctx.fillStyle = midPine;
+          ctx.beginPath();
+          ctx.moveTo(tipX, tipY);
+          ctx.lineTo(cxBase + r * 0.22, bY + belly * 0.72);
+          ctx.quadraticCurveTo(cxBase - r * 0.45, bY + belly * 0.9, cxBase - r, bY);
+          ctx.closePath();
+          ctx.fill();
+
+          // Sunlit upper-left ridge face
+          ctx.fillStyle = litPine;
+          ctx.beginPath();
+          ctx.moveTo(tipX, tipY);
+          ctx.lineTo(cxBase - r * 0.28, bY + belly * 0.58);
+          ctx.lineTo(cxBase - r, bY);
+          ctx.closePath();
+          ctx.fill();
+
+          // Top crown bright edge highlight on highest tier
+          if (!isFast && ti === tiers.length - 1) {
+            ctx.fillStyle = tipPine;
+            ctx.beginPath();
+            ctx.moveTo(tipX, tipY);
+            ctx.lineTo(cxBase - r * 0.38, bY + belly * 0.15);
+            ctx.lineTo(cxBase - r * 0.85, bY - 0.5 * s);
+            ctx.closePath();
+            ctx.fill();
+          }
+        }
+      }
+
+      // Small mossy root tuft anchoring the trunk
+      if (!isFast) {
+        ctx.fillStyle = '#3C6938';
+        ctx.beginPath();
+        ctx.ellipse(tx - 1.2 * s, ty + 1.4 * s, 2.3 * s, 1.1 * s, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     return;
   }
@@ -526,13 +833,7 @@ function drawDepositVisual(
   const [dark, light] = colorMap[tile.deposit] || ['#777', '#aaa'];
 
   if (tile.deposit === 'oil') {
-    ctx.fillStyle = dark;
-    ctx.beginPath();
-    ctx.ellipse(sx, sy, 12 * z, 6 * z, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#6A7685';
-    ctx.lineWidth = Math.max(1, z);
-    ctx.stroke();
+    // Connected oil puddles are rendered in a batched multi-layer pass before sceneItems
     return;
   }
 
@@ -562,6 +863,609 @@ function drawDepositVisual(
     ctx.closePath();
     ctx.fill();
   }
+}
+
+function hashOil2D(x: number, y: number, seed: number): number {
+  let h = (x * 374761393 + y * 668265263 + seed * 1013904223) ^ 0x5bf03635;
+  h = Math.imul(h ^ (h >>> 16), 2246822519);
+  h = Math.imul(h ^ (h >>> 13), 3266489917);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+function drawConnectedOilPuddles(
+  ctx: CanvasRenderingContext2D,
+  entries: Array<{ tile: Tile; sx: number; sy: number }>,
+  state: GameState,
+  rot: Direction,
+  z: number,
+  timeSec: number
+): void {
+  if (entries.length === 0) return;
+
+  const fx = getRenderEffectsConfig();
+  const hw = (TILE_W / 2) * z;
+  const hh = (TILE_H / 2) * z;
+
+  const toPt = (sx: number, sy: number, dx: number, dy: number): { x: number; y: number } => {
+    let drx = dx;
+    let dry = dy;
+    if (rot === 1) {
+      drx = -dy;
+      dry = dx;
+    } else if (rot === 2) {
+      drx = -dx;
+      dry = -dy;
+    } else if (rot === 3) {
+      drx = dy;
+      dry = -dx;
+    }
+    return {
+      x: sx + (drx - dry) * hw,
+      y: sy + (drx + dry) * hh,
+    };
+  };
+
+  const isOilAt = (gx: number, gy: number, baseElev: number): boolean => {
+    const nb = getTile(state, gx, gy);
+    return Boolean(nb && nb.deposit === 'oil' && nb.depositAmount > 0 && nb.elevation === baseElev);
+  };
+
+  const sharedEdgeChannel = (ax: number, ay: number, bx: number, by: number): [number, number] => {
+    const p0x = ax < bx || (ax === bx && ay < by) ? ax : bx;
+    const p0y = ax < bx || (ax === bx && ay < by) ? ay : by;
+    const p1x = p0x === ax && p0y === ay ? bx : ax;
+    const p1y = p0x === ax && p0y === ay ? by : ay;
+    const shift = (hashOil2D(p0x, p0y, p1x * 31 + p1y * 17 + 11) - 0.5) * 0.1;
+    const halfW = 0.36 + hashOil2D(p0x, p0y, p1x * 19 + p1y * 29 + 23) * 0.08;
+    return [shift, halfW];
+  };
+
+  interface OilGeo {
+    tile: Tile;
+    sx: number;
+    sy: number;
+    connN: boolean;
+    connE: boolean;
+    connS: boolean;
+    connW: boolean;
+    connNE: boolean;
+    connSE: boolean;
+    connSW: boolean;
+    connNW: boolean;
+    nShift: number;
+    nW: number;
+    eShift: number;
+    eW: number;
+    sShift: number;
+    sW: number;
+    wShift: number;
+    wW: number;
+  }
+
+  const oilList: OilGeo[] = entries.map(({ tile, sx, sy }) => {
+    const gx = tile.x;
+    const gy = tile.y;
+    const elev = tile.elevation;
+    const connN = isOilAt(gx, gy - 1, elev);
+    const connE = isOilAt(gx + 1, gy, elev);
+    const connS = isOilAt(gx, gy + 1, elev);
+    const connW = isOilAt(gx - 1, gy, elev);
+    const [nShift, nW] = sharedEdgeChannel(gx, gy, gx, gy - 1);
+    const [eShift, eW] = sharedEdgeChannel(gx, gy, gx + 1, gy);
+    const [sShift, sW] = sharedEdgeChannel(gx, gy, gx, gy + 1);
+    const [wShift, wW] = sharedEdgeChannel(gx, gy, gx - 1, gy);
+    return {
+      tile,
+      sx,
+      sy,
+      connN,
+      connE,
+      connS,
+      connW,
+      connNE: connN && connE && isOilAt(gx + 1, gy - 1, elev),
+      connSE: connE && connS && isOilAt(gx + 1, gy + 1, elev),
+      connSW: connS && connW && isOilAt(gx - 1, gy + 1, elev),
+      connNW: connW && connN && isOilAt(gx - 1, gy - 1, elev),
+      nShift,
+      nW,
+      eShift,
+      eW,
+      sShift,
+      sW,
+      wShift,
+      wW,
+    };
+  });
+
+  const tracePuddleSpline = (g: OilGeo, pad: number) => {
+    const { x: gx, y: gy } = g.tile;
+    const pts: Array<{ x: number; y: number }> = [];
+    const add = (dx: number, dy: number) => pts.push(toPt(g.sx, g.sy, dx, dy));
+
+    // North edge
+    if (g.connN) {
+      if (!g.connNW) add(g.nShift - (g.nW + pad), -0.52);
+      add(g.nShift, -0.52);
+      if (!g.connNE) add(g.nShift + (g.nW + pad), -0.52);
+    } else {
+      add((hashOil2D(gx, gy, 1) - 0.5) * 0.14, -(0.34 + hashOil2D(gx, gy, 2) * 0.09 + pad));
+    }
+
+    // NE corner
+    if (g.connNE) {
+      add(0.35, -0.53);
+      add(0.53, -0.53);
+      add(0.53, -0.35);
+    } else if (g.connN && g.connE) {
+      add(0.39 + pad * 0.65, -0.39 - pad * 0.65);
+    } else if (g.connN) {
+      add(0.41 + pad, -0.44);
+    } else if (g.connE) {
+      add(0.44, -0.41 - pad);
+    } else {
+      const rNE = 0.27 + hashOil2D(gx, gy, 3) * 0.1 + pad;
+      add(rNE, -rNE);
+    }
+
+    // East edge
+    if (g.connE) {
+      if (!g.connNE) add(0.52, g.eShift - (g.eW + pad));
+      add(0.52, g.eShift);
+      if (!g.connSE) add(0.52, g.eShift + (g.eW + pad));
+    } else {
+      add(0.34 + hashOil2D(gx, gy, 4) * 0.09 + pad, (hashOil2D(gx, gy, 5) - 0.5) * 0.14);
+    }
+
+    // SE corner
+    if (g.connSE) {
+      add(0.53, 0.35);
+      add(0.53, 0.53);
+      add(0.35, 0.53);
+    } else if (g.connE && g.connS) {
+      add(0.39 + pad * 0.65, 0.39 + pad * 0.65);
+    } else if (g.connE) {
+      add(0.44, 0.41 + pad);
+    } else if (g.connS) {
+      add(0.41 + pad, 0.44);
+    } else {
+      const rSE = 0.27 + hashOil2D(gx, gy, 6) * 0.1 + pad;
+      add(rSE, rSE);
+    }
+
+    // South edge
+    if (g.connS) {
+      if (!g.connSE) add(g.sShift + (g.sW + pad), 0.52);
+      add(g.sShift, 0.52);
+      if (!g.connSW) add(g.sShift - (g.sW + pad), 0.52);
+    } else {
+      add((hashOil2D(gx, gy, 7) - 0.5) * 0.14, 0.34 + hashOil2D(gx, gy, 8) * 0.09 + pad);
+    }
+
+    // SW corner
+    if (g.connSW) {
+      add(-0.35, 0.53);
+      add(-0.53, 0.53);
+      add(-0.53, 0.35);
+    } else if (g.connS && g.connW) {
+      add(-0.39 - pad * 0.65, 0.39 + pad * 0.65);
+    } else if (g.connS) {
+      add(-0.41 - pad, 0.44);
+    } else if (g.connW) {
+      add(-0.44, 0.41 + pad);
+    } else {
+      const rSW = 0.27 + hashOil2D(gx, gy, 9) * 0.1 + pad;
+      add(-rSW, rSW);
+    }
+
+    // West edge
+    if (g.connW) {
+      if (!g.connSW) add(-0.52, g.wShift + (g.wW + pad));
+      add(-0.52, g.wShift);
+      if (!g.connNW) add(-0.52, g.wShift - (g.wW + pad));
+    } else {
+      add(-(0.34 + hashOil2D(gx, gy, 10) * 0.09 + pad), (hashOil2D(gx, gy, 11) - 0.5) * 0.14);
+    }
+
+    // NW corner
+    if (g.connNW) {
+      add(-0.53, -0.35);
+      add(-0.53, -0.53);
+      add(-0.35, -0.53);
+    } else if (g.connW && g.connN) {
+      add(-0.39 - pad * 0.65, -0.39 - pad * 0.65);
+    } else if (g.connW) {
+      add(-0.44, -0.41 - pad);
+    } else if (g.connN) {
+      add(-0.41 - pad, -0.44);
+    } else {
+      const rNW = 0.27 + hashOil2D(gx, gy, 12) * 0.1 + pad;
+      add(-rNW, -rNW);
+    }
+
+    const n = pts.length;
+    const startX = (pts[n - 1].x + pts[0].x) * 0.5;
+    const startY = (pts[n - 1].y + pts[0].y) * 0.5;
+    ctx.moveTo(startX, startY);
+    for (let i = 0; i < n; i++) {
+      const c = pts[i];
+      const next = pts[(i + 1) % n];
+      ctx.quadraticCurveTo(c.x, c.y, (c.x + next.x) * 0.5, (c.y + next.y) * 0.5);
+    }
+    ctx.closePath();
+  };
+
+  // Layer 1: Oil-soaked dark earth seepage rim around the entire merged puddle
+  ctx.beginPath();
+  for (const g of oilList) {
+    tracePuddleSpline(g, 0.068);
+  }
+  ctx.fillStyle = 'rgba(30, 24, 18, 0.72)';
+  ctx.fill();
+
+  // Layer 1.5: Wet glossy meniscus rim along the puddle shoreline
+  ctx.beginPath();
+  for (const g of oilList) {
+    tracePuddleSpline(g, 0.014);
+  }
+  ctx.fillStyle = '#2B3540';
+  ctx.fill();
+
+  // Layer 2: Seamless deep viscous crude oil body
+  ctx.beginPath();
+  for (const g of oilList) {
+    tracePuddleSpline(g, 0);
+  }
+  ctx.fillStyle = '#0D1015';
+  ctx.fill();
+
+  if (z < 0.35 || fx.quality === 'ultra_low') return;
+
+  // Layer 3: Deeper crude pockets, iridescent petrol film sheen, specular highlights & subtle crude bubbles
+  for (const g of oilList) {
+    if (g.tile.buildingId) continue; // Under pumpjack pads, don't waste cycles drawing surface sheen
+    const gx = g.tile.x;
+    const gy = g.tile.y;
+    const shimmer = fx.showAmbientAnimations ? Math.sin(timeSec * 1.15 + gx * 0.8 + gy * 0.6) : 0;
+
+    // Deep pitch-black crude basin pocket
+    const ox = (hashOil2D(gx, gy, 31) - 0.5) * 0.14;
+    const oy = (hashOil2D(gx, gy, 32) - 0.5) * 0.14;
+    const cPt = toPt(g.sx, g.sy, ox, oy);
+    ctx.fillStyle = 'rgba(4, 5, 8, 0.62)';
+    ctx.beginPath();
+    ctx.ellipse(cPt.x, cPt.y, hw * 0.34, hh * 0.34, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Iridescent petrol slick streaks (teal-cyan & faint violet oil-film interference)
+    const sheenShift = shimmer * 1.1 * z;
+    ctx.fillStyle = 'rgba(64, 138, 145, 0.22)';
+    ctx.beginPath();
+    ctx.ellipse(
+      cPt.x - 2.2 * z + sheenShift,
+      cPt.y - 0.9 * z,
+      hw * 0.24,
+      hh * 0.14,
+      -0.25,
+      0,
+      Math.PI * 2
+    );
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(132, 84, 166, 0.16)';
+    ctx.beginPath();
+    ctx.ellipse(
+      cPt.x + 1.8 * z - sheenShift * 0.7,
+      cPt.y + 0.7 * z,
+      hw * 0.17,
+      hh * 0.1,
+      0.22,
+      0,
+      Math.PI * 2
+    );
+    ctx.fill();
+
+    // Flowing oil sheen bridging into connected neighbors
+    if (g.connE) {
+      const ePt = toPt(g.sx, g.sy, 0.5, g.eShift);
+      ctx.fillStyle = 'rgba(72, 128, 152, 0.16)';
+      ctx.beginPath();
+      ctx.ellipse(ePt.x, ePt.y, hw * 0.22, hh * 0.13, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (g.connS) {
+      const sPt = toPt(g.sx, g.sy, g.sShift, 0.5);
+      ctx.fillStyle = 'rgba(72, 128, 152, 0.16)';
+      ctx.beginPath();
+      ctx.ellipse(sPt.x, sPt.y, hw * 0.22, hh * 0.13, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Crisp liquid sky reflection crescent & slow bubbling crude ring
+    if (z >= 0.55) {
+      ctx.strokeStyle = 'rgba(172, 206, 236, 0.28)';
+      ctx.lineWidth = Math.max(0.8, 1.0 * z);
+      ctx.beginPath();
+      ctx.ellipse(cPt.x - 1.5 * z, cPt.y - 1.2 * z, hw * 0.16, hh * 0.08, -0.2, Math.PI * 1.05, Math.PI * 1.85);
+      ctx.stroke();
+
+      if (hashOil2D(gx, gy, 41) > 0.35) {
+        const bCycle = fx.showAmbientAnimations ? (timeSec * 0.35 + hashOil2D(gx, gy, 42) * 3) % 1 : 0.45;
+        const bPt = toPt(g.sx, g.sy, (hashOil2D(gx, gy, 43) - 0.5) * 0.25, (hashOil2D(gx, gy, 44) - 0.5) * 0.25);
+        const br = (0.9 + bCycle * 1.6) * z;
+        ctx.strokeStyle = `rgba(140, 175, 208, ${(1 - bCycle) * 0.38})`;
+        ctx.lineWidth = Math.max(0.7, 0.9 * z);
+        ctx.beginPath();
+        ctx.ellipse(bPt.x, bPt.y, br * 1.4, br * 0.72, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+  }
+}
+
+let waterWaveMaskCanvas: HTMLCanvasElement | null = null;
+
+function drawConnectedWaterWaves(
+  ctx: CanvasRenderingContext2D,
+  visibleEntries: Array<{ tile: Tile; sx: number; sy: number }>,
+  state: GameState,
+  rot: Direction,
+  z: number,
+  viewW: number,
+  viewH: number,
+  timeSec: number,
+  animate: boolean,
+  isLowPerf: boolean
+): void {
+  const fx = getRenderEffectsConfig();
+  if (fx.quality === 'ultra_low' || z < 0.28) return;
+
+  const hw = (TILE_W / 2) * z;
+  const hh = (TILE_H / 2) * z;
+  const waterEntries: Array<{ tile: Tile; sx: number; sy: number }> = [];
+  let minWSx = Infinity;
+  let maxWSx = -Infinity;
+  let minWSy = Infinity;
+  let maxWSy = -Infinity;
+
+  for (let i = 0; i < visibleEntries.length; i++) {
+    const entry = visibleEntries[i];
+    if (entry.tile.biome === 'water') {
+      waterEntries.push(entry);
+      if (entry.sx < minWSx) minWSx = entry.sx;
+      if (entry.sx > maxWSx) maxWSx = entry.sx;
+      if (entry.sy < minWSy) minWSy = entry.sy;
+      if (entry.sy > maxWSy) maxWSy = entry.sy;
+    }
+  }
+  if (waterEntries.length === 0) return;
+
+  const left = Math.max(0, Math.floor(minWSx - hw - 6 * z));
+  const top = Math.max(0, Math.floor(minWSy - hh - 6 * z));
+  const right = Math.min(viewW, Math.ceil(maxWSx + hw + 6 * z));
+  const bottom = Math.min(viewH, Math.ceil(maxWSy + hh + 6 * z));
+  const boxW = right - left;
+  const boxH = bottom - top;
+  if (boxW <= 0 || boxH <= 0) return;
+
+  const landOccluders: Array<{ tile: Tile; sx: number; sy: number }> = [];
+  for (let i = 0; i < visibleEntries.length; i++) {
+    const entry = visibleEntries[i];
+    if (entry.tile.biome === 'water') continue;
+    const skirtPad = entry.tile.elevation > 0 ? Math.min((entry.tile.elevation * ELEV_STEP + 6) * z, 16 * z) : 0;
+    if (
+      entry.sx + hw >= left &&
+      entry.sx - hw <= right &&
+      entry.sy + hh + skirtPad >= top &&
+      entry.sy - hh <= bottom
+    ) {
+      landOccluders.push(entry);
+    }
+  }
+
+  const t = animate ? timeSec : 0;
+
+  // Clip & append a continuous world-space curve y = waveFn(x, n) across tile [gx-0.5..gx+0.5] x [gy-0.5..gy+0.5]
+  // Using analytical segment clipping guarantees adjacent water tiles connect to exact sub-pixel precision!
+  const STEPS = 4;
+  const appendClippedWave = (
+    sx: number,
+    sy: number,
+    gx: number,
+    gy: number,
+    m: number,
+    spacing: number,
+    offset: number,
+    amp: number,
+    freq: number,
+    phaseRate: number,
+    seedMul: number,
+    yShiftPx: number,
+    outSegments: number[]
+  ) => {
+    const x0 = gx - 0.5;
+    const x1 = gx + 0.5;
+    const y0 = gy - 0.5;
+    const y1 = gy + 0.5;
+
+    // Conservative bound across tile including wave undulation amplitude
+    const minVal = Math.min(y0 - m * x0, y0 - m * x1) - amp - 0.05;
+    const maxVal = Math.max(y1 - m * x0, y1 - m * x1) + amp + 0.05;
+    const nMin = Math.floor((minVal - offset) / spacing);
+    const nMax = Math.ceil((maxVal - offset) / spacing);
+
+    for (let n = nMin; n <= nMax; n++) {
+      const c = offset + n * spacing;
+      let prevX = x0;
+      let prevY = m * prevX + c + amp * Math.sin(prevX * freq + n * seedMul + t * phaseRate);
+
+      for (let s = 1; s <= STEPS; s++) {
+        const curX = x0 + s / STEPS;
+        const curY = m * curX + c + amp * Math.sin(curX * freq + n * seedMul + t * phaseRate);
+
+        let ax = prevX;
+        let ay = prevY;
+        let bx = curX;
+        let by = curY;
+        prevX = curX;
+        prevY = curY;
+
+        if ((ay < y0 && by < y0) || (ay > y1 && by > y1)) continue;
+
+        const dySeg = by - ay;
+        if (Math.abs(dySeg) > 1e-6) {
+          if (ay < y0) {
+            const f = (y0 - ay) / dySeg;
+            ax += f * (bx - ax);
+            ay = y0;
+          } else if (ay > y1) {
+            const f = (y1 - ay) / dySeg;
+            ax += f * (bx - ax);
+            ay = y1;
+          }
+          const dyRem = by - ay;
+          if (Math.abs(dyRem) > 1e-6) {
+            if (by < y0) {
+              const f = (y0 - ay) / dyRem;
+              bx = ax + f * (bx - ax);
+              by = y0;
+            } else if (by > y1) {
+              const f = (y1 - ay) / dyRem;
+              bx = ax + f * (bx - ax);
+              by = y1;
+            }
+          }
+        }
+
+        const pA = worldDeltaToIso(sx, sy, ax - gx, ay - gy, rot, hw, hh);
+        const pB = worldDeltaToIso(sx, sy, bx - gx, by - gy, rot, hw, hh);
+        outSegments.push(pA.x, pA.y + yShiftPx, pB.x, pB.y + yShiftPx);
+      }
+    }
+  };
+
+  const troughSegs: number[] = [];
+  const crestSegs: number[] = [];
+  const rippleSegs: number[] = [];
+  const surfSegs: number[] = [];
+
+  const isLandAt = (gx: number, gy: number): boolean => {
+    const nb = getTile(state, gx, gy);
+    return Boolean(nb && nb.biome !== 'water');
+  };
+
+  const drawSecondary = !isLowPerf && z >= 0.45 && fx.showBuildingDetails;
+
+  for (let i = 0; i < waterEntries.length; i++) {
+    const { tile, sx, sy } = waterEntries[i];
+    const gx = tile.x;
+    const gy = tile.y;
+
+    // 1. Primary rolling ocean swells (world-continuous trough + offset sunlit crest)
+    appendClippedWave(sx, sy, gx, gy, -0.58, 1.15, t * 0.42, 0.11, 2.15, 1.15, 1.9, 0.8 * z, troughSegs);
+    appendClippedWave(sx, sy, gx, gy, -0.58, 1.15, t * 0.42, 0.11, 2.15, 1.15, 1.9, -0.7 * z, crestSegs);
+
+    // 2. Finer intersecting surface capillary ripples
+    if (drawSecondary) {
+      appendClippedWave(sx, sy, gx, gy, 0.48, 1.38, -t * 0.28, 0.08, 2.45, 1.45, 1.4, 0, rippleSegs);
+    }
+
+    // 3. Gentle animated coastal surf lapping against adjacent shorelines
+    if (z >= 0.4) {
+      const addSurf = (dx0: number, dy0: number, dx1: number, dy1: number, inDx: number, inDy: number) => {
+        const w0 = 0.08 + 0.04 * Math.sin(t * 2.1 + (gx + dx0) * 1.1 + (gy + dy0) * 0.9);
+        const w1 = 0.08 + 0.04 * Math.sin(t * 2.1 + (gx + dx1) * 1.1 + (gy + dy1) * 0.9);
+        const p0 = worldDeltaToIso(sx, sy, dx0 + inDx * w0, dy0 + inDy * w0, rot, hw, hh);
+        const p1 = worldDeltaToIso(sx, sy, dx1 + inDx * w1, dy1 + inDy * w1, rot, hw, hh);
+        surfSegs.push(p0.x, p0.y, p1.x, p1.y);
+      };
+      if (isLandAt(gx, gy - 1)) addSurf(-0.5, -0.5, 0.5, -0.5, 0, 1);
+      if (isLandAt(gx + 1, gy)) addSurf(0.5, -0.5, 0.5, 0.5, -1, 0);
+      if (isLandAt(gx, gy + 1)) addSurf(0.5, 0.5, -0.5, 0.5, 0, -1);
+      if (isLandAt(gx - 1, gy)) addSurf(-0.5, 0.5, -0.5, -0.5, 1, 0);
+    }
+  }
+
+  const strokeBatched = (
+    targetCtx: CanvasRenderingContext2D,
+    segs: number[],
+    strokeStyle: string,
+    widthPx: number
+  ) => {
+    if (segs.length === 0) return;
+    targetCtx.beginPath();
+    for (let i = 0; i < segs.length; i += 4) {
+      targetCtx.moveTo(segs[i], segs[i + 1]);
+      targetCtx.lineTo(segs[i + 2], segs[i + 3]);
+    }
+    targetCtx.strokeStyle = strokeStyle;
+    targetCtx.lineWidth = Math.max(0.7, widthPx * z);
+    targetCtx.stroke();
+  };
+
+  const drawWaveStrokes = (targetCtx: CanvasRenderingContext2D) => {
+    targetCtx.lineCap = 'round';
+    targetCtx.lineJoin = 'round';
+    strokeBatched(targetCtx, troughSegs, 'rgba(12, 38, 66, 0.24)', 3.6);
+    strokeBatched(targetCtx, crestSegs, 'rgba(176, 228, 250, 0.34)', 1.25);
+    strokeBatched(targetCtx, rippleSegs, 'rgba(195, 238, 255, 0.18)', 0.85);
+    strokeBatched(targetCtx, surfSegs, 'rgba(222, 245, 255, 0.36)', 1.35);
+    targetCtx.lineCap = 'butt';
+    targetCtx.lineJoin = 'miter';
+  };
+
+  if (landOccluders.length > 0 && typeof document !== 'undefined') {
+    if (!waterWaveMaskCanvas) {
+      waterWaveMaskCanvas = document.createElement('canvas');
+    }
+    const dpr = Math.max(0.5, Math.min(2, ctx.getTransform().a || 1));
+    const reqW = Math.max(1, Math.ceil(boxW * dpr));
+    const reqH = Math.max(1, Math.ceil(boxH * dpr));
+    if (waterWaveMaskCanvas.width < reqW) waterWaveMaskCanvas.width = reqW;
+    if (waterWaveMaskCanvas.height < reqH) waterWaveMaskCanvas.height = reqH;
+
+    const wctx = waterWaveMaskCanvas.getContext('2d');
+    if (wctx) {
+      wctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      wctx.globalCompositeOperation = 'source-over';
+      wctx.clearRect(0, 0, boxW, boxH);
+      wctx.save();
+      wctx.translate(-left, -top);
+
+      drawWaveStrokes(wctx);
+
+      // Punch out all visible non-water tiles (top diamond + front cliff skirt) so waves never overlap land
+      wctx.globalCompositeOperation = 'destination-out';
+      wctx.fillStyle = '#000000';
+      wctx.beginPath();
+      for (let i = 0; i < landOccluders.length; i++) {
+        const { tile: lt, sx: lsx, sy: lsy } = landOccluders[i];
+        if (lt.elevation > 0) {
+          const cliffH = (lt.elevation * ELEV_STEP + 6) * z;
+          const skirt = Math.min(cliffH, 16 * z);
+          wctx.moveTo(lsx, lsy - hh);
+          wctx.lineTo(lsx + hw, lsy);
+          wctx.lineTo(lsx + hw, lsy + skirt);
+          wctx.lineTo(lsx, lsy + hh + skirt);
+          wctx.lineTo(lsx - hw, lsy + skirt);
+          wctx.lineTo(lsx - hw, lsy);
+        } else {
+          wctx.moveTo(lsx, lsy - hh);
+          wctx.lineTo(lsx + hw, lsy);
+          wctx.lineTo(lsx, lsy + hh);
+          wctx.lineTo(lsx - hw, lsy);
+        }
+        wctx.closePath();
+      }
+      wctx.fill();
+
+      wctx.restore();
+      wctx.globalCompositeOperation = 'source-over';
+      ctx.drawImage(waterWaveMaskCanvas, 0, 0, boxW * dpr, boxH * dpr, left, top, boxW, boxH);
+      return;
+    }
+  }
+
+  drawWaveStrokes(ctx);
 }
 
 const BELT_DIR_DX = [0, 1, 0, -1];
@@ -2695,6 +3599,86 @@ function computeWaterWheelScreenCoords(
   };
 }
 
+function computeWaterPumpScreenCoords(
+  b: BuildingInstance,
+  state: GameState,
+  camera: CameraState,
+  viewW: number,
+  viewH: number
+): WaterWheelRenderCoords {
+  const pumpElev = getEffectiveTileElevation(state, b.x, b.y);
+  const hPos = gridToScreen(b.x, b.y, pumpElev, camera, state, viewW, viewH);
+  const orthoOffsets: ReadonlyArray<[number, number]> = [
+    [1, 0],
+    [0, 1],
+    [-1, 0],
+    [0, -1],
+  ];
+  const diagOffsets: ReadonlyArray<[number, number]> = [
+    [1, 1],
+    [-1, 1],
+    [-1, -1],
+    [1, -1],
+  ];
+
+  let targetX: number | null = null;
+  let targetY: number | null = null;
+  let targetTile: Tile | null = null;
+
+  // Prefer open orthogonal water tile matching rotation first, then any orthogonal water tile
+  for (const requireOpen of [true, false]) {
+    if (targetTile) break;
+    for (let r = 0; r < 4; r++) {
+      const [dx, dy] = orthoOffsets[(b.rotation + r) % 4];
+      const nt = getTile(state, b.x + dx, b.y + dy);
+      if (nt && nt.biome === 'water' && (!requireOpen || !nt.platformId)) {
+        targetX = b.x + dx;
+        targetY = b.y + dy;
+        targetTile = nt;
+        break;
+      }
+    }
+  }
+
+  // Fallback to diagonal adjacent water tile if only diagonally touching water
+  if (!targetTile) {
+    for (const [dx, dy] of diagOffsets) {
+      const nt = getTile(state, b.x + dx, b.y + dy);
+      if (nt && nt.biome === 'water') {
+        targetX = b.x + dx;
+        targetY = b.y + dy;
+        targetTile = nt;
+        break;
+      }
+    }
+  }
+
+  if (targetTile !== null && targetX !== null && targetY !== null) {
+    const wPos = gridToScreen(targetX, targetY, targetTile.elevation ?? 0, camera, state, viewW, viewH);
+    const wTopPos = gridToScreen(targetX, targetY, pumpElev, camera, state, viewW, viewH);
+    return {
+      hx: hPos.sx,
+      hy: hPos.sy,
+      wx: wPos.sx,
+      wy: wPos.sy,
+      wyTop: wTopPos.sy,
+      inWater: true,
+    };
+  }
+
+  const [dx, dy] = orthoOffsets[b.rotation % 4];
+  const wPos = gridToScreen(b.x + dx, b.y + dy, Math.max(0, pumpElev - 1), camera, state, viewW, viewH);
+  const wTopPos = gridToScreen(b.x + dx, b.y + dy, pumpElev, camera, state, viewW, viewH);
+  return {
+    hx: hPos.sx,
+    hy: hPos.sy,
+    wx: wPos.sx,
+    wy: wPos.sy,
+    wyTop: wTopPos.sy,
+    inWater: false,
+  };
+}
+
 let platformMaskCanvas: HTMLCanvasElement | null = null;
 
 function drawPilePlatformSubDeck(
@@ -3421,48 +4405,28 @@ export function renderWorld(
       const destH = (chunk.canvas.height / cacheZoom) * z;
       ctx.drawImage(chunk.canvas, destX, destY, destW, destH);
     }
-
-    if (showAmbientAnimations && !isLowPerf) {
-      // Batched animated shimmer only on visible water tiles (4 fill calls max instead of 1 per tile)
-      const hw = halfTileW * z;
-      const hh = halfTileH * z;
-      const lightSoft: { sx: number; sy: number }[] = [];
-      const lightStrong: { sx: number; sy: number }[] = [];
-      const darkSoft: { sx: number; sy: number }[] = [];
-      const darkStrong: { sx: number; sy: number }[] = [];
-
-      for (const entry of visibleEntries) {
-        if (entry.tile.biome !== 'water') continue;
-        const wave = Math.sin(timeSec * 2 + entry.tile.x * 0.6 + entry.tile.y * 0.4);
-        if (wave > 0.55) lightStrong.push(entry);
-        else if (wave > 0.16) lightSoft.push(entry);
-        else if (wave < -0.55) darkStrong.push(entry);
-        else if (wave < -0.16) darkSoft.push(entry);
-      }
-
-      const fillShimmerBand = (items: { sx: number; sy: number }[], fillStyle: string) => {
-        if (items.length === 0) return;
-        ctx.beginPath();
-        for (const item of items) {
-          ctx.moveTo(item.sx, item.sy - hh);
-          ctx.lineTo(item.sx + hw, item.sy);
-          ctx.lineTo(item.sx, item.sy + hh);
-          ctx.lineTo(item.sx - hw, item.sy);
-        }
-        ctx.fillStyle = fillStyle;
-        ctx.fill();
-      };
-
-      fillShimmerBand(lightSoft, 'rgba(130, 195, 240, 0.03)');
-      fillShimmerBand(lightStrong, 'rgba(130, 195, 240, 0.068)');
-      fillShimmerBand(darkSoft, 'rgba(12, 32, 50, 0.03)');
-      fillShimmerBand(darkStrong, 'rgba(12, 32, 50, 0.068)');
-    }
   } else {
     for (const entry of visibleEntries) {
-      drawTileDiamond(ctx, entry.sx, entry.sy, z, entry.tile, timeSec, input.showGridLines, !showAmbientAnimations);
+      drawTileDiamond(ctx, entry.sx, entry.sy, z, entry.tile, timeSec, input.showGridLines, true);
+      if (entry.tile.biome === 'water') {
+        drawWaterTileBaseDetail(ctx, entry.sx, entry.sy, z, entry.tile, state, rot);
+      }
     }
   }
+
+  // Connected animated water swells, cross-ripples & coastal surf
+  drawConnectedWaterWaves(
+    ctx,
+    visibleEntries,
+    state,
+    rot,
+    z,
+    viewW,
+    viewH,
+    timeSec,
+    showAmbientAnimations,
+    isLowPerf
+  );
 
   // Pass 1.5: Environmental Pollution Heatmap Overlay
   if (input.overlayMode === 'pollution' && state.pollutionGrid) {
@@ -3671,7 +4635,7 @@ export function renderWorld(
       }
     }
 
-    if (!tile.buildingId && tile.deposit) {
+    if (!tile.buildingId && tile.deposit && tile.deposit !== 'oil') {
       sceneItems.push({
         kind: 'deposit',
         rx0: rx - 0.5,
@@ -3705,6 +4669,8 @@ export function renderWorld(
         const wwPos =
           b.defId === 'water_wheel'
             ? computeWaterWheelScreenCoords(b, state, camera, viewW, viewH)
+            : b.defId === 'water_pump'
+            ? computeWaterPumpScreenCoords(b, state, camera, viewW, viewH)
             : undefined;
         sceneItems.push({
           kind: 'building',
@@ -3828,6 +4794,16 @@ export function renderWorld(
     scanMinIdx = i;
     if (topoState[i] === 0) visitItem(i);
   }
+
+  // Ground-level connected oil puddles (drawn before sceneItems so pumps, belts, and couriers sit on top)
+  const visibleOilEntries: Array<{ tile: Tile; sx: number; sy: number }> = [];
+  for (const entry of visibleEntries) {
+    const t = entry.tile;
+    if (t.deposit !== 'oil' || t.depositAmount <= 0) continue;
+    if (t.buildingId && state.buildings[t.buildingId]?.defId !== 'oil_pump') continue;
+    visibleOilEntries.push({ tile: t, sx: entry.sx, sy: entry.sy });
+  }
+  drawConnectedOilPuddles(ctx, visibleOilEntries, state, rot, z, timeSec);
 
   for (const idx of drawOrder) {
     const item = sceneItems[idx];
@@ -4929,6 +5905,8 @@ export function renderWorld(
             const ghostWwPos =
               def.id === 'water_wheel'
                 ? computeWaterWheelScreenCoords(ghostInstance, state, camera, viewW, viewH)
+                : def.id === 'water_pump'
+                ? computeWaterPumpScreenCoords(ghostInstance, state, camera, viewW, viewH)
                 : undefined;
             ctx.save();
             ctx.globalAlpha = 0.65;

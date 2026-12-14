@@ -530,6 +530,7 @@ export interface WaterWheelRenderCoords {
   hy: number;
   wx: number;
   wy: number;
+  wyTop?: number;
   inWater: boolean;
 }
 
@@ -1288,36 +1289,247 @@ export function drawDetailedBuilding(
     }
 
     case 'water_pump': {
-      drawPad(ctx, sx, sy, 1, 1, z, '#4E5D6B', '#6D8599');
-      const box = drawIsoBoxTextured(ctx, {
-        cx: sx,
-        cy: sy,
-        wTiles: 0.75,
-        hTiles: 0.75,
-        heightPx: 13,
-        z,
-        topCol: '#5B89A8',
-        leftCol: '#7B4E3D',
-        rightCol: '#5C3A2D',
-        texture: 'brick',
-        outline,
-      });
-      drawGableRoof(ctx, box, 6, z, '#4E6B80', '#7B4E3D', true);
-      // Rotating waterwheel on side
-      ctx.save();
-      ctx.translate(sx - 8 * z, sy - 4 * z);
-      ctx.rotate(fx.showAnimatedMachinery ? timeSec * 2.5 : 0.3);
-      ctx.strokeStyle = '#9C7046';
-      ctx.lineWidth = Math.max(1.2, 1.8 * z);
-      ctx.beginPath();
-      ctx.arc(0, 0, 6 * z, 0, Math.PI * 2);
-      ctx.moveTo(-6 * z, 0);
-      ctx.lineTo(6 * z, 0);
-      ctx.moveTo(0, -6 * z);
-      ctx.lineTo(0, 6 * z);
-      ctx.stroke();
-      ctx.restore();
-      topLabelY = box.topPt.y - 9 * z;
+      const hx = waterWheelPos ? waterWheelPos.hx : sx;
+      const hy = waterWheelPos ? waterWheelPos.hy : sy;
+      const wx = waterWheelPos ? waterWheelPos.wx : sx + 22 * z;
+      const wy = waterWheelPos ? waterWheelPos.wy : sy + 11 * z;
+      const wyTop = waterWheelPos?.wyTop ?? sy + 11 * z;
+      const inWater = waterWheelPos ? waterWheelPos.inWater : true;
+
+      const dxFlat = wx - hx;
+      const dyFlat = wyTop - hy;
+      const elevDiff = Math.max(4 * z, wy - wyTop);
+      const isDiagonal = Math.abs(dxFlat) < 4 * z || Math.abs(dyFlat) < 4 * z;
+      const tWater = isDiagonal ? 0.8 : 0.72;
+      const tEdge = 0.44;
+
+      // Exact 2:1 isometric perpendicular shoreline unit vector for dual parallel intake pipes
+      const shoreRawX = -dyFlat * 2;
+      const shoreRawY = dxFlat * 0.5;
+      const shoreLen = Math.hypot(shoreRawX, shoreRawY) || 1;
+      const shoreUx = shoreRawX / shoreLen;
+      const shoreUy = shoreRawY / shoreLen;
+
+      const drawPumpHouse = () => {
+        drawPad(ctx, hx, hy, 1, 1, z, '#4B5966', '#6E8496');
+
+        // Underground discharge outlet collar on landward side
+        const flatLen = Math.hypot(dxFlat, dyFlat) || 1;
+        const backUx = -dxFlat / flatLen;
+        const backUy = -dyFlat / flatLen;
+        const outX = hx + backUx * 11 * z;
+        const outY = hy + backUy * 6 * z;
+        ctx.fillStyle = '#3B4854';
+        ctx.strokeStyle = '#1E262E';
+        ctx.lineWidth = Math.max(0.8, 1.0 * z);
+        ctx.beginPath();
+        ctx.ellipse(outX, outY, 3.0 * z, 1.6 * z, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        const box = drawIsoBoxTextured(ctx, {
+          cx: hx,
+          cy: hy,
+          wTiles: 0.72,
+          hTiles: 0.72,
+          heightPx: 12,
+          z,
+          topCol: '#587A94',
+          leftCol: '#7B4E3D',
+          rightCol: '#5C3A2D',
+          texture: 'brick',
+          outline,
+        });
+        const gableDir = dxFlat * dyFlat >= 0;
+        drawGableRoof(ctx, box, 6, z, '#4A6B82', '#6D8599', gableDir);
+
+        // Pressurized steel surge dome & brass gauge on pump house
+        const domeX = hx + backUx * 3.5 * z;
+        const domeY = hy + backUy * 2.0 * z - 12 * z;
+        drawIsoCylinder(ctx, domeX, domeY, 4.2, 2.3, 6.5, z, '#3D5D75', '#6893B2', 1.2);
+        ctx.fillStyle = animRunning ? '#6EE7B7' : '#8596A6';
+        ctx.beginPath();
+        ctx.arc(domeX, domeY - 7.2 * z, 1.4 * z, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Compact mechanical flywheel on side of pump house
+        const fwX = hx + shoreUx * 7.5 * z;
+        const fwY = hy + shoreUy * 7.5 * z - 6.5 * z;
+        ctx.save();
+        ctx.translate(fwX, fwY);
+        ctx.rotate(animRunning ? timeSec * 3.6 : 0.4);
+        ctx.strokeStyle = '#2B3138';
+        ctx.lineWidth = Math.max(1.4, 2.2 * z);
+        ctx.beginPath();
+        ctx.arc(0, 0, 4.2 * z, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = '#C49A57';
+        ctx.lineWidth = Math.max(1.0, 1.4 * z);
+        ctx.beginPath();
+        ctx.arc(0, 0, 3.8 * z, 0, Math.PI * 2);
+        ctx.moveTo(-3.8 * z, 0);
+        ctx.lineTo(3.8 * z, 0);
+        ctx.moveTo(0, -3.8 * z);
+        ctx.lineTo(0, 3.8 * z);
+        ctx.stroke();
+        ctx.restore();
+
+        // Steam / priming exhaust vent puffs when actively pumping
+        if (showParticles) {
+          for (let p = 0; p < 2; p++) {
+            const ph = (timeSec * 0.8 + p * 0.5) % 1;
+            ctx.fillStyle = `rgba(220, 238, 250, ${0.42 * (1 - ph)})`;
+            ctx.beginPath();
+            ctx.arc(
+              domeX + Math.sin(timeSec * 2 + p) * 1.5 * z,
+              domeY - (9 + ph * 8) * z,
+              (1.3 + ph * 1.6) * z,
+              0,
+              Math.PI * 2
+            );
+            ctx.fill();
+          }
+        }
+
+        return box.topPt.y - 10 * z;
+      };
+
+      const drawSuctionPipes = () => {
+        const pipeOffsets = [-2.4 * z, 2.4 * z];
+
+        // Riverbank iron stanchion support bracket at shoreline edge
+        const edgeX = hx + dxFlat * tEdge;
+        const edgeY = hy + dyFlat * tEdge;
+        const edgeTopY = edgeY - 7.8 * z;
+        ctx.strokeStyle = '#2B333C';
+        ctx.lineWidth = Math.max(1.4, 2.0 * z);
+        ctx.beginPath();
+        ctx.moveTo(edgeX - shoreUx * 3.2 * z, edgeY - shoreUy * 3.2 * z + 1 * z);
+        ctx.lineTo(edgeX - shoreUx * 3.2 * z, edgeTopY - shoreUy * 3.2 * z);
+        ctx.moveTo(edgeX + shoreUx * 3.2 * z, edgeY + shoreUy * 3.2 * z + 1 * z);
+        ctx.lineTo(edgeX + shoreUx * 3.2 * z, edgeTopY + shoreUy * 3.2 * z);
+        // Crossbeam cradle under both pipes
+        ctx.moveTo(edgeX - shoreUx * 3.6 * z, edgeTopY - shoreUy * 3.6 * z);
+        ctx.lineTo(edgeX + shoreUx * 3.6 * z, edgeTopY + shoreUy * 3.6 * z);
+        ctx.stroke();
+
+        // Draw pipes sorted back-to-front by their screen Y
+        const sortedOffsets = [...pipeOffsets].sort((a, bOff) => a * shoreUy - bOff * shoreUy);
+
+        for (let idx = 0; idx < sortedOffsets.length; idx++) {
+          const lat = sortedOffsets[idx];
+          const p0x = hx + dxFlat * 0.16 + shoreUx * lat;
+          const p0y = hy + dyFlat * 0.16 + shoreUy * lat - 9.2 * z;
+          const p1x = hx + dxFlat * tWater + shoreUx * lat;
+          const p1y = hy + dyFlat * tWater + shoreUy * lat - 6.2 * z;
+          const surfY = hy + dyFlat * tWater + shoreUy * lat + elevDiff;
+          const subY = inWater ? surfY + 1.8 * z : surfY - 2.0 * z;
+
+          // Water suction ripples around each submerged intake pipe
+          if (inWater) {
+            if (fx.showAmbientAnimations) {
+              const pulse = animRunning ? (timeSec * 1.3 + idx * 0.45) % 1 : 0.25;
+              ctx.strokeStyle = `rgba(176, 228, 255, ${animRunning ? 0.65 - pulse * 0.45 : 0.32})`;
+              ctx.lineWidth = Math.max(0.9, 1.2 * z);
+              ctx.beginPath();
+              ctx.ellipse(
+                p1x,
+                surfY + 0.5 * z,
+                (3.2 + pulse * 4.2) * z,
+                (1.6 + pulse * 2.1) * z,
+                0,
+                0,
+                Math.PI * 2
+              );
+              ctx.stroke();
+            }
+
+            // Frothy intake vortex ring right where pipe enters water
+            ctx.fillStyle = animRunning ? 'rgba(210, 242, 255, 0.72)' : 'rgba(130, 185, 218, 0.45)';
+            ctx.beginPath();
+            ctx.ellipse(p1x, surfY + 0.4 * z, 2.7 * z, 1.35 * z, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          // Vertical submerged intake shaft (outer dark casing)
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.strokeStyle = '#1E262E';
+          ctx.lineWidth = Math.max(2.6, 3.6 * z);
+          ctx.beginPath();
+          ctx.moveTo(p0x, p0y);
+          ctx.lineTo(p1x, p1y);
+          ctx.lineTo(p1x, subY);
+          ctx.stroke();
+
+          // Steel-slate pipe body
+          ctx.strokeStyle = '#566C7E';
+          ctx.lineWidth = Math.max(1.7, 2.4 * z);
+          ctx.beginPath();
+          ctx.moveTo(p0x, p0y);
+          ctx.lineTo(p1x, p1y);
+          ctx.lineTo(p1x, subY);
+          ctx.stroke();
+
+          // Specular metallic highlight strip
+          ctx.strokeStyle = '#92B0C7';
+          ctx.lineWidth = Math.max(0.6, 0.85 * z);
+          ctx.beginPath();
+          ctx.moveTo(p0x - 0.5 * z, p0y - 0.5 * z);
+          ctx.lineTo(p1x - 0.5 * z, p1y - 0.5 * z);
+          ctx.lineTo(p1x - 0.5 * z, surfY - 0.5 * z);
+          ctx.stroke();
+
+          // Animated upward water-flow pulse ring when pumping
+          if (animRunning && inWater) {
+            const flowT = (timeSec * 1.45 + idx * 0.5) % 1;
+            let fxPtX = p1x;
+            let fxPtY = surfY;
+            if (flowT < 0.55) {
+              const u = flowT / 0.55;
+              fxPtX = p1x;
+              fxPtY = surfY + (p1y - surfY) * u;
+            } else {
+              const u = (flowT - 0.55) / 0.45;
+              fxPtX = p1x + (p0x - p1x) * u;
+              fxPtY = p1y + (p0y - p1y) * u;
+            }
+            ctx.fillStyle = 'rgba(120, 215, 255, 0.88)';
+            ctx.beginPath();
+            ctx.arc(fxPtX, fxPtY, 1.15 * z, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          // Bolted manifold flange at pump outlet + 90-degree elbow flange + brass collar
+          ctx.fillStyle = '#C49A57';
+          ctx.strokeStyle = '#2B2012';
+          ctx.lineWidth = Math.max(0.6, 0.8 * z);
+          for (const [fxP, fyP] of [
+            [p0x, p0y],
+            [p1x, p1y],
+            [p1x, (p1y + surfY) * 0.5],
+          ]) {
+            ctx.beginPath();
+            ctx.arc(fxP, fyP, 1.55 * z, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
+
+          // Water surface refraction tint over the submerged lower tip
+          if (inWater) {
+            ctx.fillStyle = 'rgba(34, 92, 134, 0.55)';
+            ctx.fillRect(p1x - 2.0 * z, surfY + 0.3 * z, 4.0 * z, 2.0 * z);
+          }
+        }
+      };
+
+      if (dyFlat >= 0) {
+        topLabelY = drawPumpHouse();
+        drawSuctionPipes();
+      } else {
+        drawSuctionPipes();
+        topLabelY = drawPumpHouse();
+      }
       break;
     }
 
@@ -2997,33 +3209,311 @@ export function drawDetailedBuilding(
 
     case 'fruit_orchard': {
       drawPad(ctx, sx, sy, dispW, dispH, z, '#4E733B', '#6A9450');
-      // Neat grid of fruit trees
+      // Neat grid of 3D shaded fruit trees sorted back-to-front by screen Y
       const treePts = [
-        [-12, -4],
         [4, -10],
-        [-4, 4],
+        [-12, -4],
         [12, -2],
+        [-4, 4],
       ];
       for (const [tx, ty] of treePts) {
         const px = sx + tx * z;
         const py = sy + ty * z;
-        ctx.fillStyle = '#5C3D28';
-        ctx.fillRect(px - 1.5 * z, py - 6 * z, 3 * z, 7 * z);
-        ctx.fillStyle = '#3E7A3E';
+        // Ground contact shadow
+        ctx.fillStyle = 'rgba(12, 22, 12, 0.26)';
         ctx.beginPath();
-        ctx.arc(px, py - 10 * z, 6.5 * z, 0, Math.PI * 2);
+        ctx.ellipse(px + 2.4 * z, py + 1.4 * z, 6.8 * z, 3.2 * z, 0.15, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = '#D9534F';
+        // Tapered 3D trunk
+        ctx.fillStyle = '#3F2818';
         ctx.beginPath();
-        ctx.arc(px - 2 * z, py - 11 * z, 1.4 * z, 0, Math.PI * 2);
-        ctx.arc(px + 2.5 * z, py - 9 * z, 1.4 * z, 0, Math.PI * 2);
+        ctx.moveTo(px - 1.8 * z, py + 0.8 * z);
+        ctx.lineTo(px - 1.0 * z, py - 6.5 * z);
+        ctx.lineTo(px + 1.0 * z, py - 6.5 * z);
+        ctx.lineTo(px + 1.8 * z, py + 0.8 * z);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#6B482E';
+        ctx.fillRect(px - 1.0 * z, py - 6.5 * z, 0.9 * z, 7 * z);
+        // 3D multi-lobe apple tree crown
+        ctx.fillStyle = '#255228';
+        ctx.beginPath();
+        ctx.ellipse(px + 1.8 * z, py - 9.4 * z, 5.6 * z, 4.8 * z, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#3B783D';
+        ctx.beginPath();
+        ctx.ellipse(px - 0.5 * z, py - 10.6 * z, 5.8 * z, 5.0 * z, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#58A152';
+        ctx.beginPath();
+        ctx.ellipse(px - 1.8 * z, py - 12.2 * z, 3.8 * z, 3.0 * z, -0.2, 0, Math.PI * 2);
+        ctx.fill();
+        // Ripe red apples with subtle shine
+        ctx.fillStyle = '#D94B43';
+        ctx.beginPath();
+        ctx.arc(px - 2.4 * z, py - 11.2 * z, 1.3 * z, 0, Math.PI * 2);
+        ctx.arc(px + 2.3 * z, py - 9.2 * z, 1.3 * z, 0, Math.PI * 2);
+        ctx.arc(px + 0.2 * z, py - 13.0 * z, 1.2 * z, 0, Math.PI * 2);
         ctx.fill();
       }
       topLabelY = sy - 22 * z;
       break;
     }
 
-    case 'livestock_farm':
+    case 'livestock_farm': {
+      // 2x2 Open Fenced Livestock Pasture (no barn building): lush grazing meadow, split-rail wooden fence,
+      // water trough, hay bale, and animated cows & sheep wandering and grazing inside
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#5B7D3E', outline || '#786246');
+
+      // Subtle organic pasture grass & trodden earth patches
+      const patchA = isoPt(0.18, 0.42, 0);
+      ctx.fillStyle = 'rgba(112, 92, 62, 0.36)';
+      ctx.beginPath();
+      ctx.ellipse(patchA.x, patchA.y, 12 * z, 6 * z, 0.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      const patchB = isoPt(-0.35, -0.15, 0);
+      ctx.fillStyle = 'rgba(72, 108, 46, 0.45)';
+      ctx.beginPath();
+      ctx.ellipse(patchB.x, patchB.y, 15 * z, 7.5 * z, -0.15, 0, Math.PI * 2);
+      ctx.fill();
+
+      const pastureItems: Array<{ depth: number; draw: () => void }> = [];
+      const fenceBound = 0.86;
+      const stepsPerSide = 4;
+
+      // Helper to queue a wooden fence post & rail span sorted cleanly by depth
+      const queuePost = (u: number, v: number, tall = false) => {
+        const ptB = isoPt(u, v, 0);
+        const h = tall ? 7.2 : 5.4;
+        pastureItems.push({
+          depth: ptB.depth + 0.01,
+          draw: () => {
+            const ptT = isoPt(u, v, h);
+            ctx.strokeStyle = '#332214';
+            ctx.lineWidth = Math.max(1.8, 2.8 * z);
+            ctx.beginPath();
+            ctx.moveTo(ptB.x, ptB.y);
+            ctx.lineTo(ptT.x, ptT.y);
+            ctx.stroke();
+
+            ctx.strokeStyle = '#7D5836';
+            ctx.lineWidth = Math.max(1.1, 1.8 * z);
+            ctx.beginPath();
+            ctx.moveTo(ptB.x, ptB.y);
+            ctx.lineTo(ptT.x, ptT.y);
+            ctx.stroke();
+
+            ctx.fillStyle = '#A67B50';
+            ctx.beginPath();
+            ctx.arc(ptT.x, ptT.y, Math.max(0.8, 1.1 * z), 0, Math.PI * 2);
+            ctx.fill();
+          },
+        });
+      };
+
+      const queueRail = (u0: number, v0: number, u1: number, v1: number, isGate = false) => {
+        const mid = isoPt((u0 + u1) * 0.5, (v0 + v1) * 0.5, 0);
+        pastureItems.push({
+          depth: mid.depth,
+          draw: () => {
+            for (const railElev of isGate ? [2.0, 3.6, 5.1] : [2.1, 4.1]) {
+              const a = isoPt(u0, v0, railElev);
+              const bPt = isoPt(u1, v1, railElev);
+              ctx.strokeStyle = '#332214';
+              ctx.lineWidth = Math.max(1.4, 2.0 * z);
+              ctx.beginPath();
+              ctx.moveTo(a.x, a.y);
+              ctx.lineTo(bPt.x, bPt.y);
+              ctx.stroke();
+
+              ctx.strokeStyle = isGate ? '#B38552' : '#8F6740';
+              ctx.lineWidth = Math.max(0.9, 1.3 * z);
+              ctx.beginPath();
+              ctx.moveTo(a.x, a.y);
+              ctx.lineTo(bPt.x, bPt.y);
+              ctx.stroke();
+            }
+          },
+        });
+      };
+
+      // Build 4-sided perimeter split-rail fence + front pasture gate
+      for (let s = 0; s < stepsPerSide; s++) {
+        const t0 = -fenceBound + (s / stepsPerSide) * (fenceBound * 2);
+        const t1 = -fenceBound + ((s + 1) / stepsPerSide) * (fenceBound * 2);
+        // North side (v = -fenceBound)
+        queuePost(t0, -fenceBound);
+        queueRail(t0, -fenceBound, t1, -fenceBound);
+        // East side (u = +fenceBound)
+        queuePost(fenceBound, t0);
+        queueRail(fenceBound, t0, fenceBound, t1);
+        // South side (v = +fenceBound), with hinged wooden gate on span s === 1
+        queuePost(-t0, fenceBound, s === 2 || s === 3);
+        queueRail(-t0, fenceBound, -t1, fenceBound, s === 2);
+        // West side (u = -fenceBound)
+        queuePost(-fenceBound, -t0);
+        queueRail(-fenceBound, -t0, -fenceBound, -t1);
+      }
+
+      // Small wooden water trough & golden hay bale inside pasture
+      pastureItems.push({
+        depth: isoPt(-0.46, -0.52, 0).depth,
+        draw: () => {
+          drawLocalBox(-0.66, -0.62, -0.26, -0.42, 0, 2.6, '#6CA9CC', '#6E4C30', '#4F3521', 'wood');
+        },
+      });
+      pastureItems.push({
+        depth: isoPt(0.5, -0.52, 0).depth,
+        draw: () => {
+          drawLocalBox(0.36, -0.64, 0.64, -0.4, 0, 3.2, '#E6BF60', '#C4993B', '#9C7628');
+        },
+      });
+
+      // Animated wandering & grazing livestock (cows + sheep)
+      const wanderActive = fx.showAmbientAnimations;
+      const wanderT = wanderActive ? timeSec : 0;
+      const seedBase = b.x * 1.73 + b.y * 2.41;
+
+      const animalConfigs = [
+        { kind: 'cow' as const, coat: '#F4F1EA', patch: '#38302B', speed: 0.34, phase: 0.0, scale: 1.0 },
+        { kind: 'cow' as const, coat: '#8F5835', patch: '#F0EAE0', speed: 0.28, phase: 1.9, scale: 0.96 },
+        { kind: 'sheep' as const, coat: '#F5F3EC', patch: '#363230', speed: 0.39, phase: 3.5, scale: 0.88 },
+        { kind: 'cow' as const, coat: '#D9A76C', patch: '#6B4226', speed: 0.25, phase: 4.8, scale: 0.92 },
+        { kind: 'sheep' as const, coat: '#EAE6DC', patch: '#2E2B29', speed: 0.36, phase: 5.7, scale: 0.84 },
+      ];
+
+      const samplePos = (idx: number, speed: number, phase: number, tVal: number): [number, number] => {
+        const base = tVal * (running ? speed * 1.15 : speed * 0.85) + seedBase + phase;
+        // Continuous smooth speed modulation (slows down smoothly during grazing without teleporting)
+        const tt = base - 0.78 * Math.sin(base * 0.9 + idx);
+        const u = Math.sin(tt) * 0.42 + Math.cos(tt * 0.63 + idx * 1.3) * 0.18;
+        const v = Math.sin(tt * 0.78 + idx * 1.7) * 0.4 + Math.cos(tt * 0.49 + phase) * 0.16;
+        return [u, v];
+      };
+
+      for (let i = 0; i < animalConfigs.length; i++) {
+        const ac = animalConfigs[i];
+        const basePhase = wanderT * (running ? ac.speed * 1.15 : ac.speed * 0.85) + seedBase + ac.phase;
+        const grazeSignal = Math.cos(basePhase * 0.9 + i);
+        const grazeFactor = Math.max(0, Math.min(1, (grazeSignal - 0.35) / 0.55));
+        const [au, av] = samplePos(i, ac.speed, ac.phase, wanderT);
+        const [nu, nv] = samplePos(i, ac.speed, ac.phase, wanderT + 0.08);
+
+        const pt = isoPt(au, av, 0);
+        const nextPt = isoPt(nu, nv, 0);
+        const facingRight = nextPt.x >= pt.x;
+        const dirSign = facingRight ? 1 : -1;
+        const walkAmp = 1 - grazeFactor * 0.85;
+        const walkPhase = wanderActive ? Math.sin(wanderT * 9.5 + i * 2.1) * walkAmp : 0;
+        const headDip = (grazeFactor * 1.85 + Math.abs(walkPhase) * 0.3) * z;
+        const s = ac.scale * z;
+
+        pastureItems.push({
+          depth: pt.depth,
+          draw: () => {
+            const ax = pt.x;
+            const ay = pt.y;
+
+            // Ground shadow
+            ctx.fillStyle = 'rgba(18, 28, 12, 0.32)';
+            ctx.beginPath();
+            ctx.ellipse(ax, ay + 0.8 * s, 4.4 * s, 2.1 * s, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            if (ac.kind === 'cow') {
+              // 4 legs with walking stride
+              const stride = walkPhase * 1.1 * s;
+              ctx.strokeStyle = '#3B2D22';
+              ctx.lineWidth = Math.max(0.8, 1.05 * s);
+              ctx.beginPath();
+              ctx.moveTo(ax - 2.2 * s, ay - 2.0 * s);
+              ctx.lineTo(ax - 2.2 * s - stride, ay + 0.6 * s);
+              ctx.moveTo(ax - 0.8 * s, ay - 2.0 * s);
+              ctx.lineTo(ax - 0.8 * s + stride, ay + 0.8 * s);
+              ctx.moveTo(ax + 1.2 * s, ay - 2.0 * s);
+              ctx.lineTo(ax + 1.2 * s - stride, ay + 0.8 * s);
+              ctx.moveTo(ax + 2.4 * s, ay - 2.0 * s);
+              ctx.lineTo(ax + 2.4 * s + stride, ay + 0.6 * s);
+              ctx.stroke();
+
+              // Body (rounded 3D torso)
+              ctx.fillStyle = ac.coat;
+              ctx.strokeStyle = '#2B221B';
+              ctx.lineWidth = Math.max(0.6, 0.75 * s);
+              ctx.beginPath();
+              ctx.ellipse(ax, ay - 3.3 * s, 3.8 * s, 2.2 * s, 0, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+
+              // Cow coat spot
+              ctx.fillStyle = ac.patch;
+              ctx.beginPath();
+              ctx.ellipse(ax - dirSign * 0.8 * s, ay - 3.5 * s, 1.5 * s, 1.05 * s, 0.25 * dirSign, 0, Math.PI * 2);
+              ctx.fill();
+
+              // Head & muzzle facing walking direction (dips down when grazing)
+              const hx = ax + dirSign * 3.8 * s;
+              const hy = ay - 4.2 * s + headDip;
+              ctx.fillStyle = ac.coat;
+              ctx.beginPath();
+              ctx.ellipse(hx, hy, 1.55 * s, 1.3 * s, 0, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+
+              // Pink snout & tiny ears
+              ctx.fillStyle = '#E6A8A0';
+              ctx.beginPath();
+              ctx.ellipse(hx + dirSign * 0.9 * s, hy + 0.4 * s, 0.8 * s, 0.55 * s, 0, 0, Math.PI * 2);
+              ctx.fill();
+            } else {
+              // Fluffy sheep legs
+              const stride = walkPhase * 0.85 * s;
+              ctx.strokeStyle = '#2E2B29';
+              ctx.lineWidth = Math.max(0.7, 0.9 * s);
+              ctx.beginPath();
+              ctx.moveTo(ax - 1.5 * s, ay - 1.8 * s);
+              ctx.lineTo(ax - 1.5 * s - stride, ay + 0.5 * s);
+              ctx.moveTo(ax + 1.5 * s, ay - 1.8 * s);
+              ctx.lineTo(ax + 1.5 * s + stride, ay + 0.5 * s);
+              ctx.stroke();
+
+              // Fluffy wool body
+              ctx.fillStyle = ac.coat;
+              ctx.strokeStyle = '#5E5B54';
+              ctx.lineWidth = Math.max(0.55, 0.7 * s);
+              ctx.beginPath();
+              ctx.ellipse(ax, ay - 2.9 * s, 3.0 * s, 2.0 * s, 0, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+
+              // Wool highlight puff
+              ctx.fillStyle = '#FFFFFF';
+              ctx.beginPath();
+              ctx.ellipse(ax - 0.5 * s, ay - 3.6 * s, 1.7 * s, 1.0 * s, 0, 0, Math.PI * 2);
+              ctx.fill();
+
+              // Dark sheep head
+              const hx = ax + dirSign * 2.7 * s;
+              const hy = ay - 3.3 * s + headDip;
+              ctx.fillStyle = ac.patch;
+              ctx.beginPath();
+              ctx.ellipse(hx, hy, 1.2 * s, 1.05 * s, 0, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          },
+        });
+      }
+
+      pastureItems.sort((a, c) => a.depth - c.depth);
+      for (const item of pastureItems) {
+        item.draw();
+      }
+
+      topLabelY = sy - 20 * z;
+      break;
+    }
+
     case 'dairy_farm': {
       drawPad(ctx, sx, sy, dispW, dispH, z, '#5B7842', '#826A4E');
       const barn = drawIsoBoxTextured(ctx, {
@@ -3033,9 +3523,9 @@ export function drawDetailedBuilding(
         hTiles: 0.85,
         heightPx: 13,
         z,
-        topCol: b.defId === 'dairy_farm' ? '#C7C1B5' : '#964C3A',
-        leftCol: b.defId === 'dairy_farm' ? '#8C857A' : '#783B2D',
-        rightCol: b.defId === 'dairy_farm' ? '#6B655C' : '#592B20',
+        topCol: '#C7C1B5',
+        leftCol: '#8C857A',
+        rightCol: '#6B655C',
         texture: 'wood',
         outline,
       });
@@ -3046,7 +3536,7 @@ export function drawDetailedBuilding(
         [16, -2],
         [4, 8],
       ]) {
-        ctx.fillStyle = b.defId === 'dairy_farm' ? '#F4F1EA' : '#7D5438';
+        ctx.fillStyle = '#F4F1EA';
         ctx.fillRect(sx + cxOff * z, sy + cyOff * z, 4 * z, 2.8 * z);
       }
       topLabelY = barn.topPt.y - 10 * z;
@@ -3240,7 +3730,8 @@ export function drawDetailedBuilding(
     case 'apartment_building': {
       drawPad(ctx, sx, sy, dispW, dispH, z, '#444B53', '#68727E');
       const isAdvanced = false;
-      const hPx = 32;
+      const floors = 7;
+      const hPx = 60;
 
       const box = drawIsoBoxTextured(ctx, {
         cx: sx,
@@ -3271,8 +3762,7 @@ export function drawDetailedBuilding(
       // Wooden vat cylinder
       drawIsoCylinder(ctx, tankX, tankY - 1 * z, 6, 3.2, 9, z, '#8C6747', '#5C4028', 4);
 
-      // Multi-story warm apartment windows
-      const floors = isAdvanced ? 4 : 3;
+      // Multi-story warm apartment windows (7 floors)
       for (let f = 0; f < floors; f++) {
         drawWindowRow(ctx, box.leftPt.x, box.leftPt.y, box.botPt.x, box.botPt.y, 3, 4 + f * 7, 3.5, 4, z, true);
         drawWindowRow(ctx, box.botPt.x, box.botPt.y, box.rightPt.x, box.rightPt.y, 3, 4 + f * 7, 3.5, 4, z, true);
@@ -3286,7 +3776,7 @@ export function drawDetailedBuilding(
       ctx.lineTo(box.leftPt.x + 3 * z, box.leftPt.y + hPx * z - 2 * z);
       ctx.moveTo(box.leftPt.x + 6 * z, box.leftPt.y + 4 * z);
       ctx.lineTo(box.leftPt.x + 6 * z, box.leftPt.y + hPx * z - 2 * z);
-      for (let r = 0; r < 6; r++) {
+      for (let r = 0; r < 13; r++) {
         const ry = box.leftPt.y + 6 * z + r * 4 * z;
         ctx.moveTo(box.leftPt.x + 3 * z, ry);
         ctx.lineTo(box.leftPt.x + 6 * z, ry);
