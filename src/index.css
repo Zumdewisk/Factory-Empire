@@ -1,19 +1,19 @@
 @import "tailwindcss";
 
 :root {
-  --bg-main: #101419;
-  --bg-secondary: #171d24;
-  --bg-panel: #1d252d;
-  --bg-elevated: #242e38;
-  --accent-primary: #86b88a;
-  --accent-secondary: #c49a57;
-  --text-primary: #e5e9ec;
-  --text-secondary: #9ba6af;
-  --text-muted: #687580;
-  --border-subtle: #35414b;
-  --status-success: #78a987;
-  --status-warning: #c49a57;
-  --status-error: #c46f65;
+  --bg-main: #18110e;
+  --bg-secondary: #251b17;
+  --bg-panel: #2f201a;
+  --bg-elevated: #3e2d26;
+  --accent-primary: #f2b632;
+  --accent-secondary: #e4a124;
+  --text-primary: #f6e7cb;
+  --text-secondary: #c6b092;
+  --text-muted: #937a65;
+  --border-subtle: #6e574e;
+  --status-success: #9ac96b;
+  --status-warning: #f2b632;
+  --status-error: #d9624d;
 }
 
 @layer base {
@@ -51,16 +51,16 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #171d24;
+  background: #1b1310;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #35414b;
+  background: #6e574e;
   border-radius: 2px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #86b88a;
+  background: #f2b632;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -88,7 +88,7 @@
       transparent 2px,
       transparent 44px
     ),
-    radial-gradient(circle at 50% 35%, rgba(196, 154, 87, 0.08), rgba(16, 20, 25, 0.72) 78%);
+    radial-gradient(circle at 50% 35%, rgba(242, 182, 50, 0.08), rgba(20, 14, 11, 0.78) 78%);
 }
 
 .menu-rail-metal {
@@ -113,10 +113,10 @@
 }
 
 .menu-chain-shaft {
-  background-color: #101419;
+  background-color: #16100d;
   background-image:
-    radial-gradient(circle at 50% 6px, #495763 2px, #252e38 4px, transparent 5px),
-    radial-gradient(circle at 50% 18px, #586775 2px, #2c3742 4px, transparent 5px);
+    radial-gradient(circle at 50% 6px, #68534a 2px, #352823 4px, transparent 5px),
+    radial-gradient(circle at 50% 18px, #7b645a 2px, #3f312c 4px, transparent 5px);
   background-size: 100% 24px;
 }
 

@@ -1047,47 +1047,217 @@ export function drawCivicUtilityPower(d: BuildingDesignContext): number | null {
     }
 
     case 'fusion_reactor': {
-      // 3x3 Era 7 Fusion Reactor: containment deck + magnetic tokamak torus + 4 cryo cooling pods + plasma core dome
-      drawPadBase('#27313D', '#4B5D73');
-      const deck = drawLocalBox(-1.36, -1.36, 1.36, 1.36, 0, 11, '#5D708C', '#3F4B5E', '#2D3645', 'metal', outline);
+      // 3x3 Era 7 Fusion Reactor: 4 hyperbolic cooling towers, stepped slate-steel reactor hall,
+      // terracotta-orange armored wings & blast-door bays, arched coolant pipes, and central glowing cyan plasma core
+      drawPadBase('#2E343D', '#586472');
 
-      // 4 cryo-cooling pods at corners sorted back-to-front
-      const pods = [
-        [-0.92, -0.92],
-        [0.92, -0.92],
-        [-0.92, 0.92],
-        [0.92, 0.92],
-      ]
-        .map(([lu, lv]) => ({ lu, lv, depth: isoPt(lu, lv, 11).depth }))
-        .sort((a, c) => a.depth - c.depth);
-      for (const p of pods) {
-        drawCylinderAt(p.lu, p.lv, 11, 6.2, 3.4, 13, '#465A73', running ? '#76C7E8' : '#637A96', 2.5);
-      }
+      const drawCoolingTower = (lu: number, lv: number, baseElev: number): number => {
+        const ctr = isoPt(lu, lv, baseElev);
+        const botRx = 8.6 * z;
+        const botRy = 4.6 * z;
+        const waistRx = 6.2 * z;
+        const waistRy = 3.3 * z;
+        const topRx = 7.4 * z;
+        const topRy = 4.0 * z;
+        const h = 23 * z;
+        const waistY = ctr.y - h * 0.62;
+        const topY = ctr.y - h;
 
-      // Central Tokamak magnetic torus & plasma containment dome
-      const ctr = isoPt(0, 0, 16);
-      const pulse = showParticles ? 0.65 + Math.sin(timeSec * 4.5) * 0.25 : 0.25;
-      ctx.strokeStyle = running ? `rgba(118, 199, 232, ${pulse})` : '#5A6D82';
-      ctx.lineWidth = Math.max(3.4, 5.2 * z);
-      ctx.beginPath();
-      ctx.ellipse(ctr.x, ctr.y, 22 * z, 11 * z, 0, 0, Math.PI * 2);
-      ctx.stroke();
+        // Tapered hyperbolic concrete body
+        const grad = ctx.createLinearGradient(ctr.x - botRx, ctr.y, ctr.x + botRx, ctr.y);
+        grad.addColorStop(0, '#8C7E6E');
+        grad.addColorStop(0.35, '#B5A694');
+        grad.addColorStop(1, '#6E6254');
 
-      // Torus structural D-coil ribs
-      ctx.strokeStyle = '#9BA6AF';
-      ctx.lineWidth = Math.max(1.1, 1.5 * z);
-      for (let k = 0; k < 6; k++) {
-        const a = (k / 6) * Math.PI * 2;
-        const rx = Math.cos(a) * 22 * z;
-        const ry = Math.sin(a) * 11 * z;
+        ctx.fillStyle = grad;
+        ctx.strokeStyle = '#1B2026';
+        ctx.lineWidth = Math.max(1.0, 1.3 * z);
         ctx.beginPath();
-        ctx.moveTo(ctr.x + rx * 0.72, ctr.y + ry * 0.72 - 3 * z);
-        ctx.lineTo(ctr.x + rx * 1.08, ctr.y + ry * 1.08 + 2 * z);
+        ctx.ellipse(ctr.x, ctr.y, botRx, botRy, 0, 0, Math.PI);
+        ctx.quadraticCurveTo(ctr.x - waistRx, waistY, ctr.x - topRx, topY);
+        ctx.lineTo(ctr.x + topRx, topY);
+        ctx.quadraticCurveTo(ctr.x + waistRx, waistY, ctr.x + botRx, ctr.y);
+        ctx.closePath();
+        ctx.fill();
         ctx.stroke();
+
+        // Top concrete rim & shadowed hollow throat
+        ctx.fillStyle = '#A89988';
+        ctx.beginPath();
+        ctx.ellipse(ctr.x, topY, topRx, topRy, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#2B2622';
+        ctx.beginPath();
+        ctx.ellipse(ctr.x, topY + 0.6 * z, topRx * 0.72, topRy * 0.72, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (d.showParticles) {
+          const puff = (timeSec * 0.7 + Math.abs(lu + lv)) % 1;
+          ctx.fillStyle = `rgba(220, 240, 250, ${0.35 * (1 - puff)})`;
+          ctx.beginPath();
+          ctx.arc(ctr.x + puff * 4 * z, topY - (3 + puff * 11) * z, (3.2 + puff * 4) * z, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        return topY - 4 * z;
+      };
+
+      // 4 Hyperbolic Cooling Towers positioned behind/flanking the reactor (depth-sorted)
+      const towerDefs: Array<[number, number]> = [
+        [-0.98, 0.14],
+        [-0.98, -0.50],
+        [-0.86, -0.98],
+        [0.14, -0.96],
+      ];
+      const centralDepth = isoPt(0, 0, 0).depth;
+      const sortedTowers = towerDefs
+        .map(([lu, lv]) => ({ lu, lv, depth: isoPt(lu, lv, 4).depth }))
+        .sort((a, c) => a.depth - c.depth);
+
+      // 4 Terracotta-capped side wing bays around the central stepped steel hall
+      const wings = [
+        {
+          id: 'left',
+          depth: isoPt(-0.98, 0.22, 0).depth,
+          draw: () => {
+            drawLocalBox(-1.28, -0.48, -0.74, 0.88, 0, 11.5, '#68798A', '#4D5C6B', '#384450', 'metal', outline);
+            drawLocalBox(-1.30, -0.50, -0.72, 0.90, 11.5, 2.8, '#E08A52', '#BA6836', '#8C4B24', 'metal');
+            drawLocalWallPanel(-1.12, 0.885, -0.84, 0.885, 1.0, 7.2, '#283038', '#15191E');
+            drawLocalWallPanel(-1.285, -0.20, -1.285, 0.45, 5.5, 8.2, running ? '#6EE2FF' : '#3C5463', '#1E242B');
+          },
+        },
+        {
+          id: 'frontLeft',
+          depth: isoPt(-0.24, 0.96, 0).depth,
+          draw: () => {
+            drawLocalBox(-0.68, 0.68, 0.18, 1.26, 0, 11.0, '#68798A', '#4D5C6B', '#384450', 'metal', outline);
+            drawLocalBox(-0.70, 0.66, 0.20, 1.28, 11.0, 2.6, '#E08A52', '#BA6836', '#8C4B24', 'metal');
+            drawLocalWallPanel(-0.56, 1.265, -0.20, 1.265, 0.2, 6.8, '#1B2026', '#46525E');
+            drawLocalWallPanel(-0.10, 1.265, 0.10, 1.265, 5.2, 7.8, running ? '#6EE2FF' : '#3C5463', '#1E242B');
+          },
+        },
+        {
+          id: 'frontRight',
+          depth: isoPt(0.68, 0.84, 0).depth,
+          draw: () => {
+            drawLocalBox(0.24, 0.56, 1.16, 1.18, 0, 11.5, '#68798A', '#4D5C6B', '#384450', 'metal', outline);
+            drawLocalBox(0.22, 0.54, 1.18, 1.20, 11.5, 2.8, '#E08A52', '#BA6836', '#8C4B24', 'metal');
+            // Ribbed blast shutter doors
+            drawLocalWallPanel(0.42, 1.185, 0.94, 1.185, 0.5, 7.6, '#2D353E', '#181C22');
+            drawLocalWallPanel(1.165, 0.68, 1.165, 1.04, 0.5, 7.6, '#283038', '#181C22');
+            // Overhead curved silver pipes over wing roof
+            for (const pu of [0.46, 0.72, 0.96]) {
+              drawLocalPipe(
+                [
+                  [pu, 0.56, 16.5],
+                  [pu, 0.82, 16.5],
+                  [pu, 0.92, 14.2],
+                ],
+                2.0,
+                '#99A6B2',
+                '#D5DFE8'
+              );
+            }
+          },
+        },
+        {
+          id: 'right',
+          depth: isoPt(0.98, -0.02, 0).depth,
+          draw: () => {
+            drawLocalBox(0.70, -0.56, 1.28, 0.54, 0, 12.0, '#68798A', '#4D5C6B', '#384450', 'metal', outline);
+            drawLocalBox(0.68, -0.58, 1.30, 0.56, 12.0, 2.8, '#E08A52', '#BA6836', '#8C4B24', 'metal');
+            drawLocalPipe(
+              [
+                [1.10, -0.20, 14.8],
+                [1.32, -0.20, 14.8],
+                [1.32, -0.20, 1.5],
+              ],
+              2.2,
+              '#99A6B2',
+              '#D5DFE8'
+            );
+          },
+        },
+      ];
+
+      let minTopY = Infinity;
+      for (const tw of sortedTowers.filter((t) => t.depth < centralDepth)) {
+        minTopY = Math.min(minTopY, drawCoolingTower(tw.lu, tw.lv, 4));
+      }
+      for (const w of wings.filter((wg) => wg.depth < centralDepth).sort((a, c) => a.depth - c.depth)) {
+        w.draw();
       }
 
-      const dome = drawCylinderAt(0, 0, 11, 12.5, 6.8, 16, '#4B698A', running ? '#8CE0F5' : '#6884A3', 6);
-      return Math.min(deck.topY, dome.y - 24 * z) - 6 * z;
+      // Main stepped central steel reactor hall
+      const deck = drawLocalBox(-0.82, -0.82, 0.82, 0.82, 0, 16.5, '#728496', '#506070', '#394552', 'metal', outline);
+      minTopY = Math.min(minTopY, deck.topY);
+
+      for (const tw of sortedTowers.filter((t) => t.depth >= centralDepth)) {
+        minTopY = Math.min(minTopY, drawCoolingTower(tw.lu, tw.lv, 4));
+      }
+      for (const w of wings.filter((wg) => wg.depth >= centralDepth).sort((a, c) => a.depth - c.depth)) {
+        w.draw();
+      }
+
+      // Armored central collar pedestal on top of main reactor hall
+      drawCylinderAt(0, 0, 16.5, 16, 8.6, 4.0, '#465462', '#6B7D8F');
+
+      // 6 Terracotta-orange magnetic clamp buttresses around the central glowing plasma core
+      const ribAngles = [0, 1, 2, 3, 4, 5].map((k) => {
+        const a = (k / 6) * Math.PI * 2 + 0.25;
+        const lu = Math.cos(a) * 0.44;
+        const lv = Math.sin(a) * 0.44;
+        return { lu, lv, depth: isoPt(lu, lv, 20).depth };
+      });
+      const drawCoreRib = (lu: number, lv: number) => {
+        drawLocalBox(lu - 0.09, lv - 0.09, lu + 0.09, lv + 0.09, 19.5, 14.5, '#F0A46B', '#D9844E', '#9C5229', 'metal', outline);
+      };
+
+      for (const rb of ribAngles.filter((r) => r.depth < centralDepth).sort((a, c) => a.depth - c.depth)) {
+        drawCoreRib(rb.lu, rb.lv);
+      }
+
+      // Glowing Cyan Plasma Core Vessel
+      const coreCol = running ? '#26D7FF' : '#3E5B6B';
+      const coreTop = running ? '#B5FCFF' : '#5E8499';
+      const dome = drawCylinderAt(0, 0, 20.0, 12.2, 6.6, 15.5, coreCol, coreTop, 0);
+      if (running) {
+        const coreCenter = isoPt(0, 0, 28);
+        const pulse = d.showParticles ? 0.55 + Math.sin(timeSec * 4.5) * 0.2 : 0.4;
+        ctx.fillStyle = `rgba(110, 245, 255, ${pulse * 0.42})`;
+        ctx.beginPath();
+        ctx.ellipse(coreCenter.x, coreCenter.y, 13.5 * z, 9.5 * z, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      for (const rb of ribAngles.filter((r) => r.depth >= centralDepth).sort((a, c) => a.depth - c.depth)) {
+        drawCoreRib(rb.lu, rb.lv);
+      }
+
+      // Top terracotta-orange containment crown ring & arched silver coolant pipes
+      drawCylinderAt(0, 0, 35.2, 13.4, 7.2, 2.8, '#BA6836', '#E08A52', 0);
+      drawCylinderAt(0, 0, 38.0, 9.0, 4.8, 0.8, coreTop, coreTop, 0);
+
+      for (const [pu, pv] of [
+        [-0.78, -0.18],
+        [-0.18, -0.78],
+        [0.78, 0.18],
+        [0.18, 0.78],
+      ]) {
+        drawLocalPipe(
+          [
+            [pu, pv, 16.5],
+            [pu * 0.85, pv * 0.85, 34.5],
+            [pu * 0.42, pv * 0.42, 34.5],
+          ],
+          2.1,
+          '#99A6B2',
+          '#D9E4ED'
+        );
+      }
+
+      return Math.min(minTopY, dome.y - 22 * z) - 6 * z;
     }
 
     // ================= CIVIC BUILDINGS (4) =================

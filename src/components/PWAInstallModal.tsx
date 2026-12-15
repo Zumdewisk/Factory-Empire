@@ -19,8 +19,8 @@ export const PWAInstallModal: React.FC<PWAInstallModalProps> = ({
   const { lang, t } = useI18n();
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-[2px] flex items-center justify-center p-4 select-none">
-      <div className="relative w-full max-w-lg border-4 border-[#1b1412] bg-[#221815] text-[#E5E9EC] shadow-2xl flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-50 bg-[#18110e]/85 backdrop-blur-[2px] flex items-center justify-center p-4 select-none">
+      <div className="relative w-full max-w-lg border-4 border-[#1b1412] bg-[#2f201a] text-[#f6e7cb] shadow-2xl flex flex-col overflow-hidden">
         {/* Metal crossbar header */}
         <div className="h-11 menu-rail-metal border-b-4 border-[#1a1311] px-4 flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -51,7 +51,7 @@ export const PWAInstallModal: React.FC<PWAInstallModalProps> = ({
               <h3 className="font-stencil font-bold text-base text-[#f0ba3e] uppercase tracking-wide">
                 Factory Empire PWA
               </h3>
-              <p className="text-xs text-[#a09088] mt-0.5 leading-relaxed">
+              <p className="text-xs text-[#c6b092] mt-0.5 leading-relaxed">
                 {lang === 'sv'
                   ? 'Fristående skrivbordsapp för Windows, ChromeOS & webbläsare med offline-cache och blixtsnabb uppstart.'
                   : 'Standalone desktop application for Windows, ChromeOS & modern browsers with offline caching and instant launch.'}
@@ -183,7 +183,7 @@ export const PWAInstallModal: React.FC<PWAInstallModalProps> = ({
           </div>
 
           <div className="flex items-center justify-between pt-1">
-            <div className="flex items-center gap-2 text-[11px] text-[#78a987]">
+            <div className="flex items-center gap-2 text-[11px] text-[#9ac96b]">
               <CheckCircle className="w-3.5 h-3.5 shrink-0" />
               <span>
                 {lang === 'sv'

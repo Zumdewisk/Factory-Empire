@@ -27,11 +27,11 @@ interface OreDiscoveryViewProps {
 }
 
 const RARITY_COLOR: Record<MineralRarity, string> = {
-  common: 'text-[#9BA6AF]',
-  uncommon: 'text-[#86B88A]',
-  rare: 'text-[#5CA4D6]',
-  very_rare: 'text-[#C49A57]',
-  ultra_rare: 'text-[#C48CF2]',
+  common: 'text-[#c6b092]',
+  uncommon: 'text-[#9ac96b]',
+  rare: 'text-[#69b3d6]',
+  very_rare: 'text-[#f2b632]',
+  ultra_rare: 'text-[#d69be8]',
 };
 
 const MINERAL_MACHINES_MAP: Record<string, string[]> = {};
@@ -84,24 +84,24 @@ const MineralCard = React.memo<MineralCardProps>(
 
     if (!discovered) {
       return (
-        <div className="bg-[#14191F] border border-[#35414B] rounded-sm p-4 flex flex-col justify-between gap-4">
+        <div className="bg-[#251b17] border border-[#6e574e] rounded-sm p-4 flex flex-col justify-between gap-4">
           <div className="flex items-start gap-3">
-            <div className="w-11 h-11 rounded-sm bg-[#101419] border border-[#35414B] flex items-center justify-center shrink-0">
-              <Lock className="w-5 h-5 text-[#687580]" />
+            <div className="w-11 h-11 rounded-sm bg-[#18110e] border border-[#6e574e] flex items-center justify-center shrink-0">
+              <Lock className="w-5 h-5 text-[#937a65]" />
             </div>
             <div className="min-w-0">
-              <div className="font-mono-num text-[10px] uppercase tracking-wider text-[#C46F65]">
+              <div className="font-mono-num text-[10px] uppercase tracking-wider text-[#d9624d]">
                 {t('oreUndiscoveredBadge')}
               </div>
-              <div className="font-tech text-sm font-semibold text-[#9BA6AF] mt-0.5">
+              <div className="font-tech text-sm font-semibold text-[#c6b092] mt-0.5">
                 {t('oreClassifiedDeposit')}
               </div>
-              <div className="text-[11px] text-[#687580] mt-1">
+              <div className="text-[11px] text-[#937a65] mt-1">
                 {t('oreRegionHint')}: {sv ? region.nameSv : region.name}
               </div>
             </div>
           </div>
-          <div className="pt-2.5 border-t border-[#35414B]/70 text-[11px] text-[#687580] leading-relaxed">
+          <div className="pt-2.5 border-t border-[#6e574e]/60 text-[11px] text-[#937a65] leading-relaxed">
             {t('oreDiscoveryHint')}
           </div>
         </div>
@@ -111,15 +111,15 @@ const MineralCard = React.memo<MineralCardProps>(
     const machineIds = MINERAL_MACHINES_MAP[mineral.id] || [];
 
     return (
-      <div className="bg-[#1D252D] border border-[#35414B] rounded-sm p-4 flex flex-col justify-between gap-3.5">
+      <div className="bg-[#2f201a] border border-[#6e574e] rounded-sm p-4 flex flex-col justify-between gap-3.5">
         <div className="space-y-3">
           <div className="flex items-start gap-3">
-            <div className="w-11 h-11 rounded-sm bg-[#101419] border border-[#35414B] flex items-center justify-center shrink-0">
+            <div className="w-11 h-11 rounded-sm bg-[#18110e] border border-[#6e574e] flex items-center justify-center shrink-0">
               <ItemIcon itemId={mineral.oreItemId} size={28} />
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="font-tech text-sm font-semibold text-[#E5E9EC] truncate">
+                <h2 className="font-tech text-sm font-semibold text-[#f6e7cb] truncate">
                   {sv ? mineral.nameSv : mineral.name}
                 </h2>
                 <span
@@ -130,18 +130,18 @@ const MineralCard = React.memo<MineralCardProps>(
                   {rarityText}
                 </span>
               </div>
-              <div className="text-[11px] text-[#C49A57] mt-0.5">
+              <div className="text-[11px] text-[#e4a124] mt-0.5">
                 {sv ? region.nameSv : region.name}
               </div>
             </div>
           </div>
 
-          <p className="text-xs text-[#9BA6AF] leading-relaxed">
+          <p className="text-xs text-[#c6b092] leading-relaxed">
             {sv ? mineral.descriptionSv : mineral.description}
           </p>
 
           {/* Chain Stage Strip */}
-          <div className="bg-[#101419] border border-[#35414B] rounded-sm p-2.5 flex items-center justify-between gap-1 text-[10px] text-[#9BA6AF]">
+          <div className="bg-[#18110e] border border-[#6e574e] rounded-sm p-2.5 flex items-center justify-between gap-1 text-[10px] text-[#c6b092]">
             {[
               mineral.oreItemId,
               mineral.fragmentsItemId,
@@ -154,7 +154,7 @@ const MineralCard = React.memo<MineralCardProps>(
                 title={getItemName(itId, lang)}
               >
                 <ItemIcon itemId={itId} size={18} />
-                <span className="truncate w-full text-[9px] text-[#9BA6AF]">
+                <span className="truncate w-full text-[9px] text-[#c6b092]">
                   {idx === 0
                     ? t('oreStageRaw')
                     : idx === 1
@@ -168,26 +168,26 @@ const MineralCard = React.memo<MineralCardProps>(
           </div>
         </div>
 
-        <div className="space-y-2.5 pt-2.5 border-t border-[#35414B]">
+        <div className="space-y-2.5 pt-2.5 border-t border-[#6e574e]">
           <div className="grid grid-cols-3 gap-2 text-[11px] font-mono-num">
             <div>
-              <div className="text-[10px] text-[#687580]">{t('unitPrice')}</div>
-              <div className="text-[#C49A57]">${currentPrice.toFixed(0)}</div>
+              <div className="text-[10px] text-[#937a65]">{t('unitPrice')}</div>
+              <div className="text-[#e4a124]">${currentPrice.toFixed(0)}</div>
             </div>
             <div>
-              <div className="text-[10px] text-[#687580]">{t('oreStockRawRefined')}</div>
-              <div className="text-[#E5E9EC]">
+              <div className="text-[10px] text-[#937a65]">{t('oreStockRawRefined')}</div>
+              <div className="text-[#f6e7cb]">
                 {oreStock} / {refinedStock}
               </div>
             </div>
             <div>
-              <div className="text-[10px] text-[#687580]">{t('oreOutputRate')}</div>
-              <div className="text-[#86B88A]">{oreRate.toFixed(1)}/m</div>
+              <div className="text-[10px] text-[#937a65]">{t('oreOutputRate')}</div>
+              <div className="text-[#9ac96b]">{oreRate.toFixed(1)}/m</div>
             </div>
           </div>
 
-          <div className="text-[10px] text-[#9BA6AF]">
-            <span className="text-[#687580]">{t('oreProcessingChain')}: </span>
+          <div className="text-[10px] text-[#c6b092]">
+            <span className="text-[#937a65]">{t('oreProcessingChain')}: </span>
             {machineIds.map((bid) => getBuildingName(bid, lang)).join(' · ')}
           </div>
         </div>
@@ -252,24 +252,24 @@ export const OreDiscoveryView: React.FC<OreDiscoveryViewProps> = ({
   }, [discoveredSet, regionFilter, searchQuery, statusFilter, sv]);
 
   return (
-    <div className="h-full w-full overflow-y-auto bg-[#101419] p-5 md:p-6">
+    <div className="h-full w-full overflow-y-auto bg-[#18110e] p-5 md:p-6">
       <div className="max-w-7xl mx-auto space-y-5">
         {/* Header */}
-        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#35414B] pb-4">
+        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#6e574e] pb-4">
           <div>
-            <div className="font-mono-num text-[11px] uppercase tracking-wider text-[#687580]">
+            <div className="font-mono-num text-[11px] uppercase tracking-wider text-[#937a65]">
               {t('oreDiscoveryKicker')}
             </div>
-            <h1 className="font-tech text-xl font-semibold text-[#E5E9EC] mt-0.5 flex items-center gap-2">
-              <Gem className="w-5 h-5 text-[#C49A57]" />
+            <h1 className="font-stencil text-xl font-bold tracking-wider uppercase text-[#f2b632] mt-0.5 flex items-center gap-2">
+              <Gem className="w-5 h-5 text-[#f2b632]" />
               {t('oreDiscoveryTitle')}
             </h1>
           </div>
 
           <div className="flex flex-wrap items-center gap-4 text-xs font-mono-num">
-            <span className="text-[#9BA6AF]">
+            <span className="text-[#c6b092]">
               {t('oreDiscoveredCount')}:{' '}
-              <span className="text-[#86B88A] font-semibold">
+              <span className="text-[#9ac96b] font-semibold">
                 {discoveredSet.size}/{EXPANSION_MINERAL_LIST.length}
               </span>
             </span>
@@ -277,7 +277,7 @@ export const OreDiscoveryView: React.FC<OreDiscoveryViewProps> = ({
               <button
                 type="button"
                 onClick={onOpenExpansion}
-                className="px-3 py-1.5 rounded-sm bg-[#242E38] hover:bg-[#35414B] border border-[#35414B] text-[#E5E9EC] text-xs font-sans font-medium cursor-pointer"
+                className="px-3 py-1.5 rounded-sm bg-[#3e2d26] hover:bg-[#4a372f] border border-[#6e574e] text-[#f6e7cb] text-xs font-sans font-medium cursor-pointer"
               >
                 {t('navExpansion')}
               </button>
@@ -287,16 +287,16 @@ export const OreDiscoveryView: React.FC<OreDiscoveryViewProps> = ({
 
         {/* Era 08 Lock Gate */}
         {!techUnlocked ? (
-          <div className="bg-[#171D24] border border-[#C49A57] rounded-sm p-6 flex flex-wrap items-center justify-between gap-4">
+          <div className="bg-[#251b17] border border-[#e4a124] rounded-sm p-6 flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-start gap-3.5 max-w-2xl">
-              <div className="w-10 h-10 rounded-sm bg-[#101419] border border-[#35414B] flex items-center justify-center shrink-0">
-                <Lock className="w-5 h-5 text-[#C49A57]" />
+              <div className="w-10 h-10 rounded-sm bg-[#18110e] border border-[#6e574e] flex items-center justify-center shrink-0">
+                <Lock className="w-5 h-5 text-[#f2b632]" />
               </div>
               <div>
-                <div className="font-tech text-sm font-semibold text-[#E5E9EC]">
+                <div className="font-tech text-sm font-semibold text-[#f6e7cb]">
                   {t('oreLockedTitle')}
                 </div>
-                <p className="text-xs text-[#9BA6AF] mt-1 leading-relaxed">
+                <p className="text-xs text-[#c6b092] mt-1 leading-relaxed">
                   {t('oreLockedBody')}
                 </p>
               </div>
@@ -305,7 +305,7 @@ export const OreDiscoveryView: React.FC<OreDiscoveryViewProps> = ({
               <button
                 type="button"
                 onClick={onOpenResearch}
-                className="px-4 py-2 rounded-sm bg-[#86B88A] hover:bg-[#78A987] text-[#101419] font-semibold text-xs cursor-pointer shrink-0"
+                className="px-4 py-2 rounded-sm bg-[#eaa828] hover:bg-[#f2b632] border border-[#f6c744] text-[#24160b] font-semibold text-xs cursor-pointer shrink-0 transition-colors"
               >
                 {t('openResearchBtn')}
               </button>
@@ -314,20 +314,20 @@ export const OreDiscoveryView: React.FC<OreDiscoveryViewProps> = ({
         ) : (
           <>
             {/* Filter Bar */}
-            <div className="bg-[#171D24] border border-[#35414B] rounded-sm px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="bg-[#251b17] border border-[#6e574e] rounded-sm px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[240px]">
                 <div className="relative flex-1 min-w-[180px] max-w-xs">
-                  <Search className="w-3.5 h-3.5 text-[#687580] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Search className="w-3.5 h-3.5 text-[#937a65] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder={t('oreSearchPlaceholder')}
-                    className="w-full bg-[#101419] border border-[#35414B] rounded-sm pl-8 pr-3 py-1.5 text-xs text-[#E5E9EC] placeholder:text-[#687580] focus:outline-none focus:border-[#86B88A]"
+                    className="w-full bg-[#18110e] border border-[#6e574e] rounded-sm pl-8 pr-3 py-1.5 text-xs text-[#f6e7cb] placeholder:text-[#937a65] focus:outline-none focus:border-[#f2b632]"
                   />
                 </div>
 
-                <div className="flex items-center border border-[#35414B] rounded-sm overflow-hidden text-[11px]">
+                <div className="flex items-center border border-[#6e574e] rounded-sm overflow-hidden text-[11px]">
                   {(
                     [
                       { id: 'all', label: t('all') },
@@ -341,8 +341,8 @@ export const OreDiscoveryView: React.FC<OreDiscoveryViewProps> = ({
                       onClick={() => setStatusFilter(tab.id)}
                       className={`px-2.5 py-1.5 cursor-pointer ${
                         statusFilter === tab.id
-                          ? 'bg-[#242E38] text-[#86B88A] font-semibold'
-                          : 'bg-[#101419] text-[#9BA6AF] hover:text-[#E5E9EC]'
+                          ? 'bg-[#3e2d26] text-[#f2b632] font-semibold'
+                          : 'bg-[#18110e] text-[#c6b092] hover:text-[#f6e7cb]'
                       }`}
                     >
                       {tab.label}
@@ -351,14 +351,14 @@ export const OreDiscoveryView: React.FC<OreDiscoveryViewProps> = ({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center border border-[#35414B] rounded-sm overflow-hidden text-[11px]">
+              <div className="flex flex-wrap items-center border border-[#6e574e] rounded-sm overflow-hidden text-[11px]">
                 <button
                   type="button"
                   onClick={() => setRegionFilter('all')}
                   className={`px-2.5 py-1.5 cursor-pointer ${
                     regionFilter === 'all'
-                      ? 'bg-[#242E38] text-[#86B88A] font-semibold'
-                      : 'bg-[#101419] text-[#9BA6AF] hover:text-[#E5E9EC]'
+                      ? 'bg-[#3e2d26] text-[#f2b632] font-semibold'
+                      : 'bg-[#18110e] text-[#c6b092] hover:text-[#f6e7cb]'
                   }`}
                 >
                   {t('all')}
@@ -370,8 +370,8 @@ export const OreDiscoveryView: React.FC<OreDiscoveryViewProps> = ({
                     onClick={() => setRegionFilter(reg.id)}
                     className={`px-2.5 py-1.5 cursor-pointer whitespace-nowrap ${
                       regionFilter === reg.id
-                        ? 'bg-[#242E38] text-[#86B88A] font-semibold'
-                        : 'bg-[#101419] text-[#9BA6AF] hover:text-[#E5E9EC]'
+                        ? 'bg-[#3e2d26] text-[#f2b632] font-semibold'
+                        : 'bg-[#18110e] text-[#c6b092] hover:text-[#f6e7cb]'
                     }`}
                   >
                     {sv ? reg.nameSv : reg.name}

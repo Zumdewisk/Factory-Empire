@@ -167,16 +167,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   }, [listeningAction, settings, onUpdate]);
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#101419]/85 flex items-center justify-center p-4">
-      <div className="bg-[#1D252D] border border-[#35414B] rounded-sm w-full max-w-2xl max-h-[88vh] flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-50 bg-[#18110e]/85 flex items-center justify-center p-4">
+      <div className="bg-[#2f201a] border-2 border-[#6e574e] rounded-sm w-full max-w-2xl max-h-[88vh] flex flex-col overflow-hidden shadow-2xl">
         {/* Header */}
-        <div className="px-5 py-3.5 border-b border-[#35414B] bg-[#171D24] flex items-center justify-between shrink-0">
-          <h2 className="font-tech text-sm font-semibold text-[#E5E9EC]">
+        <div className="px-5 py-3.5 border-b border-[#6e574e] menu-rail-metal flex items-center justify-between shrink-0">
+          <h2 className="font-stencil text-sm font-bold uppercase tracking-wider text-[#f2b632]">
             {t('settingsTitle')}
           </h2>
           <button
             onClick={onClose}
-            className="p-1 rounded-sm hover:bg-[#242E38] text-[#9BA6AF] cursor-pointer"
+            className="p-1 rounded-sm hover:bg-[#3e2d26] text-[#c6b092] hover:text-[#f6e7cb] cursor-pointer"
             title={t('close')}
           >
             <X className="w-4 h-4" />
@@ -184,7 +184,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         {/* Navigation Tabs */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 border-b border-[#35414B] bg-[#171D24] shrink-0">
+        <div className="grid grid-cols-2 sm:grid-cols-4 border-b border-[#6e574e] bg-[#251b17] shrink-0">
           {(
             [
               { id: 'general', label: t('tabGeneral'), icon: Globe },
@@ -204,8 +204,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 }}
                 className={`py-2.5 px-3 text-xs font-medium flex items-center justify-center gap-2 border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
                   active
-                    ? 'bg-[#242E38] text-[#86B88A] border-[#86B88A]'
-                    : 'text-[#9BA6AF] border-transparent hover:text-[#E5E9EC]'
+                    ? 'bg-[#3e2d26] text-[#f2b632] border-[#f2b632] font-semibold'
+                    : 'text-[#c6b092] border-transparent hover:text-[#f6e7cb]'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -220,20 +220,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {tab === 'general' && (
             <>
               {/* Progressive Web App / Desktop Installation */}
-              <div className="bg-[#171D24] border border-[#35414B] rounded-sm p-4 space-y-3">
+              <div className="bg-[#251b17] border border-[#6e574e] rounded-sm p-4 space-y-3">
                 <div className="flex items-center justify-between gap-3">
                   <div>
-                    <div className="font-medium text-[#E5E9EC] flex items-center gap-2">
-                      <Laptop className="w-4 h-4 text-[#86B88A]" />
+                    <div className="font-medium text-[#f6e7cb] flex items-center gap-2">
+                      <Laptop className="w-4 h-4 text-[#f2b632]" />
                       <span>{t('pwaSection')}</span>
                     </div>
-                    <div className="text-[11px] text-[#9BA6AF] mt-0.5">{t('pwaDesc')}</div>
+                    <div className="text-[11px] text-[#c6b092] mt-0.5">{t('pwaDesc')}</div>
                   </div>
                   <span
                     className={`px-2.5 py-1 text-[10px] font-mono-num rounded-xs border shrink-0 ${
                       isInstalled
-                        ? 'bg-[#1e3427] text-[#86B88A] border-[#86B88A]/40'
-                        : 'bg-[#252E38] text-[#9BA6AF] border-[#35414B]'
+                        ? 'bg-[#2a381d] text-[#9ac96b] border-[#9ac96b]/50'
+                        : 'bg-[#3e2d26] text-[#c6b092] border-[#6e574e]'
                     }`}
                   >
                     {isInstalled ? t('pwaStandaloneActive') : t('pwaBrowserMode')}
@@ -252,12 +252,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     }}
                     className={`py-2 px-3 rounded-sm border text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer ${
                       isInstalled
-                        ? 'opacity-60 cursor-not-allowed bg-[#1D252D] border-[#35414B] text-[#9BA6AF]'
-                        : 'bg-[#86B88A] border-[#86B88A] text-[#101419] hover:bg-[#96c89a]'
+                        ? 'opacity-60 cursor-not-allowed bg-[#2f201a] border-[#6e574e] text-[#c6b092]'
+                        : 'bg-[#eaa828] border-[#f6c744] text-[#24160b] hover:bg-[#f2b632]'
                     }`}
                   >
                     {isInstalled ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 text-[#86B88A]" />
+                      <CheckCircle2 className="w-3.5 h-3.5 text-[#9ac96b]" />
                     ) : (
                       <Download className="w-3.5 h-3.5" />
                     )}
@@ -266,19 +266,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                   <button
                     onClick={() => setShowInstallGuide(true)}
-                    className="py-2 px-3 rounded-sm border border-[#35414B] bg-[#1D252D] hover:border-[#86B88A]/60 text-xs text-[#E5E9EC] font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="py-2 px-3 rounded-sm border border-[#6e574e] bg-[#3e2d26] hover:border-[#f2b632] text-xs text-[#f6e7cb] font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
-                    <Info className="w-3.5 h-3.5 text-[#9BA6AF]" />
+                    <Info className="w-3.5 h-3.5 text-[#c6b092]" />
                     <span>{t('installGuideButton')}</span>
                   </button>
                 </div>
               </div>
 
               {/* Language Switcher */}
-              <div className="bg-[#171D24] border border-[#35414B] rounded-sm p-4 space-y-3">
+              <div className="bg-[#251b17] border border-[#6e574e] rounded-sm p-4 space-y-3">
                 <div>
-                  <div className="font-medium text-[#E5E9EC]">{t('languageSection')}</div>
-                  <div className="text-[11px] text-[#9BA6AF] mt-0.5">{t('languageDesc')}</div>
+                  <div className="font-medium text-[#f6e7cb]">{t('languageSection')}</div>
+                  <div className="text-[11px] text-[#c6b092] mt-0.5">{t('languageDesc')}</div>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   {(
@@ -292,8 +292,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       onClick={() => set('language', opt.id)}
                       className={`py-2 px-3 rounded-sm border text-xs font-semibold transition-colors cursor-pointer ${
                         settings.language === opt.id
-                          ? 'bg-[#86B88A] border-[#86B88A] text-[#101419]'
-                          : 'bg-[#1D252D] border-[#35414B] text-[#E5E9EC] hover:border-[#86B88A]/60'
+                          ? 'bg-[#eaa828] border-[#f6c744] text-[#24160b]'
+                          : 'bg-[#18110e] border-[#6e574e] text-[#f6e7cb] hover:border-[#f2b632]'
                       }`}
                     >
                       {opt.label}
@@ -306,8 +306,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="space-y-3 pt-1">
                 <div className="space-y-1">
                   <div className="flex justify-between">
-                    <span className="text-[#E5E9EC]">{t('interfaceScale')}</span>
-                    <span className="font-mono-num text-[#9BA6AF]">
+                    <span className="text-[#f6e7cb]">{t('interfaceScale')}</span>
+                    <span className="font-mono-num text-[#c6b092]">
                       {Math.round(settings.uiScale * 100)}%
                     </span>
                   </div>
@@ -318,27 +318,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     step={0.05}
                     value={settings.uiScale}
                     onChange={(e) => set('uiScale', Number(e.target.value))}
-                    className="w-full accent-[#86B88A]"
+                    className="w-full accent-[#f2b632]"
                   />
                 </div>
 
                 <label className="flex items-center justify-between cursor-pointer py-1">
-                  <span className="text-[#E5E9EC]">{t('showGridLines')}</span>
+                  <span className="text-[#f6e7cb]">{t('showGridLines')}</span>
                   <input
                     type="checkbox"
                     checked={settings.showGridLines}
                     onChange={(e) => set('showGridLines', e.target.checked)}
-                    className="accent-[#86B88A] w-4 h-4"
+                    className="accent-[#f2b632] w-4 h-4"
                   />
                 </label>
 
                 <label className="flex items-center justify-between cursor-pointer py-1">
-                  <span className="text-[#E5E9EC]">{t('highlightBlockedBelts')}</span>
+                  <span className="text-[#f6e7cb]">{t('highlightBlockedBelts')}</span>
                   <input
                     type="checkbox"
                     checked={settings.showBottlenecks}
                     onChange={(e) => set('showBottlenecks', e.target.checked)}
-                    className="accent-[#86B88A] w-4 h-4"
+                    className="accent-[#f2b632] w-4 h-4"
                   />
                 </label>
               </div>
@@ -348,10 +348,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {tab === 'graphics' && (
             <div className="space-y-4">
               {/* Graphics Quality Preset */}
-              <div className="bg-[#171D24] border border-[#35414B] rounded-sm p-3.5 space-y-2.5">
+              <div className="bg-[#251b17] border border-[#6e574e] rounded-sm p-3.5 space-y-2.5">
                 <div>
-                  <div className="font-medium text-[#E5E9EC]">{t('graphicsQuality')}</div>
-                  <div className="text-[11px] text-[#9BA6AF] mt-0.5">{t('graphicsQualityDesc')}</div>
+                  <div className="font-medium text-[#f6e7cb]">{t('graphicsQuality')}</div>
+                  <div className="text-[11px] text-[#c6b092] mt-0.5">{t('graphicsQualityDesc')}</div>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {(
@@ -369,8 +369,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         onClick={() => applyQualityPreset(opt.id)}
                         className={`py-1.5 px-2.5 rounded-sm border text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                           active
-                            ? 'bg-[#86B88A] border-[#86B88A] text-[#101419]'
-                            : 'bg-[#1D252D] border-[#35414B] text-[#E5E9EC] hover:border-[#86B88A]/60'
+                            ? 'bg-[#eaa828] border-[#f6c744] text-[#24160b]'
+                            : 'bg-[#18110e] border-[#6e574e] text-[#f6e7cb] hover:border-[#f2b632]'
                         }`}
                       >
                         {opt.label}
@@ -381,10 +381,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
 
               {/* Render Resolution Scale for Weaker GPUs */}
-              <div className="bg-[#171D24] border border-[#35414B] rounded-sm p-3.5 space-y-2.5">
+              <div className="bg-[#251b17] border border-[#6e574e] rounded-sm p-3.5 space-y-2.5">
                 <div>
-                  <div className="font-medium text-[#E5E9EC]">{t('resolutionScaleLabel')}</div>
-                  <div className="text-[11px] text-[#9BA6AF] mt-0.5">{t('resolutionScaleDesc')}</div>
+                  <div className="font-medium text-[#f6e7cb]">{t('resolutionScaleLabel')}</div>
+                  <div className="text-[11px] text-[#c6b092] mt-0.5">{t('resolutionScaleDesc')}</div>
                 </div>
                 <div className="grid grid-cols-5 gap-2">
                   {(
@@ -403,8 +403,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         onClick={() => set('resolutionScale', opt.id)}
                         className={`py-1.5 px-2 rounded-sm border font-mono-num text-[11px] font-semibold transition-colors cursor-pointer ${
                           active
-                            ? 'bg-[#86B88A] border-[#86B88A] text-[#101419]'
-                            : 'bg-[#1D252D] border-[#35414B] text-[#E5E9EC] hover:border-[#86B88A]/60'
+                            ? 'bg-[#eaa828] border-[#f6c744] text-[#24160b]'
+                            : 'bg-[#18110e] border-[#6e574e] text-[#f6e7cb] hover:border-[#f2b632]'
                         }`}
                       >
                         {opt.label}
@@ -415,10 +415,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
 
               {/* Visual Details & Hideable Effects */}
-              <div className="bg-[#171D24] border border-[#35414B] rounded-sm p-3.5 space-y-2">
-                <div className="pb-1 border-b border-[#35414B]">
-                  <div className="font-medium text-[#E5E9EC]">{t('visualEffectsSection')}</div>
-                  <div className="text-[11px] text-[#9BA6AF] mt-0.5">{t('visualEffectsDesc')}</div>
+              <div className="bg-[#251b17] border border-[#6e574e] rounded-sm p-3.5 space-y-2">
+                <div className="pb-1 border-b border-[#6e574e]/60">
+                  <div className="font-medium text-[#f6e7cb]">{t('visualEffectsSection')}</div>
+                  <div className="text-[11px] text-[#c6b092] mt-0.5">{t('visualEffectsDesc')}</div>
                 </div>
 
                 {(
@@ -434,14 +434,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 ).map((item) => (
                   <label
                     key={item.key}
-                    className="flex items-center justify-between gap-3 cursor-pointer py-1.5 hover:bg-[#1D252D]/60 px-1.5 rounded-xs"
+                    className="flex items-center justify-between gap-3 cursor-pointer py-1.5 hover:bg-[#3e2d26]/60 px-1.5 rounded-xs"
                   >
-                    <span className="text-[#E5E9EC]">{item.label}</span>
+                    <span className="text-[#f6e7cb]">{item.label}</span>
                     <input
                       type="checkbox"
                       checked={settings[item.key] ?? item.def}
                       onChange={(e) => set(item.key, e.target.checked)}
-                      className="accent-[#86B88A] w-4 h-4 shrink-0"
+                      className="accent-[#f2b632] w-4 h-4 shrink-0"
                     />
                   </label>
                 ))}
@@ -452,20 +452,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {tab === 'controls' && (
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-3">
-                <p className="text-[11px] text-[#9BA6AF]">{t('controlsIntro')}</p>
+                <p className="text-[11px] text-[#c6b092]">{t('controlsIntro')}</p>
                 <button
                   onClick={() => {
                     setListeningAction(null);
                     onUpdate({ ...settings, keyBindings: { ...DEFAULT_KEY_BINDINGS } });
                   }}
-                  className="px-2.5 py-1 rounded-sm bg-[#242E38] hover:bg-[#35414B] border border-[#35414B] text-[11px] text-[#E5E9EC] flex items-center gap-1.5 shrink-0 cursor-pointer"
+                  className="px-2.5 py-1 rounded-sm bg-[#3e2d26] hover:bg-[#4e3d36] border border-[#6e574e] text-[11px] text-[#f6e7cb] flex items-center gap-1.5 shrink-0 cursor-pointer"
                 >
-                  <RotateCcw className="w-3 h-3 text-[#C49A57]" />
+                  <RotateCcw className="w-3 h-3 text-[#f2b632]" />
                   {t('resetControls')}
                 </button>
               </div>
 
-              <div className="bg-[#171D24] border border-[#35414B] rounded-sm divide-y divide-[#35414B]">
+              <div className="bg-[#251b17] border border-[#6e574e] rounded-sm divide-y divide-[#6e574e]/60">
                 {CONTROL_ITEMS.map(({ action, labelKey }) => {
                   const isListening = listeningAction === action;
                   const code = settings.keyBindings[action];
@@ -474,13 +474,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       key={action}
                       className="px-3.5 py-2 flex items-center justify-between gap-3"
                     >
-                      <span className="text-[#E5E9EC]">{t(labelKey)}</span>
+                      <span className="text-[#f6e7cb]">{t(labelKey)}</span>
                       <button
                         onClick={() => setListeningAction(isListening ? null : action)}
                         className={`min-w-[96px] px-3 py-1 rounded-sm border font-mono-num text-[11px] font-semibold text-center transition-colors cursor-pointer ${
                           isListening
-                            ? 'bg-[#C49A57] border-[#C49A57] text-[#101419]'
-                            : 'bg-[#242E38] border-[#35414B] text-[#E5E9EC] hover:border-[#86B88A]'
+                            ? 'bg-[#eaa828] border-[#f6c744] text-[#24160b]'
+                            : 'bg-[#3e2d26] border-[#6e574e] text-[#f6e7cb] hover:border-[#f2b632]'
                         }`}
                       >
                         {isListening ? t('pressAnyKey') : formatKeyCode(code, lang)}
@@ -495,12 +495,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {tab === 'audio' && (
             <div className="space-y-4">
               {/* Audio Mute */}
-              <div className="flex items-center justify-between bg-[#171D24] border border-[#35414B] rounded-sm p-3">
-                <div className="flex items-center gap-2 font-medium text-[#E5E9EC]">
+              <div className="flex items-center justify-between bg-[#251b17] border border-[#6e574e] rounded-sm p-3">
+                <div className="flex items-center gap-2 font-medium text-[#f6e7cb]">
                   {settings.muted ? (
-                    <VolumeX className="w-4 h-4 text-[#C46F65]" />
+                    <VolumeX className="w-4 h-4 text-[#d9624d]" />
                   ) : (
-                    <Volume2 className="w-4 h-4 text-[#86B88A]" />
+                    <Volume2 className="w-4 h-4 text-[#9ac96b]" />
                   )}
                   {t('masterAudio')}
                 </div>
@@ -508,8 +508,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   onClick={() => set('muted', !settings.muted)}
                   className={`px-3 py-1 rounded-sm font-semibold cursor-pointer ${
                     settings.muted
-                      ? 'bg-[#C46F65] text-[#101419]'
-                      : 'bg-[#86B88A] text-[#101419]'
+                      ? 'bg-[#d9624d] text-[#18110e]'
+                      : 'bg-[#9ac96b] text-[#18110e]'
                   }`}
                 >
                   {settings.muted ? t('muted') : t('enabled')}
@@ -528,8 +528,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 ).map((ch) => (
                   <div key={ch.key} className="space-y-1">
                     <div className="flex justify-between">
-                      <span className="text-[#E5E9EC]">{ch.label}</span>
-                      <span className="font-mono-num text-[#9BA6AF]">
+                      <span className="text-[#f6e7cb]">{ch.label}</span>
+                      <span className="font-mono-num text-[#c6b092]">
                         {Math.round(settings[ch.key] * 100)}%
                       </span>
                     </div>
@@ -540,7 +540,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       step={0.05}
                       value={settings[ch.key]}
                       onChange={(e) => set(ch.key, Number(e.target.value))}
-                      className="w-full accent-[#86B88A]"
+                      className="w-full accent-[#f2b632]"
                     />
                   </div>
                 ))}

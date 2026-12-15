@@ -54,36 +54,36 @@ const PlotCard = React.memo<PlotCardProps>(
       <div
         className={`border rounded-sm p-3.5 flex flex-col justify-between gap-3 transition-colors ${
           purchased
-            ? 'bg-[#171D24] border-[#86B88A]/60'
+            ? 'bg-[#251b17] border-[#9ac96b]/60'
             : regionLocked
-            ? 'bg-[#14191F] border-[#35414B]/60 opacity-75'
-            : 'bg-[#1D252D] border-[#35414B] hover:border-[#C49A57]'
+            ? 'bg-[#18110e] border-[#6e574e]/50 opacity-75'
+            : 'bg-[#2f201a] border-[#6e574e] hover:border-[#f2b632]'
         }`}
       >
         <div className="space-y-2">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <div className="font-tech text-xs font-semibold text-[#E5E9EC]">
+              <div className="font-tech text-xs font-semibold text-[#f6e7cb]">
                 {sv ? plot.nameSv : plot.name}
               </div>
-              <div className="font-mono-num text-[10px] text-[#687580] mt-0.5">
+              <div className="font-mono-num text-[10px] text-[#937a65] mt-0.5">
                 ({plot.x},{plot.y}) · {plot.w}×{plot.h} {t('tilesCount')}
               </div>
             </div>
             {purchased ? (
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm bg-[#242E38] border border-[#86B88A]/50 font-mono-num text-[10px] text-[#86B88A] shrink-0">
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm bg-[#3e2d26] border border-[#9ac96b]/50 font-mono-num text-[10px] text-[#9ac96b] shrink-0">
                 <Check className="w-3 h-3" />
                 {t('expansionOwnedBadge')}
               </span>
             ) : regionLocked ? (
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm bg-[#101419] border border-[#35414B] font-mono-num text-[10px] text-[#687580] shrink-0">
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm bg-[#18110e] border border-[#6e574e] font-mono-num text-[10px] text-[#937a65] shrink-0">
                 <Lock className="w-3 h-3" />
                 {t('locked')}
               </span>
             ) : (
               <span
                 className={`font-mono-num text-xs font-semibold shrink-0 ${
-                  canAfford ? 'text-[#C49A57]' : 'text-[#C46F65]'
+                  canAfford ? 'text-[#f2b632]' : 'text-[#d9624d]'
                 }`}
               >
                 ${plot.price.toLocaleString()}
@@ -91,7 +91,7 @@ const PlotCard = React.memo<PlotCardProps>(
             )}
           </div>
 
-          <p className="text-[11px] text-[#9BA6AF] leading-relaxed">
+          <p className="text-[11px] text-[#c6b092] leading-relaxed">
             {sv ? plot.descriptionSv : plot.description}
           </p>
 
@@ -102,7 +102,7 @@ const PlotCard = React.memo<PlotCardProps>(
               return (
                 <div
                   key={mId}
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm bg-[#101419] border border-[#35414B] text-[10px] text-[#E5E9EC]"
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm bg-[#18110e] border border-[#6e574e] text-[10px] text-[#f6e7cb]"
                 >
                   <ItemIcon itemId={meta.oreItemId} size={13} />
                   <span>{sv ? meta.nameSv : meta.name}</span>
@@ -112,13 +112,13 @@ const PlotCard = React.memo<PlotCardProps>(
           </div>
         </div>
 
-        <div className="flex items-center gap-2 pt-2 border-t border-[#35414B]/70">
+        <div className="flex items-center gap-2 pt-2 border-t border-[#6e574e]/60">
           <button
             type="button"
             onClick={() => onFocusPlot(cx, cy)}
-            className="px-2.5 py-1.5 rounded-sm bg-[#101419] hover:bg-[#242E38] border border-[#35414B] text-[11px] text-[#9BA6AF] hover:text-[#E5E9EC] flex items-center gap-1 cursor-pointer"
+            className="px-2.5 py-1.5 rounded-sm bg-[#18110e] hover:bg-[#3e2d26] border border-[#6e574e] text-[11px] text-[#c6b092] hover:text-[#f6e7cb] flex items-center gap-1 cursor-pointer"
           >
-            <MapPin className="w-3 h-3 text-[#C49A57]" />
+            <MapPin className="w-3 h-3 text-[#f2b632]" />
             {t('expansionLocatePlot')}
           </button>
 
@@ -128,12 +128,12 @@ const PlotCard = React.memo<PlotCardProps>(
               disabled={regionLocked || !techUnlocked}
               onClick={() => onInspectPlot(plot.id)}
               title={purchaseReason}
-              className={`flex-1 py-1.5 px-2.5 rounded-sm border text-[11px] font-semibold transition-colors ${
+              className={`flex-1 py-1.5 px-2.5 rounded-sm border text-[11px] font-bold transition-colors ${
                 regionLocked || !techUnlocked
-                  ? 'bg-[#171D24] border-[#35414B] text-[#687580] cursor-not-allowed'
+                  ? 'bg-[#251b17] border-[#6e574e] text-[#937a65] cursor-not-allowed'
                   : canAfford
-                  ? 'bg-[#86B88A] hover:bg-[#78A987] border-[#86B88A] text-[#101419] cursor-pointer'
-                  : 'bg-[#242E38] hover:bg-[#35414B] border-[#C46F65]/60 text-[#E5E9EC] cursor-pointer'
+                  ? 'bg-[#eaa828] hover:bg-[#f2b632] border-[#f6c744] text-[#24160b] cursor-pointer'
+                  : 'bg-[#3e2d26] hover:bg-[#4e3d36] border-[#d9624d]/60 text-[#f6e7cb] cursor-pointer'
               }`}
             >
               {regionLocked || !techUnlocked ? t('locked') : t('expansionAcquirePlot')}
@@ -195,36 +195,36 @@ export const ExpansionView: React.FC<ExpansionViewProps> = ({
   const currentMoney = state.economy.money;
 
   return (
-    <div className="h-full w-full overflow-y-auto bg-[#101419] p-5 md:p-6">
+    <div className="h-full w-full overflow-y-auto bg-[#18110e] p-5 md:p-6">
       <div className="max-w-7xl mx-auto space-y-5">
         {/* Header */}
-        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#35414B] pb-4">
+        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#6e574e] pb-4">
           <div>
-            <div className="font-mono-num text-[11px] uppercase tracking-wider text-[#687580]">
+            <div className="font-mono-num text-[11px] uppercase tracking-wider text-[#937a65]">
               {t('expansionKicker')}
             </div>
-            <h1 className="font-tech text-xl font-semibold text-[#E5E9EC] mt-0.5 flex items-center gap-2">
-              <Compass className="w-5 h-5 text-[#86B88A]" />
+            <h1 className="font-stencil text-xl font-bold tracking-wider uppercase text-[#f2b632] mt-0.5 flex items-center gap-2">
+              <Compass className="w-5 h-5 text-[#f2b632]" />
               {t('expansionTitle')}
             </h1>
           </div>
 
           <div className="flex flex-wrap items-center gap-5 text-xs font-mono-num">
-            <span className="text-[#9BA6AF]">
+            <span className="text-[#c6b092]">
               {t('expansionPlotsOwned')}:{' '}
-              <span className="text-[#86B88A] font-semibold">
+              <span className="text-[#9ac96b] font-semibold">
                 {ownedPlots}/{totalPlots}
               </span>
             </span>
-            <span className="text-[#9BA6AF]">
+            <span className="text-[#c6b092]">
               {t('expansionRegionsUnlocked')}:{' '}
-              <span className="text-[#E5E9EC] font-semibold">
+              <span className="text-[#f6e7cb] font-semibold">
                 {unlockedRegionsCount}/{EXPANSION_REGIONS.length}
               </span>
             </span>
-            <span className="text-[#9BA6AF]">
+            <span className="text-[#c6b092]">
               {t('treasury')}:{' '}
-              <span className="text-[#C49A57] font-semibold">
+              <span className="text-[#e4a124] font-semibold">
                 {unlimitedMoney
                   ? t('unlimited')
                   : `$${Math.floor(currentMoney).toLocaleString()}`}
@@ -234,21 +234,21 @@ export const ExpansionView: React.FC<ExpansionViewProps> = ({
         </div>
 
         {!techUnlocked && (
-          <div className="bg-[#171D24] border border-[#C49A57] rounded-sm p-4 flex flex-wrap items-center justify-between gap-4">
+          <div className="bg-[#251b17] border border-[#e4a124] rounded-sm p-4 flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-start gap-3">
-              <Lock className="w-5 h-5 text-[#C49A57] shrink-0 mt-0.5" />
+              <Lock className="w-5 h-5 text-[#f2b632] shrink-0 mt-0.5" />
               <div>
-                <div className="font-tech text-sm font-semibold text-[#E5E9EC]">
+                <div className="font-tech text-sm font-semibold text-[#f6e7cb]">
                   {t('expansionLockedTitle')}
                 </div>
-                <p className="text-xs text-[#9BA6AF] mt-1">{t('expansionLockedBody')}</p>
+                <p className="text-xs text-[#c6b092] mt-1">{t('expansionLockedBody')}</p>
               </div>
             </div>
             {onOpenResearch && (
               <button
                 type="button"
                 onClick={onOpenResearch}
-                className="px-3.5 py-2 rounded-sm bg-[#86B88A] hover:bg-[#78A987] text-[#101419] font-semibold text-xs cursor-pointer shrink-0"
+                className="px-3.5 py-2 rounded-sm bg-[#eaa828] hover:bg-[#f2b632] text-[#24160b] font-bold text-xs cursor-pointer shrink-0"
               >
                 {t('openResearchBtn')}
               </button>
@@ -257,14 +257,14 @@ export const ExpansionView: React.FC<ExpansionViewProps> = ({
         )}
 
         {/* Sector Survey Progress Bar */}
-        <div className="bg-[#171D24] border border-[#35414B] rounded-sm p-3.5 space-y-2">
+        <div className="bg-[#251b17] border border-[#6e574e] rounded-sm p-3.5 space-y-2">
           <div className="flex items-center justify-between text-xs">
-            <span className="text-[#9BA6AF]">{t('expansionSurveyDesc')}</span>
-            <span className="font-mono-num text-[#E5E9EC]">{progressPct}%</span>
+            <span className="text-[#c6b092]">{t('expansionSurveyDesc')}</span>
+            <span className="font-mono-num text-[#f6e7cb]">{progressPct}%</span>
           </div>
-          <div className="w-full h-1.5 bg-[#101419] overflow-hidden">
+          <div className="w-full h-1.5 bg-[#18110e] overflow-hidden">
             <div
-              className="h-full bg-[#86B88A] transition-all"
+              className="h-full bg-[#f2b632] transition-all"
               style={{ width: `${progressPct}%` }}
             />
           </div>
@@ -275,23 +275,23 @@ export const ExpansionView: React.FC<ExpansionViewProps> = ({
           {regionEntries.map(({ region, regionUnlocked, regionOwned, prereq, regionPlots }) => (
             <section
               key={region.id}
-              className="bg-[#171D24] border border-[#35414B] rounded-sm overflow-hidden"
+              className="bg-[#251b17] border border-[#6e574e] rounded-sm overflow-hidden"
             >
-              <div className="px-4 py-3.5 bg-[#1D252D] border-b border-[#35414B] flex flex-wrap items-start justify-between gap-4">
+              <div className="px-4 py-3.5 bg-[#2f201a] border-b border-[#6e574e] flex flex-wrap items-start justify-between gap-4">
                 <div className="space-y-1 max-w-3xl">
                   <div className="flex flex-wrap items-center gap-2.5">
                     <span
-                      className="w-2.5 h-2.5 shrink-0 border border-[#101419]"
+                      className="w-2.5 h-2.5 shrink-0 border border-[#18110e]"
                       style={{ backgroundColor: region.borderHex }}
                     />
-                    <h2 className="font-tech text-base font-semibold text-[#E5E9EC]">
+                    <h2 className="font-tech text-base font-semibold text-[#f6e7cb]">
                       {sv ? region.nameSv : region.name}
                     </h2>
-                    <span className="font-mono-num text-[11px] text-[#C49A57]">
+                    <span className="font-mono-num text-[11px] text-[#e4a124]">
                       {sv ? region.subtitleSv : region.subtitle}
                     </span>
                   </div>
-                  <p className="text-xs text-[#9BA6AF] leading-relaxed">
+                  <p className="text-xs text-[#c6b092] leading-relaxed">
                     {sv ? region.descriptionSv : region.description}
                   </p>
                 </div>
@@ -299,36 +299,36 @@ export const ExpansionView: React.FC<ExpansionViewProps> = ({
                 <div className="flex flex-col items-end gap-1.5 shrink-0 text-xs font-mono-num">
                   <div className="flex items-center gap-2">
                     {regionUnlocked ? (
-                      <span className="px-2 py-0.5 rounded-sm bg-[#242E38] border border-[#86B88A]/60 text-[#86B88A] text-[11px]">
+                      <span className="px-2 py-0.5 rounded-sm bg-[#3e2d26] border border-[#9ac96b]/60 text-[#9ac96b] text-[11px]">
                         {t('unlocked')}
                       </span>
                     ) : (
-                      <span className="px-2 py-0.5 rounded-sm bg-[#101419] border border-[#C46F65]/60 text-[#C46F65] text-[11px] flex items-center gap-1">
+                      <span className="px-2 py-0.5 rounded-sm bg-[#18110e] border border-[#d9624d]/60 text-[#d9624d] text-[11px] flex items-center gap-1">
                         <Lock className="w-3 h-3" />
                         {prereq
                           ? `${t('expansionRequiresPrereq')}: ${sv ? prereq.nameSv : prereq.name}`
                           : t('locked')}
                       </span>
                     )}
-                    <span className="text-[#E5E9EC]">
+                    <span className="text-[#f6e7cb]">
                       {regionOwned}/{regionPlots.length || 4}
                     </span>
                   </div>
-                  <div className="text-[11px] text-[#687580]">
+                  <div className="text-[11px] text-[#937a65]">
                     {t('expansionEntryPrice')}: ${region.entryPrice.toLocaleString()}
                   </div>
                 </div>
               </div>
 
               {/* Regional Minerals Strip */}
-              <div className="px-4 py-2 bg-[#101419]/60 border-b border-[#35414B] flex flex-wrap items-center gap-3 text-[11px]">
-                <span className="font-mono-num uppercase tracking-wider text-[#687580] text-[10px]">
+              <div className="px-4 py-2 bg-[#18110e]/60 border-b border-[#6e574e] flex flex-wrap items-center gap-3 text-[11px]">
+                <span className="font-mono-num uppercase tracking-wider text-[#937a65] text-[10px]">
                   {t('expansionDepositsLabel')}:
                 </span>
                 {region.minerals.map((mId) => {
                   const meta = EXPANSION_MINERALS[mId];
                   return (
-                    <div key={mId} className="flex items-center gap-1.5 text-[#E5E9EC]">
+                    <div key={mId} className="flex items-center gap-1.5 text-[#f6e7cb]">
                       <ItemIcon itemId={meta.oreItemId} size={15} />
                       <span className="font-medium">{sv ? meta.nameSv : meta.name}</span>
                     </div>

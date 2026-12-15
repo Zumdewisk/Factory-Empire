@@ -120,7 +120,7 @@ const BrassPlateButton: React.FC<BrassPlateButtonProps> = ({
           {sublabel && (
             <div
               className={`font-mono-num text-[10px] uppercase tracking-wider mt-1 ${
-                variant === 'brass' ? 'text-[#5b3818]/90' : 'text-[#9ba6af]'
+                variant === 'brass' ? 'text-[#5b3818]/90' : 'text-[#c6b092]'
               }`}
             >
               {sublabel}
@@ -293,18 +293,18 @@ export const MainMenu: React.FC<MainMenuProps> = ({
     user?.displayName || user?.email?.split('@')[0] || 'Industrialist';
 
   return (
-    <div className="h-screen w-screen bg-[#120e0d] text-[#E5E9EC] flex items-center justify-center p-2 sm:p-5 overflow-y-auto">
+    <div className="h-screen w-screen bg-[#18110e] text-[#f6e7cb] flex items-center justify-center p-2 sm:p-5 overflow-y-auto">
       {/* Heavy Industrial Cabinet Container */}
       <div
         className={`relative w-full ${
           view === 'hub' ? 'max-w-2xl' : 'max-w-5xl'
-        } border-4 border-[#1b1412] bg-[#2a1d18] flex flex-col overflow-hidden`}
+        } border-4 border-[#1b1412] bg-[#2f201a] flex flex-col overflow-hidden`}
       >
         {/* Top Heavy Iron Crossbar */}
-        <div className="h-11 menu-rail-metal border-b-4 border-[#1a1311] px-4 flex items-center justify-between gap-3">
+        <div className="h-11 menu-rail-metal border-b-4 border-[#1b1412] px-4 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <RivetBolt />
-            <span className="font-stencil font-bold tracking-widest text-sm sm:text-base text-[#f0ba3e] uppercase truncate">
+            <span className="font-stencil font-bold tracking-widest text-sm sm:text-base text-[#f2b632] uppercase truncate">
               FACTORY EMPIRE
             </span>
           </div>
@@ -317,11 +317,11 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               }}
               title={t('whatsNewVersionTip')}
               aria-label={`${t('whatsNewTitle')} v${CURRENT_GAME_VERSION}`}
-              className="px-2 py-0.5 bg-[#1b1412] hover:bg-[#3a2d28] border border-[#6e574e] hover:border-[#eaa828] font-mono-num text-[11px] text-[#86B88A] hover:text-[#f0ba3e] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-2 py-0.5 bg-[#1b1412] hover:bg-[#3e2d26] border border-[#6e574e] hover:border-[#f2b632] font-mono-num text-[11px] text-[#e4a124] hover:text-[#f2b632] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               v{CURRENT_GAME_VERSION}
             </button>
-            <span className="font-mono-num text-[11px] text-[#c7b8ae] truncate hidden sm:inline">
+            <span className="font-mono-num text-[11px] text-[#c6b092] truncate hidden sm:inline">
               {displayName}
             </span>
             <RivetBolt />
@@ -341,20 +341,20 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           <div className="flex-1 menu-steel-wall p-5 sm:p-8 flex flex-col justify-center">
             {/* Unverified Email / Alerts */}
             {user && !user.emailVerified && (
-              <div className="mb-4 p-2.5 bg-[#1b1412] border-2 border-[#c49a57] text-xs text-[#e8d9bd] flex flex-wrap items-center justify-between gap-2">
+              <div className="mb-4 p-2.5 bg-[#1b1412] border-2 border-[#e4a124] text-xs text-[#f6e7cb] flex flex-wrap items-center justify-between gap-2">
                 <span>{t('verifyEmailBanner')}</span>
                 <div className="flex items-center gap-1.5">
                   <button
                     onClick={resendVerificationEmail}
                     disabled={isBusy}
-                    className="px-2.5 py-1 bg-[#3a2d28] hover:bg-[#4e3d36] border border-[#6e574e] text-[11px] cursor-pointer"
+                    className="px-2.5 py-1 bg-[#3e2d26] hover:bg-[#4e3d36] border border-[#6e574e] text-[#f6e7cb] text-[11px] cursor-pointer"
                   >
                     {t('resend')}
                   </button>
                   <button
                     onClick={refreshAuthUser}
                     disabled={isBusy}
-                    className="px-2.5 py-1 bg-[#eaa828] text-[#3a210c] font-bold text-[11px] cursor-pointer"
+                    className="px-2.5 py-1 bg-[#eaa828] text-[#24160b] font-bold text-[11px] cursor-pointer"
                   >
                     {t('refresh')}
                   </button>
@@ -366,11 +366,11 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               <div
                 className={`mb-4 p-2.5 border-2 text-xs flex items-center gap-2 bg-[#1b1412] ${
                   authError || loadError
-                    ? 'border-[#C46F65] text-[#E5E9EC]'
-                    : 'border-[#78A987] text-[#E5E9EC]'
+                    ? 'border-[#d9624d] text-[#f6e7cb]'
+                    : 'border-[#9ac96b] text-[#f6e7cb]'
                 }`}
               >
-                {(authError || loadError) && <ShieldAlert className="w-4 h-4 text-[#C46F65]" />}
+                {(authError || loadError) && <ShieldAlert className="w-4 h-4 text-[#d9624d]" />}
                 <span>{authError || loadError || authNotice}</span>
               </div>
             )}
@@ -507,109 +507,109 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                           {t('worldSeed')}
                         </label>
                         <div className="flex gap-2">
-                          <input
-                            type="text"
-                            value={seed}
-                            onChange={(e) => setSeed(e.target.value)}
-                            className="flex-1 bg-[#140f0e] border-2 border-[#4d3b34] px-3 py-1.5 text-xs font-mono-num text-[#E5E9EC] focus:outline-none focus:border-[#eaa828]"
-                            placeholder="Seed..."
-                          />
-                          <button
-                            onClick={() =>
-                              setSeed(
-                                `${RANDOM_SEEDS[Math.floor(Math.random() * RANDOM_SEEDS.length)]}-${Math.floor(
-                                  Math.random() * 900 + 100
-                                )}`
-                              )
-                            }
-                            className="px-3 py-1.5 bg-[#3a2d28] hover:bg-[#4e3d36] border-2 border-[#6e574e] text-xs text-[#f0ba3e] cursor-pointer"
-                            title="Random seed"
-                          >
-                            <RotateCcw className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] font-mono-num uppercase text-[#c7b8ae] mb-1">
-                          {t('mapSize')}
-                        </label>
-                        <div className="grid grid-cols-3 gap-2">
-                          {(
-                            [
-                              { id: 'small', label: '48×48' },
-                              { id: 'medium', label: '72×72' },
-                              { id: 'large', label: '104×104' },
-                            ] as const
-                          ).map((s) => (
+                            <input
+                              type="text"
+                              value={seed}
+                              onChange={(e) => setSeed(e.target.value)}
+                              className="flex-1 bg-[#18110e] border-2 border-[#6e574e] px-3 py-1.5 text-xs font-mono-num text-[#f6e7cb] focus:outline-none focus:border-[#f2b632]"
+                              placeholder="Seed..."
+                            />
                             <button
-                              key={s.id}
-                              onClick={() => setMapSize(s.id)}
-                              className={`py-1.5 px-2 text-xs font-mono-num border-2 cursor-pointer ${
-                                mapSize === s.id
-                                  ? 'bg-[#eaa828] border-[#f6c744] text-[#3a210c] font-bold'
-                                  : 'bg-[#140f0e] border-[#4d3b34] text-[#c7b8ae] hover:text-[#E5E9EC]'
-                              }`}
+                              onClick={() =>
+                                setSeed(
+                                  `${RANDOM_SEEDS[Math.floor(Math.random() * RANDOM_SEEDS.length)]}-${Math.floor(
+                                    Math.random() * 900 + 100
+                                  )}`
+                                )
+                              }
+                              className="px-3 py-1.5 bg-[#3e2d26] hover:bg-[#4e3d36] border-2 border-[#6e574e] text-xs text-[#f2b632] cursor-pointer"
+                              title="Random seed"
                             >
-                              {s.label}
+                              <RotateCcw className="w-3.5 h-3.5" />
                             </button>
-                          ))}
+                          </div>
                         </div>
-                      </div>
 
-                      <div>
-                        <label className="block text-[11px] font-mono-num uppercase text-[#c7b8ae] mb-1">
-                          {t('difficulty')}
-                        </label>
-                        <div className="grid grid-cols-3 gap-2">
-                          {(
-                            [
-                              { id: 'casual', label: t('difficultyCasual') },
-                              { id: 'balanced', label: t('difficultyBalanced') },
-                              { id: 'hardcore', label: t('difficultyHardcore') },
-                            ] as { id: DifficultyLevel; label: string }[]
-                          ).map((d) => (
-                            <button
-                              key={d.id}
-                              onClick={() => setDifficulty(d.id)}
-                              className={`py-1.5 px-2 text-xs border-2 cursor-pointer ${
-                                difficulty === d.id
-                                  ? 'bg-[#eaa828] border-[#f6c744] text-[#3a210c] font-bold'
-                                  : 'bg-[#140f0e] border-[#4d3b34] text-[#c7b8ae] hover:text-[#E5E9EC]'
-                              }`}
-                            >
-                              {d.label}
-                            </button>
-                          ))}
+                        <div>
+                          <label className="block text-[11px] font-mono-num uppercase text-[#c6b092] mb-1">
+                            {t('mapSize')}
+                          </label>
+                          <div className="grid grid-cols-3 gap-2">
+                            {(
+                              [
+                                { id: 'small', label: '48×48' },
+                                { id: 'medium', label: '72×72' },
+                                { id: 'large', label: '104×104' },
+                              ] as const
+                            ).map((s) => (
+                              <button
+                                key={s.id}
+                                onClick={() => setMapSize(s.id)}
+                                className={`py-1.5 px-2 text-xs font-mono-num border-2 cursor-pointer ${
+                                  mapSize === s.id
+                                    ? 'bg-[#eaa828] border-[#f6c744] text-[#24160b] font-bold'
+                                    : 'bg-[#18110e] border-[#6e574e] text-[#c6b092] hover:text-[#f6e7cb]'
+                                }`}
+                              >
+                                {s.label}
+                              </button>
+                            ))}
+                          </div>
                         </div>
-                      </div>
 
-                      <div>
-                        <label className="block text-[11px] font-mono-num uppercase text-[#c7b8ae] mb-1">
-                          {t('resourceDeposits')}
-                        </label>
-                        <div className="grid grid-cols-3 gap-2">
-                          {(
-                            [
-                              { id: 'scarce', label: t('abundanceScarce') },
-                              { id: 'standard', label: t('abundanceStandard') },
-                              { id: 'rich', label: t('abundanceRich') },
-                            ] as { id: ResourceAbundance; label: string }[]
-                          ).map((a) => (
-                            <button
-                              key={a.id}
-                              onClick={() => setAbundance(a.id)}
-                              className={`py-1.5 px-2 text-xs border-2 cursor-pointer ${
-                                abundance === a.id
-                                  ? 'bg-[#eaa828] border-[#f6c744] text-[#3a210c] font-bold'
-                                  : 'bg-[#140f0e] border-[#4d3b34] text-[#c7b8ae] hover:text-[#E5E9EC]'
-                              }`}
-                            >
-                              {a.label}
-                            </button>
-                          ))}
+                        <div>
+                          <label className="block text-[11px] font-mono-num uppercase text-[#c6b092] mb-1">
+                            {t('difficulty')}
+                          </label>
+                          <div className="grid grid-cols-3 gap-2">
+                            {(
+                              [
+                                { id: 'casual', label: t('difficultyCasual') },
+                                { id: 'balanced', label: t('difficultyBalanced') },
+                                { id: 'hardcore', label: t('difficultyHardcore') },
+                              ] as { id: DifficultyLevel; label: string }[]
+                            ).map((d) => (
+                              <button
+                                key={d.id}
+                                onClick={() => setDifficulty(d.id)}
+                                className={`py-1.5 px-2 text-xs border-2 cursor-pointer ${
+                                  difficulty === d.id
+                                    ? 'bg-[#eaa828] border-[#f6c744] text-[#24160b] font-bold'
+                                    : 'bg-[#18110e] border-[#6e574e] text-[#c6b092] hover:text-[#f6e7cb]'
+                                }`}
+                              >
+                                {d.label}
+                              </button>
+                            ))}
+                          </div>
                         </div>
-                      </div>
+
+                        <div>
+                          <label className="block text-[11px] font-mono-num uppercase text-[#c6b092] mb-1">
+                            {t('resourceDeposits')}
+                          </label>
+                          <div className="grid grid-cols-3 gap-2">
+                            {(
+                              [
+                                { id: 'scarce', label: t('abundanceScarce') },
+                                { id: 'standard', label: t('abundanceStandard') },
+                                { id: 'rich', label: t('abundanceRich') },
+                              ] as { id: ResourceAbundance; label: string }[]
+                            ).map((a) => (
+                              <button
+                                key={a.id}
+                                onClick={() => setAbundance(a.id)}
+                                className={`py-1.5 px-2 text-xs border-2 cursor-pointer ${
+                                  abundance === a.id
+                                    ? 'bg-[#eaa828] border-[#f6c744] text-[#24160b] font-bold'
+                                    : 'bg-[#18110e] border-[#6e574e] text-[#c6b092] hover:text-[#f6e7cb]'
+                                }`}
+                              >
+                                {a.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
 
                       <div>
                         <label className="block text-[11px] font-mono-num uppercase text-[#c7b8ae] mb-1">
@@ -629,13 +629,13 @@ export const MainMenu: React.FC<MainMenuProps> = ({
 
                       <div className="grid grid-cols-2 gap-3">
                         <div>
-                          <label className="block text-[11px] font-mono-num uppercase text-[#c7b8ae] mb-1">
+                          <label className="block text-[11px] font-mono-num uppercase text-[#c6b092] mb-1">
                             {t('startingEra')}
                           </label>
                           <select
                             value={startingEra}
                             onChange={(e) => setStartingEra(Number(e.target.value))}
-                            className="w-full bg-[#140f0e] border-2 border-[#4d3b34] px-2 py-1.5 text-xs text-[#E5E9EC] focus:outline-none focus:border-[#eaa828]"
+                            className="w-full bg-[#18110e] border-2 border-[#6e574e] px-2 py-1.5 text-xs text-[#f6e7cb] focus:outline-none focus:border-[#f2b632]"
                           >
                             {[1, 2, 3, 4, 5, 6, 7, 8].map((e) => (
                               <option key={e} value={e}>
@@ -645,13 +645,13 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                           </select>
                         </div>
                         <div>
-                          <label className="block text-[11px] font-mono-num uppercase text-[#c7b8ae] mb-1">
+                          <label className="block text-[11px] font-mono-num uppercase text-[#c6b092] mb-1">
                             {t('speed')}
                           </label>
                           <select
                             value={initialSpeed}
                             onChange={(e) => setInitialSpeed(Number(e.target.value))}
-                            className="w-full bg-[#140f0e] border-2 border-[#4d3b34] px-2 py-1.5 text-xs text-[#E5E9EC] focus:outline-none focus:border-[#eaa828]"
+                            className="w-full bg-[#18110e] border-2 border-[#6e574e] px-2 py-1.5 text-xs text-[#f6e7cb] focus:outline-none focus:border-[#f2b632]"
                           >
                             <option value={1}>{t('speedNormal')}</option>
                             <option value={2}>{t('speedFast')}</option>
@@ -731,13 +731,13 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                                 : t('untimed')}
                             </span>
                           </div>
-                          <h3 className="font-stencil font-bold text-base text-[#E5E9EC]">
+                          <h3 className="font-stencil font-bold text-base text-[#f6e7cb]">
                             {chMeta.title}
                           </h3>
-                          <p className="text-xs text-[#c7b8ae] mt-1">{chMeta.description}</p>
+                          <p className="text-xs text-[#c6b092] mt-1">{chMeta.description}</p>
                         </div>
-                        <div className="flex items-center justify-between pt-2 border-t border-[#4d3b34]">
-                          <span className="text-xs font-mono-num text-[#c7b8ae]">
+                        <div className="flex items-center justify-between pt-2 border-t border-[#6e574e]/60">
+                          <span className="text-xs font-mono-num text-[#c6b092]">
                             ${ch.startingMoney.toLocaleString()}
                           </span>
                           <button
@@ -792,28 +792,28 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                         className="p-3.5 flex flex-wrap items-center justify-between gap-3 hover:bg-[#2b201d]"
                       >
                         <div>
-                          <div className="flex items-center gap-2 font-stencil font-bold text-sm text-[#E5E9EC]">
+                          <div className="flex items-center gap-2 font-stencil font-bold text-sm text-[#f6e7cb]">
                             <span>
                               {s.name} {s.isAutoSave ? '(AUTO-SAVE)' : ''}
                             </span>
                             {s.hasFullSync && (s.syncSource === 'cloud' || s.syncSource === 'synced') ? (
-                              <span className="inline-flex items-center gap-1 font-mono-num text-[10px] font-normal text-[#86B88A]">
+                              <span className="inline-flex items-center gap-1 font-mono-num text-[10px] font-normal text-[#9ac96b]">
                                 <Cloud className="w-3 h-3" />
                                 {t('cloudSyncBadge')}
                               </span>
                             ) : s.syncSource === 'incomplete' ? (
-                              <span className="inline-flex items-center gap-1 font-mono-num text-[10px] font-normal text-[#C49A57]">
+                              <span className="inline-flex items-center gap-1 font-mono-num text-[10px] font-normal text-[#e4a124]">
                                 <CloudOff className="w-3 h-3" />
                                 {t('incompleteCloudBadge')}
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1 font-mono-num text-[10px] font-normal text-[#687580]">
+                              <span className="inline-flex items-center gap-1 font-mono-num text-[10px] font-normal text-[#937a65]">
                                 <HardDrive className="w-3 h-3" />
                                 {t('localOnlyBadge')}
                               </span>
                             )}
                           </div>
-                          <div className="text-[11px] text-[#c7b8ae] font-mono-num mt-0.5">
+                          <div className="text-[11px] text-[#c6b092] font-mono-num mt-0.5">
                             {s.mode} · Seed {s.seed} · {t('eraPrefix')} {s.era} · Pop {s.population}{' '}
                             · ${s.money.toLocaleString()}
                           </div>
@@ -825,7 +825,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                                 type="button"
                                 disabled={deletingId === s.id}
                                 onClick={() => void handleDeleteSave(s.id)}
-                                className="px-3 py-1.5 bg-[#C46F65] hover:bg-[#d37e74] text-[#140f0e] border-2 border-[#e3968d] font-stencil font-bold text-xs uppercase tracking-wider cursor-pointer disabled:opacity-50"
+                                className="px-3 py-1.5 bg-[#d9624d] hover:bg-[#e5735f] text-[#18110e] border-2 border-[#f08b78] font-stencil font-bold text-xs uppercase tracking-wider cursor-pointer disabled:opacity-50"
                               >
                                 {t('delete')}
                               </button>
@@ -833,7 +833,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                                 type="button"
                                 disabled={deletingId === s.id}
                                 onClick={() => setPendingDeleteId(null)}
-                                className="px-3 py-1.5 bg-[#3a2d28] hover:bg-[#4e3d36] border-2 border-[#6e574e] text-[#E5E9EC] font-stencil font-bold text-xs uppercase tracking-wider cursor-pointer disabled:opacity-50"
+                                className="px-3 py-1.5 bg-[#3e2d26] hover:bg-[#4e3d36] border-2 border-[#6e574e] text-[#f6e7cb] font-stencil font-bold text-xs uppercase tracking-wider cursor-pointer disabled:opacity-50"
                               >
                                 {t('cancel')}
                               </button>
@@ -857,7 +857,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                                     setLoadingSlotId(null);
                                   }
                                 }}
-                                className="px-4 py-1.5 bg-[#eaa828] hover:bg-[#f6c744] text-[#3a210c] font-stencil font-bold text-xs uppercase tracking-wider cursor-pointer disabled:opacity-50"
+                                className="px-4 py-1.5 bg-[#eaa828] hover:bg-[#f6c744] text-[#24160b] font-stencil font-bold text-xs uppercase tracking-wider cursor-pointer disabled:opacity-50"
                               >
                                 {loadingSlotId === s.id ? t('loadingCloud') : t('loadWorld')}
                               </button>
@@ -866,7 +866,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                                 onClick={() => setPendingDeleteId(s.id)}
                                 title={t('delete')}
                                 aria-label={t('delete')}
-                                className="p-1.5 bg-[#140f0e] hover:bg-[#C46F65] hover:text-[#140f0e] border-2 border-[#C46F65]/60 text-[#C46F65] transition-colors cursor-pointer"
+                                className="p-1.5 bg-[#18110e] hover:bg-[#d9624d] hover:text-[#18110e] border-2 border-[#d9624d]/60 text-[#d9624d] transition-colors cursor-pointer"
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>

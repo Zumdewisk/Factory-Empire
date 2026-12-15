@@ -124,18 +124,18 @@ export const CommandSidebar: React.FC<CommandSidebarProps> = ({
         mobileOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full md:translate-x-0'
       } ${
         collapsed ? 'md:w-12' : 'md:w-52'
-      } fixed md:relative inset-y-0 left-0 w-64 bg-[#171D24] border-r border-[#35414B] flex flex-col justify-between shrink-0 z-40 select-none overflow-hidden transition-transform duration-200 md:transition-[width] md:duration-150`}
+      } fixed md:relative inset-y-0 left-0 w-64 bg-[#251b17] border-r-2 border-[#1b1412] flex flex-col justify-between shrink-0 z-40 select-none overflow-hidden transition-transform duration-200 md:transition-[width] md:duration-150`}
     >
       <div>
         {/* Brand Identity Header + Collapse Toggle */}
         <div
-          className={`h-11 border-b border-[#35414B] flex items-center gap-1 ${
+          className={`h-11 border-b-2 border-[#1b1412] menu-rail-metal flex items-center gap-1 ${
             collapsed ? 'px-3 md:px-0 md:justify-center' : 'px-3 md:px-2.5 justify-between'
           }`}
         >
           <div className={`flex items-center gap-2 min-w-0 ${collapsed ? 'md:hidden' : ''}`}>
-            <div className="w-2 h-2 bg-[#86B88A] shrink-0" />
-            <span className="font-tech font-semibold text-sm tracking-wider text-[#E5E9EC] truncate">
+            <div className="w-2 h-2 bg-[#f2b632] shrink-0" />
+            <span className="font-stencil font-bold text-sm tracking-wider text-[#f2b632] uppercase truncate">
               Factory Empire
             </span>
           </div>
@@ -146,7 +146,7 @@ export const CommandSidebar: React.FC<CommandSidebarProps> = ({
             }`}
           >
             {!collapsed && (
-              <span className="font-mono-num text-[10px] text-[#687580] hidden md:inline whitespace-nowrap">
+              <span className="font-mono-num text-[10px] text-[#c6b092] hidden md:inline whitespace-nowrap">
                 {t('eraPrefix')} {state.currentEra}
               </span>
             )}
@@ -155,7 +155,7 @@ export const CommandSidebar: React.FC<CommandSidebarProps> = ({
             {onCloseMobile && (
               <button
                 onClick={onCloseMobile}
-                className="md:hidden p-1 text-[#9BA6AF] hover:text-[#E5E9EC] hover:bg-[#242E38] rounded-sm cursor-pointer"
+                className="md:hidden p-1 text-[#c6b092] hover:text-[#f6e7cb] hover:bg-[#3e2d26] rounded-sm cursor-pointer"
                 title={t('close')}
               >
                 <LogOut className="w-4 h-4 rotate-180" />
@@ -166,7 +166,7 @@ export const CommandSidebar: React.FC<CommandSidebarProps> = ({
             <button
               onClick={onToggleCollapse}
               title={collapsed ? t('expandSidebar') : t('collapseSidebar')}
-              className="hidden md:flex items-center justify-center p-1.5 text-[#9BA6AF] hover:text-[#E5E9EC] hover:bg-[#242E38] rounded-sm cursor-pointer"
+              className="hidden md:flex items-center justify-center p-1.5 text-[#c6b092] hover:text-[#f2b632] hover:bg-[#3e2d26] rounded-sm cursor-pointer"
             >
               {collapsed ? (
                 <PanelLeftOpen className="w-4 h-4" />
@@ -179,11 +179,11 @@ export const CommandSidebar: React.FC<CommandSidebarProps> = ({
 
         {/* Active Sector Summary */}
         {!collapsed && (
-          <div className="hidden md:block px-3.5 py-2.5 border-b border-[#35414B] bg-[#101419]/40">
-            <div className="text-[11px] font-medium text-[#E5E9EC] truncate">
+          <div className="hidden md:block px-3.5 py-2.5 border-b border-[#6e574e]/60 bg-[#18110e]/55">
+            <div className="text-[11px] font-medium text-[#f6e7cb] truncate">
               {state.saveName || t('sectorAlpha')}
             </div>
-            <div className="text-[10px] text-[#687580] truncate mt-0.5">
+            <div className="text-[10px] text-[#937a65] truncate mt-0.5">
               {getEraName(state.currentEra, lang)}
             </div>
           </div>
@@ -207,33 +207,33 @@ export const CommandSidebar: React.FC<CommandSidebarProps> = ({
                   collapsed ? 'justify-center md:justify-center px-2' : 'justify-between px-3.5'
                 } py-2.5 text-xs font-medium transition-colors cursor-pointer ${
                   active
-                    ? 'bg-[#242E38] text-[#E5E9EC]'
+                    ? 'bg-[#3e2d26] text-[#f6e7cb]'
                     : tutNavCue
-                    ? 'bg-[#242E38]/70 text-[#E5E9EC] ring-1 ring-inset ring-[#C49A57]/80'
-                    : 'text-[#9BA6AF] hover:text-[#E5E9EC] hover:bg-[#1D252D]'
+                    ? 'bg-[#3e2d26]/70 text-[#f6e7cb] ring-1 ring-inset ring-[#f2b632]/80'
+                    : 'text-[#c6b092] hover:text-[#f6e7cb] hover:bg-[#2f201a]'
                 }`}
               >
                 {active && (
-                  <span className="absolute left-0 top-0 bottom-0 w-0.5 bg-[#86B88A]" />
+                  <span className="absolute left-0 top-0 bottom-0 w-0.5 bg-[#f2b632]" />
                 )}
                 {!active && tutNavCue && (
-                  <span className="absolute left-0 top-0 bottom-0 w-0.5 bg-[#C49A57]" />
+                  <span className="absolute left-0 top-0 bottom-0 w-0.5 bg-[#f2b632]" />
                 )}
                 <span className="flex items-center gap-2.5 min-w-0">
                   <Icon
                     className={`w-4 h-4 shrink-0 ${
-                      active ? 'text-[#86B88A]' : tutNavCue ? 'text-[#C49A57]' : 'text-[#687580]'
+                      active ? 'text-[#f2b632]' : tutNavCue ? 'text-[#f2b632]' : 'text-[#937a65]'
                     }`}
                   />
                   <span className={`${collapsed ? 'hidden' : 'inline'} truncate`}>{label}</span>
                 </span>
                 {!collapsed && item.id === 'dashboard' && haltedCount > 0 && (
-                  <span className="font-mono-num text-[10px] text-[#C49A57]">
+                  <span className="font-mono-num text-[10px] text-[#f2b632]">
                     {haltedCount}
                   </span>
                 )}
                 {!collapsed && expansionLocked && (
-                  <Lock className="w-3 h-3 text-[#687580] shrink-0" />
+                  <Lock className="w-3 h-3 text-[#937a65] shrink-0" />
                 )}
               </button>
             );
@@ -242,15 +242,15 @@ export const CommandSidebar: React.FC<CommandSidebarProps> = ({
       </div>
 
       {/* System Controls & Account */}
-      <div className="border-t border-[#35414B] py-1.5 flex flex-col">
+      <div className="border-t border-[#6e574e]/60 py-1.5 flex flex-col">
         <button
           onClick={onOpenSaveLoad}
           title={t('saveWorldsTip')}
           className={`w-full flex items-center ${
             collapsed ? 'justify-center px-2' : 'justify-start px-3.5'
-          } gap-2.5 py-2 text-xs text-[#9BA6AF] hover:text-[#E5E9EC] hover:bg-[#1D252D] transition-colors cursor-pointer`}
+          } gap-2.5 py-2 text-xs text-[#c6b092] hover:text-[#f6e7cb] hover:bg-[#2f201a] transition-colors cursor-pointer`}
         >
-          <Save className="w-4 h-4 text-[#687580] shrink-0" />
+          <Save className="w-4 h-4 text-[#937a65] shrink-0" />
           <span className={`${collapsed ? 'hidden' : 'inline'} truncate`}>{t('saves')}</span>
         </button>
 
@@ -259,9 +259,9 @@ export const CommandSidebar: React.FC<CommandSidebarProps> = ({
           title={t('settingsTip')}
           className={`w-full flex items-center ${
             collapsed ? 'justify-center px-2' : 'justify-start px-3.5'
-          } gap-2.5 py-2 text-xs text-[#9BA6AF] hover:text-[#E5E9EC] hover:bg-[#1D252D] transition-colors cursor-pointer`}
+          } gap-2.5 py-2 text-xs text-[#c6b092] hover:text-[#f6e7cb] hover:bg-[#2f201a] transition-colors cursor-pointer`}
         >
-          <Settings className="w-4 h-4 text-[#687580] shrink-0" />
+          <Settings className="w-4 h-4 text-[#937a65] shrink-0" />
           <span className={`${collapsed ? 'hidden' : 'inline'} truncate`}>{t('settings')}</span>
         </button>
 
@@ -270,24 +270,24 @@ export const CommandSidebar: React.FC<CommandSidebarProps> = ({
           title={t('mainMenu')}
           className={`w-full flex items-center ${
             collapsed ? 'justify-center px-2' : 'justify-start px-3.5'
-          } gap-2.5 py-2 text-xs text-[#9BA6AF] hover:text-[#E5E9EC] hover:bg-[#1D252D] transition-colors cursor-pointer`}
+          } gap-2.5 py-2 text-xs text-[#c6b092] hover:text-[#f6e7cb] hover:bg-[#2f201a] transition-colors cursor-pointer`}
         >
-          <Home className="w-4 h-4 text-[#687580] shrink-0" />
+          <Home className="w-4 h-4 text-[#937a65] shrink-0" />
           <span className={`${collapsed ? 'hidden' : 'inline'} truncate`}>{t('mainMenu')}</span>
         </button>
 
         <div
-          className={`flex items-center gap-2 py-2 mt-1 border-t border-[#35414B] text-[11px] ${
+          className={`flex items-center gap-2 py-2 mt-1 border-t border-[#6e574e]/60 text-[11px] ${
             collapsed ? 'px-3.5 md:px-2 md:justify-center' : 'px-3.5 justify-between'
           }`}
         >
-          <span className={`${collapsed ? 'md:hidden' : 'inline'} text-[#687580] truncate`}>
+          <span className={`${collapsed ? 'md:hidden' : 'inline'} text-[#937a65] truncate`}>
             {userLabel}
           </span>
           <button
             onClick={onLogout}
             title={t('logOut')}
-            className={`text-[#9BA6AF] hover:text-[#C46F65] transition-colors shrink-0 cursor-pointer ${
+            className={`text-[#c6b092] hover:text-[#d9624d] transition-colors shrink-0 cursor-pointer ${
               collapsed ? 'ml-auto md:ml-0' : 'ml-auto'
             }`}
           >

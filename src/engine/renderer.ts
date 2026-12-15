@@ -504,6 +504,278 @@ function getOrBuildTerrainChunk(
   return entry;
 }
 
+interface DepositSpriteEntry {
+  canvas: HTMLCanvasElement;
+  anchorX: number;
+  anchorY: number;
+  cacheZoom: number;
+}
+
+const DEPOSIT_CACHE_ZOOM = 1.5;
+const DEPOSIT_SPRITE_MAX = 340;
+const depositSpriteCache = new Map<string, DepositSpriteEntry>();
+
+function renderWoodVariantRaw(
+  ctx: CanvasRenderingContext2D,
+  sx: number,
+  sy: number,
+  z: number,
+  variant: number,
+  isTemperate: boolean,
+  isFast: boolean,
+  showShadows: boolean,
+  sway: number
+): void {
+  const vx = variant * 17 + 3;
+  const vy = variant * 29 + 7;
+  const h0 = hashOil2D(vx, vy, 101);
+  const h1 = hashOil2D(vx, vy, 102);
+  const h2 = hashOil2D(vx, vy, 103);
+  const h3 = hashOil2D(vx, vy, 104);
+  const h4 = hashOil2D(vx, vy, 105);
+
+  interface TreeSpec {
+    ox: number;
+    oy: number;
+    scale: number;
+    isBroadleaf: boolean;
+    hueShift: number;
+  }
+
+  const trees: TreeSpec[] = [
+    {
+      ox: -10 + (h0 - 0.5) * 5,
+      oy: -4 + (h1 - 0.5) * 4,
+      scale: 0.94 + h2 * 0.18,
+      isBroadleaf: isTemperate && h3 < 0.36,
+      hueShift: h4,
+    },
+    {
+      ox: 7.5 + (h2 - 0.5) * 5,
+      oy: 1.5 + (h3 - 0.5) * 4,
+      scale: 0.8 + h0 * 0.16,
+      isBroadleaf: isTemperate && h4 < 0.4,
+      hueShift: h1,
+    },
+  ];
+  if (!isFast && h4 > 0.42) {
+    trees.push({
+      ox: (h1 - 0.5) * 8,
+      oy: 5 + (h0 - 0.5) * 3,
+      scale: 0.62 + h3 * 0.14,
+      isBroadleaf: isTemperate && h2 < 0.45,
+      hueShift: h0,
+    });
+  }
+  trees.sort((a, b) => a.oy - b.oy);
+
+  for (const t of trees) {
+    const s = t.scale * z;
+    const tx = sx + t.ox * z;
+    const ty = sy + t.oy * z;
+
+    if (showShadows) {
+      ctx.fillStyle = 'rgba(10, 18, 12, 0.28)';
+      ctx.beginPath();
+      ctx.ellipse(tx + 3.2 * s, ty + 1.8 * s, 8.2 * s, 3.8 * s, 0.15, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const trunkH = (t.isBroadleaf ? 9.5 : 8.2) * s;
+    const trunkW = 2.0 * s;
+    const topSway = sway * 0.25 * t.scale;
+    ctx.fillStyle = '#3B2516';
+    ctx.beginPath();
+    ctx.moveTo(tx - trunkW * 1.15, ty + 1.1 * s);
+    ctx.lineTo(tx - trunkW * 0.6 + topSway, ty - trunkH);
+    ctx.lineTo(tx + trunkW * 0.6 + topSway, ty - trunkH);
+    ctx.lineTo(tx + trunkW * 1.15, ty + 1.1 * s);
+    ctx.quadraticCurveTo(tx, ty + 2.0 * s, tx - trunkW * 1.15, ty + 1.1 * s);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#6E4A30';
+    ctx.beginPath();
+    ctx.moveTo(tx - trunkW * 1.05, ty + 1.0 * s);
+    ctx.lineTo(tx - trunkW * 0.55 + topSway, ty - trunkH);
+    ctx.lineTo(tx + topSway, ty - trunkH);
+    ctx.lineTo(tx - trunkW * 0.1, ty + 1.4 * s);
+    ctx.closePath();
+    ctx.fill();
+
+    if (t.isBroadleaf) {
+      const cSway = sway * 0.75 * t.scale;
+      const cx = tx + cSway;
+      const cy = ty - 12.5 * s;
+
+      const darkCol = t.hueShift > 0.5 ? '#204725' : '#254D28';
+      const midCol = t.hueShift > 0.5 ? '#326B37' : '#3A733D';
+      const litCol = t.hueShift > 0.5 ? '#4E944B' : '#589B52';
+      const hiCol = t.hueShift > 0.5 ? '#6BB35E' : '#74BA65';
+
+      ctx.fillStyle = darkCol;
+      ctx.beginPath();
+      ctx.ellipse(cx + 2.6 * s, cy + 1.4 * s, 6.2 * s, 5.2 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = midCol;
+      ctx.beginPath();
+      ctx.ellipse(cx - 2.4 * s, cy + 1.6 * s, 5.6 * s, 4.7 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = midCol;
+      ctx.beginPath();
+      ctx.ellipse(cx + 0.3 * s, cy - 0.8 * s, 6.4 * s, 5.6 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = litCol;
+      ctx.beginPath();
+      ctx.ellipse(cx - 1.8 * s, cy - 2.2 * s, 5.0 * s, 4.3 * s, -0.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (!isFast) {
+        ctx.fillStyle = hiCol;
+        ctx.beginPath();
+        ctx.ellipse(cx - 2.3 * s, cy - 3.6 * s, 3.1 * s, 2.4 * s, -0.25, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(18, 36, 20, 0.35)';
+        ctx.lineWidth = Math.max(0.6, 0.8 * z);
+        ctx.beginPath();
+        ctx.ellipse(cx + 0.2 * s, cy - 0.4 * s, 7.6 * s, 6.4 * s, 0, 0.15, Math.PI * 0.9);
+        ctx.stroke();
+      }
+    } else {
+      const tiers = isFast
+        ? [
+            { baseY: -5.5, h: 10.5, rad: 8.2, swayMul: 0.45 },
+            { baseY: -12.0, h: 10.5, rad: 6.0, swayMul: 0.95 },
+          ]
+        : [
+            { baseY: -5.0, h: 9.2, rad: 8.5, swayMul: 0.35 },
+            { baseY: -10.2, h: 9.0, rad: 6.8, swayMul: 0.65 },
+            { baseY: -15.2, h: 8.8, rad: 4.8, swayMul: 1.0 },
+          ];
+
+      const darkPine = t.hueShift > 0.5 ? '#1D3D23' : '#214226';
+      const midPine = t.hueShift > 0.5 ? '#2F6135' : '#35693A';
+      const litPine = t.hueShift > 0.5 ? '#488A48' : '#51944E';
+      const tipPine = '#64AD5D';
+
+      for (let ti = 0; ti < tiers.length; ti++) {
+        const tier = tiers[ti];
+        const bY = ty + tier.baseY * s;
+        const tipX = tx + sway * tier.swayMul * t.scale;
+        const tipY = bY - tier.h * s;
+        const r = tier.rad * s;
+        const belly = 2.4 * s * (r / (8.5 * s));
+        const cxBase = tx + sway * tier.swayMul * 0.35 * t.scale;
+
+        if (!isFast && ti > 0) {
+          ctx.fillStyle = 'rgba(10, 22, 13, 0.35)';
+          ctx.beginPath();
+          ctx.ellipse(cxBase, bY + 1.0 * s, r * 0.72, belly * 0.75, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        ctx.fillStyle = darkPine;
+        ctx.beginPath();
+        ctx.moveTo(tipX, tipY);
+        ctx.lineTo(cxBase + r, bY);
+        ctx.quadraticCurveTo(cxBase, bY + belly * 1.5, cxBase - r, bY);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = midPine;
+        ctx.beginPath();
+        ctx.moveTo(tipX, tipY);
+        ctx.lineTo(cxBase + r * 0.22, bY + belly * 0.72);
+        ctx.quadraticCurveTo(cxBase - r * 0.45, bY + belly * 0.9, cxBase - r, bY);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = litPine;
+        ctx.beginPath();
+        ctx.moveTo(tipX, tipY);
+        ctx.lineTo(cxBase - r * 0.28, bY + belly * 0.58);
+        ctx.lineTo(cxBase - r, bY);
+        ctx.closePath();
+        ctx.fill();
+
+        if (!isFast && ti === tiers.length - 1) {
+          ctx.fillStyle = tipPine;
+          ctx.beginPath();
+          ctx.moveTo(tipX, tipY);
+          ctx.lineTo(cxBase - r * 0.38, bY + belly * 0.15);
+          ctx.lineTo(cxBase - r * 0.85, bY - 0.5 * s);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+    }
+
+    if (!isFast) {
+      ctx.fillStyle = '#3C6938';
+      ctx.beginPath();
+      ctx.ellipse(tx - 1.2 * s, ty + 1.4 * s, 2.3 * s, 1.1 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
+function getOrCreateDepositSprite(
+  key: string,
+  logicalW: number,
+  logicalH: number,
+  anchorLogicalX: number,
+  anchorLogicalY: number,
+  drawFn: (sctx: CanvasRenderingContext2D, ax: number, ay: number, cz: number) => void
+): DepositSpriteEntry | null {
+  const existing = depositSpriteCache.get(key);
+  if (existing) {
+    depositSpriteCache.delete(key);
+    depositSpriteCache.set(key, existing);
+    return existing;
+  }
+  if (typeof document === 'undefined') return null;
+
+  const cz = DEPOSIT_CACHE_ZOOM;
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.ceil(logicalW * cz));
+  canvas.height = Math.max(1, Math.ceil(logicalH * cz));
+  const sctx = canvas.getContext('2d');
+  if (!sctx) return null;
+
+  const ax = anchorLogicalX * cz;
+  const ay = anchorLogicalY * cz;
+  drawFn(sctx, ax, ay, cz);
+
+  const entry: DepositSpriteEntry = { canvas, anchorX: ax, anchorY: ay, cacheZoom: cz };
+  depositSpriteCache.set(key, entry);
+  if (depositSpriteCache.size > DEPOSIT_SPRITE_MAX) {
+    const oldest = depositSpriteCache.keys().next().value;
+    if (oldest) depositSpriteCache.delete(oldest);
+  }
+  return entry;
+}
+
+function blitDepositSprite(
+  ctx: CanvasRenderingContext2D,
+  entry: DepositSpriteEntry,
+  sx: number,
+  sy: number,
+  z: number
+): void {
+  const scale = z / entry.cacheZoom;
+  ctx.drawImage(
+    entry.canvas,
+    sx - entry.anchorX * scale,
+    sy - entry.anchorY * scale,
+    entry.canvas.width * scale,
+    entry.canvas.height * scale
+  );
+}
+
 function drawDepositVisual(
   ctx: CanvasRenderingContext2D,
   sx: number,
@@ -518,222 +790,32 @@ function drawDepositVisual(
 
   if (tile.deposit === 'wood') {
     const isFast = z < 0.45 || fx.quality === 'ultra_low' || fx.quality === 'performance';
-    const sway = fx.showAmbientAnimations
+    const isTemperate = tile.biome === 'grassland' || tile.biome === 'forest';
+    const variant = Math.abs((tile.x * 73856093) ^ (tile.y * 19349663)) % 16;
+    const animateSway = fx.showAmbientAnimations && z >= 0.68 && !isFast;
+    const SWAY_PHASES = 16;
+    const phaseIdx = animateSway
+      ? Math.floor(
+          ((((timeSec * 1.45 + (variant % 6) * 0.85) % (Math.PI * 2)) + Math.PI * 2) %
+            (Math.PI * 2)) /
+            (Math.PI * 2) *
+            SWAY_PHASES
+        ) % SWAY_PHASES
+      : -1;
+    const key = `wood|v${variant}|t${isTemperate ? 1 : 0}|f${isFast ? 1 : 0}|sh${fx.showShadows ? 1 : 0}|p${phaseIdx}`;
+    const sprite = getOrCreateDepositSprite(key, 60, 56, 30, 39, (sctx, ax, ay, cz) => {
+      const sway =
+        phaseIdx >= 0 ? Math.sin((phaseIdx / SWAY_PHASES) * Math.PI * 2) * 1.15 * cz : 0;
+      renderWoodVariantRaw(sctx, ax, ay, cz, variant, isTemperate, isFast, fx.showShadows, sway);
+    });
+    if (sprite) {
+      blitDepositSprite(ctx, sprite, sx, sy, z);
+      return;
+    }
+    const sway = animateSway
       ? Math.sin(timeSec * 1.45 + tile.x * 0.73 + tile.y * 0.51) * 1.15 * z
       : 0;
-
-    // Deterministic 2-3 trees per tile, sorted back-to-front by screen Y (oy)
-    const h0 = hashOil2D(tile.x, tile.y, 101);
-    const h1 = hashOil2D(tile.x, tile.y, 102);
-    const h2 = hashOil2D(tile.x, tile.y, 103);
-    const h3 = hashOil2D(tile.x, tile.y, 104);
-    const h4 = hashOil2D(tile.x, tile.y, 105);
-
-    interface TreeSpec {
-      ox: number;
-      oy: number;
-      scale: number;
-      isBroadleaf: boolean;
-      hueShift: number;
-    }
-
-    const isTemperate = tile.biome === 'grassland' || tile.biome === 'forest';
-    const trees: TreeSpec[] = [
-      {
-        ox: -10 + (h0 - 0.5) * 5,
-        oy: -4 + (h1 - 0.5) * 4,
-        scale: 0.94 + h2 * 0.18,
-        isBroadleaf: isTemperate && h3 < 0.36,
-        hueShift: h4,
-      },
-      {
-        ox: 7.5 + (h2 - 0.5) * 5,
-        oy: 1.5 + (h3 - 0.5) * 4,
-        scale: 0.8 + h0 * 0.16,
-        isBroadleaf: isTemperate && h4 < 0.4,
-        hueShift: h1,
-      },
-    ];
-    if (!isFast && h4 > 0.42) {
-      trees.push({
-        ox: (h1 - 0.5) * 8,
-        oy: 5 + (h0 - 0.5) * 3,
-        scale: 0.62 + h3 * 0.14,
-        isBroadleaf: isTemperate && h2 < 0.45,
-        hueShift: h0,
-      });
-    }
-    trees.sort((a, b) => a.oy - b.oy);
-
-    for (const t of trees) {
-      const s = t.scale * z;
-      const tx = sx + t.ox * z;
-      const ty = sy + t.oy * z;
-
-      // Ground contact & cast shadow (angled toward lower-right away from upper-left sun)
-      if (fx.showShadows) {
-        ctx.fillStyle = 'rgba(10, 18, 12, 0.28)';
-        ctx.beginPath();
-        ctx.ellipse(tx + 3.2 * s, ty + 1.8 * s, 8.2 * s, 3.8 * s, 0.15, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Tapered 3D bark trunk with root flare & sunlit left side
-      const trunkH = (t.isBroadleaf ? 9.5 : 8.2) * s;
-      const trunkW = 2.0 * s;
-      const topSway = sway * 0.25 * t.scale;
-      ctx.fillStyle = '#3B2516';
-      ctx.beginPath();
-      ctx.moveTo(tx - trunkW * 1.15, ty + 1.1 * s);
-      ctx.lineTo(tx - trunkW * 0.6 + topSway, ty - trunkH);
-      ctx.lineTo(tx + trunkW * 0.6 + topSway, ty - trunkH);
-      ctx.lineTo(tx + trunkW * 1.15, ty + 1.1 * s);
-      ctx.quadraticCurveTo(tx, ty + 2.0 * s, tx - trunkW * 1.15, ty + 1.1 * s);
-      ctx.closePath();
-      ctx.fill();
-
-      // Sunlit left bark highlight
-      ctx.fillStyle = '#6E4A30';
-      ctx.beginPath();
-      ctx.moveTo(tx - trunkW * 1.05, ty + 1.0 * s);
-      ctx.lineTo(tx - trunkW * 0.55 + topSway, ty - trunkH);
-      ctx.lineTo(tx + topSway, ty - trunkH);
-      ctx.lineTo(tx - trunkW * 0.1, ty + 1.4 * s);
-      ctx.closePath();
-      ctx.fill();
-
-      if (t.isBroadleaf) {
-        // 3D Sculpted Broadleaf / Oak Canopy (layered spherical lobes with depth shading)
-        const cSway = sway * 0.75 * t.scale;
-        const cx = tx + cSway;
-        const cy = ty - 12.5 * s;
-
-        const darkCol = t.hueShift > 0.5 ? '#204725' : '#254D28';
-        const midCol = t.hueShift > 0.5 ? '#326B37' : '#3A733D';
-        const litCol = t.hueShift > 0.5 ? '#4E944B' : '#589B52';
-        const hiCol = t.hueShift > 0.5 ? '#6BB35E' : '#74BA65';
-
-        // Back-right deep shadow lobe
-        ctx.fillStyle = darkCol;
-        ctx.beginPath();
-        ctx.ellipse(cx + 2.6 * s, cy + 1.4 * s, 6.2 * s, 5.2 * s, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Lower-left mid-tone lobe
-        ctx.fillStyle = midCol;
-        ctx.beginPath();
-        ctx.ellipse(cx - 2.4 * s, cy + 1.6 * s, 5.6 * s, 4.7 * s, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Main central volumetric crown
-        ctx.fillStyle = midCol;
-        ctx.beginPath();
-        ctx.ellipse(cx + 0.3 * s, cy - 0.8 * s, 6.4 * s, 5.6 * s, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Sunlit upper-left foliage cluster
-        ctx.fillStyle = litCol;
-        ctx.beginPath();
-        ctx.ellipse(cx - 1.8 * s, cy - 2.2 * s, 5.0 * s, 4.3 * s, -0.2, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Sun-kissed top crown highlight
-        if (!isFast) {
-          ctx.fillStyle = hiCol;
-          ctx.beginPath();
-          ctx.ellipse(cx - 2.3 * s, cy - 3.6 * s, 3.1 * s, 2.4 * s, -0.25, 0, Math.PI * 2);
-          ctx.fill();
-
-          // Subtle leaf cluster rim outline
-          ctx.strokeStyle = 'rgba(18, 36, 20, 0.35)';
-          ctx.lineWidth = Math.max(0.6, 0.8 * z);
-          ctx.beginPath();
-          ctx.ellipse(cx + 0.2 * s, cy - 0.4 * s, 7.6 * s, 6.4 * s, 0, 0.15, Math.PI * 0.9);
-          ctx.stroke();
-        }
-      } else {
-        // 3D Stacked Conifer / Pine (3 volumetric curved cones with 3-tone shading)
-        const tiers = isFast
-          ? [
-              { baseY: -5.5, h: 10.5, rad: 8.2, swayMul: 0.45 },
-              { baseY: -12.0, h: 10.5, rad: 6.0, swayMul: 0.95 },
-            ]
-          : [
-              { baseY: -5.0, h: 9.2, rad: 8.5, swayMul: 0.35 },
-              { baseY: -10.2, h: 9.0, rad: 6.8, swayMul: 0.65 },
-              { baseY: -15.2, h: 8.8, rad: 4.8, swayMul: 1.0 },
-            ];
-
-        const darkPine = t.hueShift > 0.5 ? '#1D3D23' : '#214226';
-        const midPine = t.hueShift > 0.5 ? '#2F6135' : '#35693A';
-        const litPine = t.hueShift > 0.5 ? '#488A48' : '#51944E';
-        const tipPine = '#64AD5D';
-
-        for (let ti = 0; ti < tiers.length; ti++) {
-          const tier = tiers[ti];
-          const bY = ty + tier.baseY * s;
-          const tipX = tx + sway * tier.swayMul * t.scale;
-          const tipY = bY - tier.h * s;
-          const r = tier.rad * s;
-          const belly = 2.4 * s * (r / (8.5 * s));
-          const cxBase = tx + sway * tier.swayMul * 0.35 * t.scale;
-
-          // Ambient occlusion under cone skirt
-          if (!isFast && ti > 0) {
-            ctx.fillStyle = 'rgba(10, 22, 13, 0.35)';
-            ctx.beginPath();
-            ctx.ellipse(cxBase, bY + 1.0 * s, r * 0.72, belly * 0.75, 0, 0, Math.PI * 2);
-            ctx.fill();
-          }
-
-          // Full cone silhouette (dark shadow side)
-          ctx.fillStyle = darkPine;
-          ctx.beginPath();
-          ctx.moveTo(tipX, tipY);
-          ctx.lineTo(cxBase + r, bY);
-          ctx.quadraticCurveTo(cxBase, bY + belly * 1.5, cxBase - r, bY);
-          ctx.closePath();
-          ctx.fill();
-
-          // Center-left mid-tone wedge
-          ctx.fillStyle = midPine;
-          ctx.beginPath();
-          ctx.moveTo(tipX, tipY);
-          ctx.lineTo(cxBase + r * 0.22, bY + belly * 0.72);
-          ctx.quadraticCurveTo(cxBase - r * 0.45, bY + belly * 0.9, cxBase - r, bY);
-          ctx.closePath();
-          ctx.fill();
-
-          // Sunlit upper-left ridge face
-          ctx.fillStyle = litPine;
-          ctx.beginPath();
-          ctx.moveTo(tipX, tipY);
-          ctx.lineTo(cxBase - r * 0.28, bY + belly * 0.58);
-          ctx.lineTo(cxBase - r, bY);
-          ctx.closePath();
-          ctx.fill();
-
-          // Top crown bright edge highlight on highest tier
-          if (!isFast && ti === tiers.length - 1) {
-            ctx.fillStyle = tipPine;
-            ctx.beginPath();
-            ctx.moveTo(tipX, tipY);
-            ctx.lineTo(cxBase - r * 0.38, bY + belly * 0.15);
-            ctx.lineTo(cxBase - r * 0.85, bY - 0.5 * s);
-            ctx.closePath();
-            ctx.fill();
-          }
-        }
-      }
-
-      // Small mossy root tuft anchoring the trunk
-      if (!isFast) {
-        ctx.fillStyle = '#3C6938';
-        ctx.beginPath();
-        ctx.ellipse(tx - 1.2 * s, ty + 1.4 * s, 2.3 * s, 1.1 * s, 0, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
+    renderWoodVariantRaw(ctx, sx, sy, z, variant, isTemperate, isFast, fx.showShadows, sway);
     return;
   }
 
@@ -743,83 +825,123 @@ function drawDepositVisual(
     const dark = meta.color;
     const light = meta.accentColor;
 
-    // Ground mineral seam shadow base
-    if (fx.showShadows) {
-      ctx.fillStyle = 'rgba(12, 16, 22, 0.35)';
-      ctx.beginPath();
-      ctx.ellipse(sx, sy + 2 * z, 11 * z, 5.5 * z, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
     if (meta.glowColor) {
       // Crystalline shard spires (azurite, crystallis, voltarite, aurorite, xenocrystal)
       const pulse = fx.showAmbientAnimations
         ? 0.88 + Math.sin(timeSec * 2.2 + tile.x * 0.7 + tile.y) * 0.12
         : 1;
-      const spires = [
-        [-6, 1, 9.5, -0.18],
-        [0, -1, 13.0, 0.04],
-        [6, 2, 8.5, 0.2],
-      ];
-      for (const [ox, oy, h, tilt] of spires) {
-        const bx = sx + ox * z;
-        const by = sy + oy * z;
-        const tipX = bx + tilt * h * z;
-        const tipY = by - h * z * pulse;
-        ctx.fillStyle = dark;
-        ctx.beginPath();
-        ctx.moveTo(bx - 3.6 * z, by + 1 * z);
-        ctx.lineTo(tipX, tipY);
-        ctx.lineTo(bx + 3.6 * z, by + 1 * z);
-        ctx.closePath();
-        ctx.fill();
+      const drawSpires = (tCtx: CanvasRenderingContext2D, tx: number, ty: number, tz: number, p: number) => {
+        if (fx.showShadows) {
+          tCtx.fillStyle = 'rgba(12, 16, 22, 0.35)';
+          tCtx.beginPath();
+          tCtx.ellipse(tx, ty + 2 * tz, 11 * tz, 5.5 * tz, 0, 0, Math.PI * 2);
+          tCtx.fill();
+        }
+        const spires = [
+          [-6, 1, 9.5, -0.18],
+          [0, -1, 13.0, 0.04],
+          [6, 2, 8.5, 0.2],
+        ];
+        for (const [ox, oy, h, tilt] of spires) {
+          const bx = tx + ox * tz;
+          const by = ty + oy * tz;
+          const tipX = bx + tilt * h * tz;
+          const tipY = by - h * tz * p;
+          tCtx.fillStyle = dark;
+          tCtx.beginPath();
+          tCtx.moveTo(bx - 3.6 * tz, by + 1 * tz);
+          tCtx.lineTo(tipX, tipY);
+          tCtx.lineTo(bx + 3.6 * tz, by + 1 * tz);
+          tCtx.closePath();
+          tCtx.fill();
 
-        ctx.fillStyle = light;
-        ctx.beginPath();
-        ctx.moveTo(bx - 3.6 * z, by + 1 * z);
-        ctx.lineTo(tipX, tipY);
-        ctx.lineTo(bx, by + 1.5 * z);
-        ctx.closePath();
-        ctx.fill();
+          tCtx.fillStyle = light;
+          tCtx.beginPath();
+          tCtx.moveTo(bx - 3.6 * tz, by + 1 * tz);
+          tCtx.lineTo(tipX, tipY);
+          tCtx.lineTo(bx, by + 1.5 * tz);
+          tCtx.closePath();
+          tCtx.fill();
 
-        ctx.strokeStyle = 'rgba(16, 20, 26, 0.55)';
-        ctx.lineWidth = Math.max(0.7, 0.9 * z);
-        ctx.stroke();
+          tCtx.strokeStyle = 'rgba(16, 20, 26, 0.55)';
+          tCtx.lineWidth = Math.max(0.7, 0.9 * tz);
+          tCtx.stroke();
+        }
+      };
+
+      if (!fx.showAmbientAnimations || z < 0.65) {
+        const sprite = getOrCreateDepositSprite(
+          `exp_glow|${tile.deposit}|sh${fx.showShadows ? 1 : 0}`,
+          36,
+          32,
+          18,
+          20,
+          (sctx, ax, ay, cz) => drawSpires(sctx, ax, ay, cz, 1)
+        );
+        if (sprite) {
+          blitDepositSprite(ctx, sprite, sx, sy, z);
+          return;
+        }
       }
-    } else {
-      // Faceted industrial metallic mineral nodules (copperite, ferronite, sulfurite, cobaltite, obsidianite, novarium, stellarium)
-      const veins = [
-        [-6, 1, 7.5],
-        [5, -2, 6.5],
-        [0, 3, 8.5],
-      ];
-      for (const [ox, oy, r] of veins) {
-        const vx = sx + ox * z;
-        const vy = sy + oy * z;
-        ctx.fillStyle = dark;
-        ctx.beginPath();
-        ctx.moveTo(vx - r * z, vy + 2 * z);
-        ctx.lineTo(vx - r * 0.5 * z, vy - r * 0.75 * z);
-        ctx.lineTo(vx + r * 0.45 * z, vy - r * 0.85 * z);
-        ctx.lineTo(vx + r * z, vy + 1.5 * z);
-        ctx.lineTo(vx, vy + 3.5 * z);
-        ctx.closePath();
-        ctx.fill();
+      drawSpires(ctx, sx, sy, z, pulse);
+      return;
+    }
 
-        ctx.fillStyle = light;
-        ctx.beginPath();
-        ctx.moveTo(vx - r * z, vy + 2 * z);
-        ctx.lineTo(vx - r * 0.5 * z, vy - r * 0.75 * z);
-        ctx.lineTo(vx + r * 0.25 * z, vy - r * 0.35 * z);
-        ctx.lineTo(vx, vy + 3.5 * z);
-        ctx.closePath();
-        ctx.fill();
+    // Static metallic expansion mineral nodules
+    const sprite = getOrCreateDepositSprite(
+      `exp_met|${tile.deposit}|sh${fx.showShadows ? 1 : 0}`,
+      36,
+      26,
+      18,
+      14,
+      (sctx, ax, ay, cz) => {
+        if (fx.showShadows) {
+          sctx.fillStyle = 'rgba(12, 16, 22, 0.35)';
+          sctx.beginPath();
+          sctx.ellipse(ax, ay + 2 * cz, 11 * cz, 5.5 * cz, 0, 0, Math.PI * 2);
+          sctx.fill();
+        }
+        const veins = [
+          [-6, 1, 7.5],
+          [5, -2, 6.5],
+          [0, 3, 8.5],
+        ];
+        for (const [ox, oy, r] of veins) {
+          const vx = ax + ox * cz;
+          const vy = ay + oy * cz;
+          sctx.fillStyle = dark;
+          sctx.beginPath();
+          sctx.moveTo(vx - r * cz, vy + 2 * cz);
+          sctx.lineTo(vx - r * 0.5 * cz, vy - r * 0.75 * cz);
+          sctx.lineTo(vx + r * 0.45 * cz, vy - r * 0.85 * cz);
+          sctx.lineTo(vx + r * cz, vy + 1.5 * cz);
+          sctx.lineTo(vx, vy + 3.5 * cz);
+          sctx.closePath();
+          sctx.fill();
+
+          sctx.fillStyle = light;
+          sctx.beginPath();
+          sctx.moveTo(vx - r * cz, vy + 2 * cz);
+          sctx.lineTo(vx - r * 0.5 * cz, vy - r * 0.75 * cz);
+          sctx.lineTo(vx + r * 0.25 * cz, vy - r * 0.35 * cz);
+          sctx.lineTo(vx, vy + 3.5 * cz);
+          sctx.closePath();
+          sctx.fill();
+        }
       }
+    );
+    if (sprite) {
+      blitDepositSprite(ctx, sprite, sx, sy, z);
     }
     return;
   }
 
-  // Standard mineral outcrops
+  if (tile.deposit === 'oil') {
+    // Connected oil puddles are rendered in a batched multi-layer pass before sceneItems
+    return;
+  }
+
+  // Standard mineral outcrops (cached per deposit type)
   const colorMap: Record<string, [string, string]> = {
     stone: ['#8E959E', '#B8BFC7'],
     iron: ['#7A4E3B', '#C9784E'],
@@ -832,36 +954,42 @@ function drawDepositVisual(
   };
   const [dark, light] = colorMap[tile.deposit] || ['#777', '#aaa'];
 
-  if (tile.deposit === 'oil') {
-    // Connected oil puddles are rendered in a batched multi-layer pass before sceneItems
-    return;
-  }
+  const sprite = getOrCreateDepositSprite(
+    `std|${tile.deposit}`,
+    36,
+    24,
+    18,
+    14,
+    (sctx, ax, ay, cz) => {
+      const rocks = [
+        [-7, 1, 7],
+        [5, -2, 6],
+        [1, 3, 8],
+      ];
+      for (const [ox, oy, r] of rocks) {
+        const rx = ax + ox * cz;
+        const ry = ay + oy * cz;
+        sctx.fillStyle = dark;
+        sctx.beginPath();
+        sctx.moveTo(rx - r * cz, ry + 2 * cz);
+        sctx.lineTo(rx - r * 0.4 * cz, ry - r * 0.8 * cz);
+        sctx.lineTo(rx + r * 0.5 * cz, ry - r * 0.6 * cz);
+        sctx.lineTo(rx + r * cz, ry + 2 * cz);
+        sctx.closePath();
+        sctx.fill();
 
-  // Rock clusters
-  const rocks = [
-    [-7, 1, 7],
-    [5, -2, 6],
-    [1, 3, 8],
-  ];
-  for (const [ox, oy, r] of rocks) {
-    const rx = sx + ox * z;
-    const ry = sy + oy * z;
-    ctx.fillStyle = dark;
-    ctx.beginPath();
-    ctx.moveTo(rx - r * z, ry + 2 * z);
-    ctx.lineTo(rx - r * 0.4 * z, ry - r * 0.8 * z);
-    ctx.lineTo(rx + r * 0.5 * z, ry - r * 0.6 * z);
-    ctx.lineTo(rx + r * z, ry + 2 * z);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.fillStyle = light;
-    ctx.beginPath();
-    ctx.moveTo(rx - r * z, ry + 2 * z);
-    ctx.lineTo(rx - r * 0.4 * z, ry - r * 0.8 * z);
-    ctx.lineTo(rx, ry + 2 * z);
-    ctx.closePath();
-    ctx.fill();
+        sctx.fillStyle = light;
+        sctx.beginPath();
+        sctx.moveTo(rx - r * cz, ry + 2 * cz);
+        sctx.lineTo(rx - r * 0.4 * cz, ry - r * 0.8 * cz);
+        sctx.lineTo(rx, ry + 2 * cz);
+        sctx.closePath();
+        sctx.fill();
+      }
+    }
+  );
+  if (sprite) {
+    blitDepositSprite(ctx, sprite, sx, sy, z);
   }
 }
 
@@ -907,7 +1035,9 @@ function drawConnectedOilPuddles(
 
   const isOilAt = (gx: number, gy: number, baseElev: number): boolean => {
     const nb = getTile(state, gx, gy);
-    return Boolean(nb && nb.deposit === 'oil' && nb.depositAmount > 0 && nb.elevation === baseElev);
+    if (!nb || nb.elevation !== baseElev) return false;
+    if (nb.buildingId && state.buildings[nb.buildingId]?.defId === 'oil_pump') return true;
+    return nb.deposit === 'oil' && nb.depositAmount > 0;
   };
 
   const sharedEdgeChannel = (ax: number, ay: number, bx: number, by: number): [number, number] => {
@@ -1118,11 +1248,10 @@ function drawConnectedOilPuddles(
   ctx.fillStyle = '#0D1015';
   ctx.fill();
 
-  if (z < 0.35 || fx.quality === 'ultra_low') return;
+  if (z < 0.55 || fx.quality === 'performance' || fx.quality === 'ultra_low') return;
 
   // Layer 3: Deeper crude pockets, iridescent petrol film sheen, specular highlights & subtle crude bubbles
   for (const g of oilList) {
-    if (g.tile.buildingId) continue; // Under pumpjack pads, don't waste cycles drawing surface sheen
     const gx = g.tile.x;
     const gy = g.tile.y;
     const shimmer = fx.showAmbientAnimations ? Math.sin(timeSec * 1.15 + gx * 0.8 + gy * 0.6) : 0;
@@ -1247,27 +1376,55 @@ function drawConnectedWaterWaves(
   const boxH = bottom - top;
   if (boxW <= 0 || boxH <= 0) return;
 
+  const tilesArr = state.tiles;
+  const mapW = state.width;
+  const mapH = state.height;
+
+  const hasAdjacentWater = (gx: number, gy: number, range: number): boolean => {
+    const x0 = Math.max(0, gx - range);
+    const x1 = Math.min(mapW - 1, gx + range);
+    const y0 = Math.max(0, gy - range);
+    const y1 = Math.min(mapH - 1, gy + range);
+    for (let y = y0; y <= y1; y++) {
+      const row = y * mapW;
+      for (let x = x0; x <= x1; x++) {
+        if (tilesArr[row + x].biome === 'water') return true;
+      }
+    }
+    return false;
+  };
+
   const landOccluders: Array<{ tile: Tile; sx: number; sy: number }> = [];
   for (let i = 0; i < visibleEntries.length; i++) {
     const entry = visibleEntries[i];
-    if (entry.tile.biome === 'water') continue;
-    const skirtPad = entry.tile.elevation > 0 ? Math.min((entry.tile.elevation * ELEV_STEP + 6) * z, 16 * z) : 0;
+    const lt = entry.tile;
+    if (lt.biome === 'water') continue;
+    const skirtPad = lt.elevation > 0 ? Math.min((lt.elevation * ELEV_STEP + 6) * z, 16 * z) : 0;
     if (
       entry.sx + hw >= left &&
       entry.sx - hw <= right &&
       entry.sy + hh + skirtPad >= top &&
-      entry.sy - hh <= bottom
+      entry.sy - hh <= bottom &&
+      hasAdjacentWater(lt.x, lt.y, lt.elevation > 0 ? 2 : 1)
     ) {
       landOccluders.push(entry);
     }
   }
 
   const t = animate ? timeSec : 0;
+  const STEPS = z >= 1.1 ? 3 : 2;
+  const invSteps = 1 / STEPS;
 
-  // Clip & append a continuous world-space curve y = waveFn(x, n) across tile [gx-0.5..gx+0.5] x [gy-0.5..gy+0.5]
-  // Using analytical segment clipping guarantees adjacent water tiles connect to exact sub-pixel precision!
-  const STEPS = 4;
-  const appendClippedWave = (
+  const troughSegs: number[] = [];
+  const crestSegs: number[] = [];
+  const rippleSegs: number[] = [];
+  const surfSegs: number[] = [];
+
+  const drawSecondary = !isLowPerf && z >= 0.65 && fx.showBuildingDetails;
+  const troughShiftY = 0.8 * z;
+  const crestShiftY = -0.7 * z;
+
+  const emitWave = (
     sx: number,
     sy: number,
     gx: number,
@@ -1279,28 +1436,29 @@ function drawConnectedWaterWaves(
     freq: number,
     phaseRate: number,
     seedMul: number,
-    yShiftPx: number,
-    outSegments: number[]
+    primaryOutA: number[],
+    primaryOutB: number[] | null
   ) => {
     const x0 = gx - 0.5;
     const x1 = gx + 0.5;
     const y0 = gy - 0.5;
     const y1 = gy + 0.5;
 
-    // Conservative bound across tile including wave undulation amplitude
     const minVal = Math.min(y0 - m * x0, y0 - m * x1) - amp - 0.05;
     const maxVal = Math.max(y1 - m * x0, y1 - m * x1) + amp + 0.05;
     const nMin = Math.floor((minVal - offset) / spacing);
     const nMax = Math.ceil((maxVal - offset) / spacing);
+    const tPhase = t * phaseRate;
 
     for (let n = nMin; n <= nMax; n++) {
       const c = offset + n * spacing;
+      const nSeed = n * seedMul + tPhase;
       let prevX = x0;
-      let prevY = m * prevX + c + amp * Math.sin(prevX * freq + n * seedMul + t * phaseRate);
+      let prevY = m * prevX + c + amp * Math.sin(prevX * freq + nSeed);
 
       for (let s = 1; s <= STEPS; s++) {
-        const curX = x0 + s / STEPS;
-        const curY = m * curX + c + amp * Math.sin(curX * freq + n * seedMul + t * phaseRate);
+        const curX = x0 + s * invSteps;
+        const curY = m * curX + c + amp * Math.sin(curX * freq + nSeed);
 
         let ax = prevX;
         let ay = prevY;
@@ -1312,7 +1470,7 @@ function drawConnectedWaterWaves(
         if ((ay < y0 && by < y0) || (ay > y1 && by > y1)) continue;
 
         const dySeg = by - ay;
-        if (Math.abs(dySeg) > 1e-6) {
+        if (dySeg > 1e-6 || dySeg < -1e-6) {
           if (ay < y0) {
             const f = (y0 - ay) / dySeg;
             ax += f * (bx - ax);
@@ -1323,7 +1481,7 @@ function drawConnectedWaterWaves(
             ay = y1;
           }
           const dyRem = by - ay;
-          if (Math.abs(dyRem) > 1e-6) {
+          if (dyRem > 1e-6 || dyRem < -1e-6) {
             if (by < y0) {
               const f = (y0 - ay) / dyRem;
               bx = ax + f * (bx - ax);
@@ -1336,41 +1494,65 @@ function drawConnectedWaterWaves(
           }
         }
 
-        const pA = worldDeltaToIso(sx, sy, ax - gx, ay - gy, rot, hw, hh);
-        const pB = worldDeltaToIso(sx, sy, bx - gx, by - gy, rot, hw, hh);
-        outSegments.push(pA.x, pA.y + yShiftPx, pB.x, pB.y + yShiftPx);
+        const dax = ax - gx;
+        const day = ay - gy;
+        const dbx = bx - gx;
+        const dby = by - gy;
+        let drAx = dax;
+        let drAy = day;
+        let drBx = dbx;
+        let drBy = dby;
+        if (rot === 1) {
+          drAx = -day;
+          drAy = dax;
+          drBx = -dby;
+          drBy = dbx;
+        } else if (rot === 2) {
+          drAx = -dax;
+          drAy = -day;
+          drBx = -dbx;
+          drBy = -dby;
+        } else if (rot === 3) {
+          drAx = day;
+          drAy = -dax;
+          drBx = dby;
+          drBy = -dbx;
+        }
+        const pAx = sx + (drAx - drAy) * hw;
+        const pAy = sy + (drAx + drAy) * hh;
+        const pBx = sx + (drBx - drBy) * hw;
+        const pBy = sy + (drBx + drBy) * hh;
+
+        if (primaryOutB) {
+          primaryOutA.push(pAx, pAy + troughShiftY, pBx, pBy + troughShiftY);
+          primaryOutB.push(pAx, pAy + crestShiftY, pBx, pBy + crestShiftY);
+        } else {
+          primaryOutA.push(pAx, pAy, pBx, pBy);
+        }
       }
     }
   };
 
-  const troughSegs: number[] = [];
-  const crestSegs: number[] = [];
-  const rippleSegs: number[] = [];
-  const surfSegs: number[] = [];
-
   const isLandAt = (gx: number, gy: number): boolean => {
-    const nb = getTile(state, gx, gy);
-    return Boolean(nb && nb.biome !== 'water');
+    if (gx < 0 || gy < 0 || gx >= mapW || gy >= mapH) return false;
+    return tilesArr[gy * mapW + gx].biome !== 'water';
   };
-
-  const drawSecondary = !isLowPerf && z >= 0.45 && fx.showBuildingDetails;
 
   for (let i = 0; i < waterEntries.length; i++) {
     const { tile, sx, sy } = waterEntries[i];
     const gx = tile.x;
     const gy = tile.y;
 
-    // 1. Primary rolling ocean swells (world-continuous trough + offset sunlit crest)
-    appendClippedWave(sx, sy, gx, gy, -0.58, 1.15, t * 0.42, 0.11, 2.15, 1.15, 1.9, 0.8 * z, troughSegs);
-    appendClippedWave(sx, sy, gx, gy, -0.58, 1.15, t * 0.42, 0.11, 2.15, 1.15, 1.9, -0.7 * z, crestSegs);
+    // 1. Primary rolling ocean swells (trough + sunlit crest in single math pass)
+    emitWave(sx, sy, gx, gy, -0.58, 1.15, t * 0.42, 0.11, 2.15, 1.15, 1.9, troughSegs, crestSegs);
 
-    // 2. Finer intersecting surface capillary ripples
+    // 2. Finer intersecting surface capillary ripples (zoomed-in high/balanced only)
     if (drawSecondary) {
-      appendClippedWave(sx, sy, gx, gy, 0.48, 1.38, -t * 0.28, 0.08, 2.45, 1.45, 1.4, 0, rippleSegs);
+      emitWave(sx, sy, gx, gy, 0.48, 1.38, -t * 0.28, 0.08, 2.45, 1.45, 1.4, rippleSegs, null);
     }
 
     // 3. Gentle animated coastal surf lapping against adjacent shorelines
-    if (z >= 0.4) {
+    if (z >= 0.42) {
       const addSurf = (dx0: number, dy0: number, dx1: number, dy1: number, inDx: number, inDy: number) => {
         const w0 = 0.08 + 0.04 * Math.sin(t * 2.1 + (gx + dx0) * 1.1 + (gy + dy0) * 0.9);
         const w1 = 0.08 + 0.04 * Math.sin(t * 2.1 + (gx + dx1) * 1.1 + (gy + dy1) * 0.9);
@@ -1433,7 +1615,7 @@ function drawConnectedWaterWaves(
 
       drawWaveStrokes(wctx);
 
-      // Punch out all visible non-water tiles (top diamond + front cliff skirt) so waves never overlap land
+      // Punch out coastal/nearby non-water tiles so waves never overlap land
       wctx.globalCompositeOperation = 'destination-out';
       wctx.fillStyle = '#000000';
       wctx.beginPath();
@@ -1709,7 +1891,7 @@ function drawConveyorTile(
   const blocked = b.status === 'blocked' && showBottlenecks;
   const beltSpeed = BUILDINGS[b.defId]?.beltSpeed || 2.3;
   const scrollPhase = blocked || !fxCfg.showAnimatedMachinery ? 0 : (timeSec * beltSpeed * 0.85) % 1;
-  const cleatCount = 4;
+  const cleatCount = z < 0.58 || fxCfg.quality === 'ultra_low' ? 2 : 4;
   const accentCol =
     b.defId === 'loader'
       ? '#86B88A'
@@ -1952,7 +2134,7 @@ function drawConveyorTile(
   if (isCorner) {
     const cornerSide: -1 | 1 = curveSide;
     const endT = hasFwdConn || (isGhost && fixedCurveSide !== 0) ? 1.0 : 0.88;
-    const STEPS = !showDetails ? 6 : z < 0.65 ? 7 : 14;
+    const STEPS = !showDetails ? 5 : z < 0.65 ? 6 : z < 1.1 ? 9 : 11;
 
     const arcPt = (t: number, r: number, extraY = 0): [number, number] => {
       const ang = t * (Math.PI / 2);
@@ -1986,36 +2168,38 @@ function drawConveyorTile(
       }
 
       // Support legs / tall bridge piers
-      const legTs = [0.24, endT * 0.76];
-      for (const lt of legTs) {
-        const [inTopX, inTopY] = arcPt(lt, 1 - railHalfW * 0.92, 1.5 * z);
-        const [outTopX, outTopY] = arcPt(lt, 1 + railHalfW * 0.92, 1.5 * z);
-        const inBotY = inTopY + deckLift - 1 * z;
-        const outBotY = outTopY + deckLift - 1 * z;
+      if (z >= 0.55 && fxCfg.quality !== 'ultra_low') {
+        const legTs = [0.24, endT * 0.76];
+        for (const lt of legTs) {
+          const [inTopX, inTopY] = arcPt(lt, 1 - railHalfW * 0.92, 1.5 * z);
+          const [outTopX, outTopY] = arcPt(lt, 1 + railHalfW * 0.92, 1.5 * z);
+          const inBotY = inTopY + deckLift - 1 * z;
+          const outBotY = outTopY + deckLift - 1 * z;
 
-        for (const [topX, topY, botY] of [
-          [inTopX, inTopY, inBotY],
-          [outTopX, outTopY, outBotY],
-        ] as const) {
-          ctx.strokeStyle = isBridge ? '#2B333C' : '#252C34';
-          ctx.lineWidth = Math.max(1.4, (isBridge ? 2.4 : 2.2) * z);
-          ctx.beginPath();
-          ctx.moveTo(topX, topY);
-          ctx.lineTo(topX, botY);
-          ctx.stroke();
-          ctx.fillStyle = '#3C4652';
-          ctx.fillRect(topX - 1.4 * z, botY - 0.8 * z, 2.8 * z, 1.4 * z);
-        }
+          for (const [topX, topY, botY] of [
+            [inTopX, inTopY, inBotY],
+            [outTopX, outTopY, outBotY],
+          ] as const) {
+            ctx.strokeStyle = isBridge ? '#2B333C' : '#252C34';
+            ctx.lineWidth = Math.max(1.4, (isBridge ? 2.4 : 2.2) * z);
+            ctx.beginPath();
+            ctx.moveTo(topX, topY);
+            ctx.lineTo(topX, botY);
+            ctx.stroke();
+            ctx.fillStyle = '#3C4652';
+            ctx.fillRect(topX - 1.4 * z, botY - 0.8 * z, 2.8 * z, 1.4 * z);
+          }
 
-        if (isBridge) {
-          ctx.strokeStyle = '#2B333C';
-          ctx.lineWidth = Math.max(1.1, 1.6 * z);
-          ctx.beginPath();
-          ctx.moveTo(inTopX, inTopY + 2 * z);
-          ctx.lineTo(outTopX, outBotY - 1 * z);
-          ctx.moveTo(outTopX, outTopY + 2 * z);
-          ctx.lineTo(inTopX, inBotY - 1 * z);
-          ctx.stroke();
+          if (isBridge) {
+            ctx.strokeStyle = '#2B333C';
+            ctx.lineWidth = Math.max(1.1, 1.6 * z);
+            ctx.beginPath();
+            ctx.moveTo(inTopX, inTopY + 2 * z);
+            ctx.lineTo(outTopX, outBotY - 1 * z);
+            ctx.moveTo(outTopX, outTopY + 2 * z);
+            ctx.lineTo(inTopX, inBotY - 1 * z);
+            ctx.stroke();
+          }
         }
       }
 
@@ -2250,23 +2434,25 @@ function drawConveyorTile(
     }
 
     // 2. Steel support stanchions (legs) anchoring belt to ground
-    const legAnchors: [number, number][] = [
-      [startLen * 0.72, -railHalfW * 0.92],
-      [startLen * 0.72, railHalfW * 0.92],
-      [endLen * 0.72, -railHalfW * 0.92],
-      [endLen * 0.72, railHalfW * 0.92],
-    ];
-    for (const [lu, lv] of legAnchors) {
-      const [topX, topY] = pt(lu, lv, 1.5 * z);
-      const botY = topY + deckLift - 1 * z;
-      ctx.strokeStyle = '#252C34';
-      ctx.lineWidth = Math.max(1.4, 2.2 * z);
-      ctx.beginPath();
-      ctx.moveTo(topX, topY);
-      ctx.lineTo(topX, botY);
-      ctx.stroke();
-      ctx.fillStyle = '#3C4652';
-      ctx.fillRect(topX - 1.4 * z, botY - 0.8 * z, 2.8 * z, 1.4 * z);
+    if (z >= 0.55 && fxCfg.quality !== 'ultra_low') {
+      const legAnchors: [number, number][] = [
+        [startLen * 0.72, -railHalfW * 0.92],
+        [startLen * 0.72, railHalfW * 0.92],
+        [endLen * 0.72, -railHalfW * 0.92],
+        [endLen * 0.72, railHalfW * 0.92],
+      ];
+      for (const [lu, lv] of legAnchors) {
+        const [topX, topY] = pt(lu, lv, 1.5 * z);
+        const botY = topY + deckLift - 1 * z;
+        ctx.strokeStyle = '#252C34';
+        ctx.lineWidth = Math.max(1.4, 2.2 * z);
+        ctx.beginPath();
+        ctx.moveTo(topX, topY);
+        ctx.lineTo(topX, botY);
+        ctx.stroke();
+        ctx.fillStyle = '#3C4652';
+        ctx.fillRect(topX - 1.4 * z, botY - 0.8 * z, 2.8 * z, 1.4 * z);
+      }
     }
   }
 
@@ -2344,7 +2530,7 @@ function drawConveyorTile(
   }
 
   // 3. Structural Steel Under-Chassis Skirt
-  if (!(isUndergroundBelt && undergroundCutaway)) {
+  if (!(isUndergroundBelt && undergroundCutaway) && z >= 0.5 && fxCfg.quality !== 'ultra_low') {
     const skirtH = 3.2 * z;
     const drawSkirtQuad = (u0: number, v0: number, u1: number, v1: number, col: string) => {
       const [ax, ay] = pt(u0, v0);
@@ -4070,6 +4256,60 @@ function drawBeltJamHeadBadge(
   }
 }
 
+interface BuildingSpriteEntry {
+  canvas: HTMLCanvasElement;
+  anchorX: number;
+  anchorY: number;
+  cacheZ: number;
+  topLabelOffset: number;
+}
+
+const MAX_BUILDING_SPRITES = 160;
+const buildingSpriteCache = new Map<string, BuildingSpriteEntry>();
+
+const STATIC_BUILDING_DEFS = new Set<string>([
+  'grain_silo',
+  'liquid_storage_tank',
+  'small_warehouse',
+  'distribution_center',
+  'general_store',
+  'furniture_store',
+  'clothing_store',
+  'advanced_residential_complex',
+  'electrical_substation',
+  'fire_station',
+  'administration_building',
+  'clothing_factory',
+  'furniture_factory',
+  'energy_cell_manufacturer',
+  'quantum_assembly_plant',
+  'fusion_core_factory',
+  'wheat_farm',
+  'vegetable_farm',
+  'large_automated_farm',
+  'fruit_orchard',
+  'dairy_farm',
+  'greenhouse',
+  'apartment_building',
+  'market',
+  'solar_panel',
+  'water_tower',
+]);
+
+const IDLE_CACHEABLE_EXCLUDED_DEFS = new Set<string>([
+  'train_station',
+  'water_wheel',
+  'water_pump',
+  'sales_tunnel',
+  'worker_housing',
+  'small_house',
+  'medium_house',
+  'large_house',
+  'wind_turbine',
+  'coal_power_plant',
+  'livestock_farm',
+]);
+
 function drawBuildingVisual(
   ctx: CanvasRenderingContext2D,
   sx: number,
@@ -4110,7 +4350,11 @@ function drawBuildingVisual(
 
   let stationSignalStatus: 'green' | 'yellow' | 'red' | 'idle' | undefined;
   if (b.defId === 'train_station') {
-    const totalStored = Object.values(b.storageInventory || {}).reduce((acc, v) => acc + (v || 0), 0);
+    let totalStored = 0;
+    const inv = b.storageInventory;
+    if (inv) {
+      for (const k in inv) totalStored += inv[k as keyof typeof inv] || 0;
+    }
     const cap = b.storageLimit || def.storageCapacity || 240;
     const boundTrain = getStationTrain(state, b.id);
     if (cap > 0 && totalStored >= cap) {
@@ -4160,18 +4404,102 @@ function drawBuildingVisual(
     ctx.stroke();
   }
 
-  const topLabelY = drawDetailedBuilding(
-    ctx,
-    sx,
-    sy,
-    z,
-    b,
-    isSelected,
-    timeSec,
-    camRot,
-    waterWheelPos,
-    stationSignalStatus
-  );
+  let topLabelY = sy - 20 * z;
+  const fx = getRenderEffectsConfig();
+  const isRunning = b.status === 'running';
+  const isCacheEligible =
+    !isSelected &&
+    b.id !== '__ghost__' &&
+    b.constructionProgress >= 1 &&
+    b.defId !== 'train_station' &&
+    b.defId !== 'water_wheel' &&
+    b.defId !== 'water_pump' &&
+    b.defId !== 'sales_tunnel' &&
+    (STATIC_BUILDING_DEFS.has(b.defId) ||
+      (!fx.showAnimatedMachinery &&
+        !fx.showParticlesAndSmoke &&
+        (!fx.showAmbientAnimations || b.defId !== 'livestock_farm')) ||
+      (!isRunning && !IDLE_CACHEABLE_EXCLUDED_DEFS.has(b.defId)));
+
+  let cachedDrawn = false;
+  if (isCacheEligible && typeof document !== 'undefined') {
+    const cacheZ = z > 1.55 ? 2.0 : 1.5;
+    const key = `${b.defId}|br${b.rotation}|cr${camRot}|r${isRunning ? 1 : 0}|q${fx.quality}|sh${fx.showShadows ? 1 : 0}|dt${fx.showBuildingDetails ? 1 : 0}|z${cacheZ}`;
+    let entry = buildingSpriteCache.get(key);
+    if (entry) {
+      buildingSpriteCache.delete(key);
+      buildingSpriteCache.set(key, entry);
+    } else {
+      const { w, h } = getRotatedFootprint(def, b.rotation);
+      const dispW = camRot === 1 || camRot === 3 ? h : w;
+      const dispH = camRot === 1 || camRot === 3 ? w : h;
+      const halfSpanX = (dispW + dispH) * (TILE_W * 0.25) + 44;
+      const padBot = (dispW + dispH) * (TILE_H * 0.25) + 28;
+      const padTop =
+        b.defId === 'advanced_residential_complex'
+          ? 168
+          : (dispW + dispH) * (TILE_H * 0.25) + 86;
+      const spriteCanvas = document.createElement('canvas');
+      spriteCanvas.width = Math.max(1, Math.ceil(halfSpanX * 2 * cacheZ));
+      spriteCanvas.height = Math.max(1, Math.ceil((padTop + padBot) * cacheZ));
+      const sctx = spriteCanvas.getContext('2d');
+      if (sctx) {
+        const ax = halfSpanX * cacheZ;
+        const ay = padTop * cacheZ;
+        const rawTopY = drawDetailedBuilding(
+          sctx,
+          ax,
+          ay,
+          cacheZ,
+          b,
+          false,
+          0,
+          camRot,
+          undefined,
+          undefined
+        );
+        entry = {
+          canvas: spriteCanvas,
+          anchorX: ax,
+          anchorY: ay,
+          cacheZ,
+          topLabelOffset: (rawTopY - ay) / cacheZ,
+        };
+        buildingSpriteCache.set(key, entry);
+        if (buildingSpriteCache.size > MAX_BUILDING_SPRITES) {
+          const oldest = buildingSpriteCache.keys().next().value;
+          if (oldest) buildingSpriteCache.delete(oldest);
+        }
+      }
+    }
+    if (entry) {
+      const scale = z / entry.cacheZ;
+      ctx.drawImage(
+        entry.canvas,
+        sx - entry.anchorX * scale,
+        sy - entry.anchorY * scale,
+        entry.canvas.width * scale,
+        entry.canvas.height * scale
+      );
+      topLabelY = sy + entry.topLabelOffset * z;
+      cachedDrawn = true;
+    }
+  }
+
+  if (!cachedDrawn) {
+    topLabelY = drawDetailedBuilding(
+      ctx,
+      sx,
+      sy,
+      z,
+      b,
+      isSelected,
+      timeSec,
+      camRot,
+      waterWheelPos,
+      stationSignalStatus
+    );
+  }
 
   // Operational warning badge (steady industrial indicator)
   if (hasCanvasWarningBadge(b.status)) {
@@ -4810,8 +5138,9 @@ export function renderWorld(
   const visibleOilEntries: Array<{ tile: Tile; sx: number; sy: number }> = [];
   for (const entry of visibleEntries) {
     const t = entry.tile;
-    if (t.deposit !== 'oil' || t.depositAmount <= 0) continue;
-    if (t.buildingId && state.buildings[t.buildingId]?.defId !== 'oil_pump') continue;
+    const isOilPumpTile = Boolean(t.buildingId && state.buildings[t.buildingId]?.defId === 'oil_pump');
+    if (!isOilPumpTile && (t.deposit !== 'oil' || t.depositAmount <= 0)) continue;
+    if (t.buildingId && !isOilPumpTile) continue;
     visibleOilEntries.push({ tile: t, sx: entry.sx, sy: entry.sy });
   }
   drawConnectedOilPuddles(ctx, visibleOilEntries, state, rot, z, timeSec);

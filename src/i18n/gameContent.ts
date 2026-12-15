@@ -217,7 +217,7 @@ const BUILDINGS_SV: Record<string, LocalizedPair> = {
   },
   conveyor_belt: {
     name: 'Transportband',
-    description: 'Transporterar varor snabbt i pilens riktning. Tryck R för att rotera.',
+    description: 'Transporterar varor snabbt i pilens riktning. Tryck R för att rotera. Håll Vänster Shift för svängt band (Höger → Vänster) eller Höger Shift (Vänster → Höger).',
   },
   conveyor_belt_ltr: {
     name: 'Svängt transportband (Vänster → Höger)',

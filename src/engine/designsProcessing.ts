@@ -435,43 +435,162 @@ export function drawProcessingOrManufacturing(d: BuildingDesignContext): number 
     }
 
     case 'electronics_factory': {
-      // 3x2 Clean-Room Silicon & PCB Plant: Sealed glass/steel cleanroom + HEPA filter banks + nitrogen tank + roof bus
-      drawPadBase('#293E38', '#466B61');
-      const main = drawLocalBox(-1.32, -0.82, 0.72, 0.82, 0, 17, '#4E7A6D', '#345249', '#253B34', 'glass', outline);
-      drawLocalBox(-1.18, -0.68, 0.58, 0.68, 17, 3.5, '#688F83', '#46635B', '#314741', 'metal');
+      // 3x2 Cutaway Clean-Room Electronic Factory: warm concrete hull, front loading vestibule,
+      // covered HVAC roof wing with 3 vents, terracotta parapet trim, and open assembly bay with PCBs + orange robotic arms
+      drawPadBase('#4B4843', '#7A7266');
 
-      // 3 spinning clean-room HEPA condenser fans on roof
-      drawLocalVentFan(-0.82, 0, 20.8, 4.2, '#242E38', '#86B88A');
-      drawLocalVentFan(-0.22, 0, 20.8, 4.2, '#242E38', '#86B88A');
-      drawLocalVentFan(0.36, 0, 20.8, 4.2, '#242E38', '#86B88A');
+      // Main lower concrete industrial hall
+      const hull = drawLocalBox(-1.32, -0.82, 1.32, 0.82, 0, 12.5, '#C8BCA8', '#B5A892', '#8D816E', 'stone', outline);
 
-      // Cryogenic nitrogen / chemical feed tanks on right yard
-      const tA = drawCylinderAt(1.06, -0.44, 0, 5.5, 3.0, 20, '#8FA2B0', '#DCE6ED', 3);
-      const tB = drawCylinderAt(1.06, 0.38, 0, 5.5, 3.0, 17, '#648C82', '#9ED1C4', 2);
-      drawLocalPipe(
-        [
-          [0.58, -0.44, 15],
-          [1.06, -0.44, 15],
-          [1.06, 0.38, 14],
-        ],
-        2.0,
-        '#86B88A',
-        '#C2E8C5'
-      );
+      // Front-left loading dock vestibule & dark bay door + exterior vents/windows/pipes (drawn on front faces)
+      const hullCenterDepth = isoPt(0, 0, 0).depth;
+      const frontSideU = isoPt(0, 0.82, 0).depth >= hullCenterDepth;
+      const frontSideV = isoPt(1.32, 0, 0).depth >= hullCenterDepth;
 
-      // Precision alignment pulse strip along facade
-      if (showParticles) {
-        const sA = isoPt(-1.1, 0.83, 12);
-        const sB = isoPt(0.5, 0.83, 12);
-        ctx.strokeStyle = '#86B88A';
-        ctx.lineWidth = Math.max(1.3, 1.8 * z);
-        ctx.beginPath();
-        ctx.moveTo(sA.x, sA.y);
-        ctx.lineTo(sB.x, sB.y);
-        ctx.stroke();
+      if (frontSideU) {
+        // Loading bay portico on front-left wall
+        drawLocalBox(-1.08, 0.72, -0.44, 0.96, 0, 9.8, '#D2C4AC', '#B5A68E', '#8F806B', 'stone', outline);
+        d.drawLocalWallPanel(-0.98, 0.965, -0.54, 0.965, 0.2, 7.6, '#1E2228', '#4A4338');
+        // Status panel & windows along lower hull
+        d.drawLocalWallPanel(-0.34, 0.825, -0.26, 0.825, 3.0, 5.4, running ? '#5EE084' : '#C95A49', '#25292E');
+        for (const wu of [-0.08, 0.24, 0.68, 0.96]) {
+          d.drawLocalWallPanel(wu - 0.10, 0.825, wu + 0.10, 0.825, 7.2, 10.2, running ? '#76A9C9' : '#435361', '#2B3036');
+        }
+        // Wall louver vent box & vertical exterior pipes
+        drawLocalBox(0.32, 0.82, 0.56, 0.90, 4.0, 5.2, '#99A3AD', '#7B858F', '#5E666E', 'metal');
+        for (const pu of [-0.18, 0.12, 1.16]) {
+          drawLocalPipe(
+            [
+              [pu, 0.86, 0],
+              [pu, 0.86, 12.2],
+            ],
+            1.4,
+            '#7C8794'
+          );
+        }
+      } else {
+        // Opposite wall (v = -0.82) windows/pipes when rotated 180 deg
+        for (const wu of [-0.90, -0.50, 0.10, 0.65]) {
+          d.drawLocalWallPanel(wu - 0.10, -0.825, wu + 0.10, -0.825, 7.2, 10.2, running ? '#76A9C9' : '#435361', '#2B3036');
+        }
       }
 
-      return Math.min(main.topY, tA.y - 23 * z, tB.y - 20 * z) - 6 * z;
+      if (frontSideV) {
+        drawLocalBox(1.32, -0.45, 1.40, -0.05, 0, 7.5, '#99A3AD', '#7B858F', '#5E666E', 'metal');
+        for (const wv of [0.15, 0.48]) {
+          d.drawLocalWallPanel(1.325, wv - 0.12, 1.325, wv + 0.12, 7.2, 10.2, running ? '#76A9C9' : '#435361', '#2B3036');
+        }
+      } else {
+        drawLocalBox(-1.40, -0.35, -1.32, 0.25, 0, 8.5, '#99A3AD', '#7B858F', '#5E666E', 'metal');
+      }
+
+      // Upper section: Left enclosed HVAC roof wing vs Right cutaway cleanroom assembly bay
+      const interiorDepth = isoPt(0.45, 0, 12.5).depth;
+
+      // Dark slate cleanroom floor inside cutaway bay
+      drawLocalPoly(
+        [isoPt(-0.44, -0.80, 12.6), isoPt(1.30, -0.80, 12.6), isoPt(1.30, 0.80, 12.6), isoPt(-0.44, 0.80, 12.6)],
+        '#46505C',
+        '#252B33',
+        0.9
+      );
+
+      const drawParapetWall = (u0: number, v0: number, u1: number, v1: number, tall: boolean) => {
+        const h = tall ? 8.0 : 2.6;
+        drawLocalBox(u0, v0, u1, v1, 12.5, h, '#99A2AD', '#7B8591', '#5B646E', 'metal', outline);
+        drawLocalBox(u0 - 0.01, v0 - 0.01, u1 + 0.01, v1 + 0.01, 12.5 + h, 1.5, '#E08A52', '#BA6836', '#8C4B24', 'metal');
+      };
+
+      const parapetDefs = [
+        { u0: -0.44, v0: -0.82, u1: 1.32, v1: -0.68, depth: isoPt(0.44, -0.75, 12.5).depth },
+        { u0: 1.18, v0: -0.82, u1: 1.32, v1: 0.82, depth: isoPt(1.25, 0, 12.5).depth },
+        { u0: -0.44, v0: 0.68, u1: 1.32, v1: 0.82, depth: isoPt(0.44, 0.75, 12.5).depth },
+      ];
+      const backWalls = parapetDefs.filter((w) => w.depth < interiorDepth).sort((a, c) => a.depth - c.depth);
+      const frontWalls = parapetDefs.filter((w) => w.depth >= interiorDepth).sort((a, c) => a.depth - c.depth);
+
+      // Left HVAC roof wing & right cleanroom contents sorted properly
+      const drawLeftRoofWing = (): number => {
+        const roofWing = drawLocalBox(-1.32, -0.82, -0.42, 0.82, 12.5, 8.0, '#9DA6B0', '#B5A892', '#7D7260', 'metal', outline);
+        // Terracotta parapet collar around the 4 roof edges
+        drawLocalBox(-1.34, -0.84, -0.40, -0.70, 20.5, 1.5, '#E08A52', '#BA6836', '#8C4B24', 'metal');
+        drawLocalBox(-1.34, 0.68, -0.40, 0.84, 20.5, 1.5, '#E08A52', '#BA6836', '#8C4B24', 'metal');
+        drawLocalBox(-1.34, -0.84, -1.20, 0.84, 20.5, 1.5, '#E08A52', '#BA6836', '#8C4B24', 'metal');
+        drawLocalBox(-0.54, -0.84, -0.40, 0.84, 20.5, 1.5, '#E08A52', '#BA6836', '#8C4B24', 'metal');
+        // 3 rooftop HVAC vent fans
+        drawLocalVentFan(-0.92, -0.34, 20.7, 3.8, '#4F5A66', '#B8C2CC');
+        drawLocalVentFan(-0.88, 0.24, 20.7, 3.8, '#4F5A66', '#B8C2CC');
+        drawLocalVentFan(-0.68, -0.06, 20.7, 3.2, '#4F5A66', '#B8C2CC');
+        return roofWing.topY - 2 * z;
+      };
+
+      const drawCleanroomInterior = () => {
+        // Interior wall control cabinet
+        drawLocalBox(-0.36, -0.58, -0.22, 0.10, 12.6, 6.2, '#5F6D7A', '#444F59', '#323A42', 'metal');
+        // Two PCB assembly benches + articulated orange robotic arms, sorted back-to-front
+        const stations = [
+          { bu: 0.04, bv: -0.18, phase: 0 },
+          { bu: 0.68, bv: 0.14, phase: 2.1 },
+        ].sort((a, c) => isoPt(a.bu, a.bv, 12.6).depth - isoPt(c.bu, c.bv, 12.6).depth);
+
+        for (const st of stations) {
+          // Workbench base
+          drawLocalBox(st.bu - 0.22, st.bv - 0.18, st.bu + 0.22, st.bv + 0.18, 12.6, 2.2, '#343D47', '#252C34', '#1B2026', 'metal');
+          // Glowing green PCB board on top of bench
+          drawLocalBox(st.bu - 0.16, st.bv - 0.12, st.bu + 0.16, st.bv + 0.12, 14.8, 0.6, '#38BF68', '#227D42', '#195E31', 'none');
+          // Tiny gold IC chips on PCB
+          drawLocalBox(st.bu - 0.05, st.bv - 0.05, st.bu + 0.05, st.bv + 0.05, 15.4, 0.5, '#F2C94C', '#C49A34', '#947222', 'none');
+
+          // Articulated orange robotic arm mounted beside the bench
+          const shoulder = isoPt(st.bu - 0.18, st.bv - 0.24, 15.2);
+          const sway = animRunning ? Math.sin(timeSec * 3.2 + st.phase) * 3.8 * z : Math.cos(st.phase) * 1.5 * z;
+          const bob = animRunning ? Math.cos(timeSec * 6.4 + st.phase) * 1.3 * z : 0;
+          const elbow = { x: shoulder.x + sway * 0.4, y: shoulder.y - 7.5 * z + bob * 0.5 };
+          const wrist = isoPt(st.bu + 0.02, st.bv, 16.4);
+          const tipX = wrist.x + sway * 0.5;
+          const tipY = wrist.y + bob;
+
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.strokeStyle = '#1E1A18';
+          ctx.lineWidth = Math.max(2.3, 3.4 * z);
+          ctx.beginPath();
+          ctx.moveTo(shoulder.x, shoulder.y);
+          ctx.lineTo(elbow.x, elbow.y);
+          ctx.lineTo(tipX, tipY);
+          ctx.stroke();
+
+          ctx.strokeStyle = '#E08A52';
+          ctx.lineWidth = Math.max(1.4, 2.1 * z);
+          ctx.beginPath();
+          ctx.moveTo(shoulder.x, shoulder.y);
+          ctx.lineTo(elbow.x, elbow.y);
+          ctx.lineTo(tipX, tipY);
+          ctx.stroke();
+
+          ctx.fillStyle = '#F2C94C';
+          ctx.beginPath();
+          ctx.arc(elbow.x, elbow.y, 1.3 * z, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.lineCap = 'butt';
+          ctx.lineJoin = 'miter';
+        }
+      };
+
+      const leftWingDepth = isoPt(-0.87, 0, 12.5).depth;
+      let topY = hull.topY;
+
+      for (const w of backWalls) drawParapetWall(w.u0, w.v0, w.u1, w.v1, true);
+      if (leftWingDepth < interiorDepth) {
+        topY = Math.min(topY, drawLeftRoofWing());
+        drawCleanroomInterior();
+      } else {
+        drawCleanroomInterior();
+        topY = Math.min(topY, drawLeftRoofWing());
+      }
+      for (const w of frontWalls) drawParapetWall(w.u0, w.v0, w.u1, w.v1, false);
+
+      return topY - 6 * z;
     }
 
     case 'vehicle_factory': {

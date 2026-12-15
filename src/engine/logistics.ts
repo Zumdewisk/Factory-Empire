@@ -597,6 +597,8 @@ export function canAcceptItem(
   return false;
 }
 
+let nextBeltItemUid = 1;
+
 export function insertItemIntoBuilding(
   b: BuildingInstance,
   itemId: ItemId,
@@ -608,7 +610,7 @@ export function insertItemIntoBuilding(
 
   if (def.isBelt) {
     b.beltItems.push({
-      id: `ci_${tick}_${Math.random().toString(36).slice(2, 6)}`,
+      id: `ci_${tick}_${nextBeltItemUid++}`,
       itemId,
       progress: 0.02,
       laneOffset: 0,
@@ -949,17 +951,21 @@ export function stepBuildingTransfers(
     if (!def) continue;
     const radius = b.defId === 'distribution_center' ? def.serviceRadius || 10 : 1.8;
     const maxDist = radius + 1.2;
+    const maxDistSq = maxDist * maxDist;
 
     for (const other of nonInfra) {
       if (other.id === b.id) continue;
       const oDef = BUILDINGS[other.defId];
       if (!oDef) continue;
 
-      const dist = Math.hypot(other.x - b.x, other.y - b.y);
-      if (dist > maxDist) continue;
+      const dx = other.x - b.x;
+      const dy = other.y - b.y;
+      const distSq = dx * dx + dy * dy;
+      if (distSq > maxDistSq) continue;
 
-      if (dist <= 2.6 && oDef.category !== 'storage' && oDef.category !== 'commercial') {
-        for (const key of Object.keys(other.outputInventory) as ItemId[]) {
+      if (distSq <= 6.76 && oDef.category !== 'storage' && oDef.category !== 'commercial') {
+        for (const rawKey in other.outputInventory) {
+          const key = rawKey as ItemId;
           const qty = other.outputInventory[key] || 0;
           if (qty > 0 && canAcceptItem(b, key)) {
             const move = Math.min(qty, 2);
@@ -984,7 +990,7 @@ export function stepBuildingTransfers(
             movedCount++;
           }
         }
-      } else if (dist <= 2.8 && other.recipeId) {
+      } else if (distSq <= 7.84 && other.recipeId) {
         const rec = RECIPE_MAP[other.recipeId];
         if (rec) {
           for (const inp of rec.inputs) {
@@ -1035,7 +1041,16 @@ export function stepBeltsMotion(
       (def.beltSpeed || 1.4) * (topo.isCurve ? CURVE_ARC_SPEED_FACTOR : 1) * dtSec;
     const itemGap = topo.isCurve ? CURVE_MIN_ITEM_GAP : MIN_ITEM_GAP;
     if (len > 1) {
-      b.beltItems.sort((a, c) => c.progress - a.progress);
+      let sorted = true;
+      for (let i = 1; i < len; i++) {
+        if (b.beltItems[i].progress > b.beltItems[i - 1].progress) {
+          sorted = false;
+          break;
+        }
+      }
+      if (!sorted) {
+        b.beltItems.sort((a, c) => c.progress - a.progress);
+      }
     }
 
     for (let i = 0; i < len; i++) {

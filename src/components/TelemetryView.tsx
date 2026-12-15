@@ -18,15 +18,15 @@ interface TelemetryChartProps {
 }
 
 const TelemetryChart = React.memo<TelemetryChartProps>(({ title, stroke, unit, poly, latest }) => (
-  <div className="bg-[#1D252D] border border-[#35414B] rounded-sm p-4 space-y-2">
+  <div className="bg-[#2f201a] border border-[#6e574e] rounded-sm p-4 space-y-2">
     <div className="flex items-center justify-between text-xs">
-      <span className="font-medium text-[#E5E9EC]">{title}</span>
+      <span className="font-medium text-[#f6e7cb]">{title}</span>
       <span className="font-mono-num font-semibold" style={{ color: stroke }}>
         {Math.round(latest)} {unit}
       </span>
     </div>
     <svg viewBox="0 0 360 95" className="w-full h-24">
-      <line x1="0" y1="90" x2="360" y2="90" stroke="#35414B" strokeWidth="1" />
+      <line x1="0" y1="90" x2="360" y2="90" stroke="#6e574e" strokeWidth="1" />
       {poly && <polyline fill="none" stroke={stroke} strokeWidth="1.75" points={poly} />}
     </svg>
   </div>
@@ -86,18 +86,18 @@ export const TelemetryView: React.FC<TelemetryViewProps> = ({ state }) => {
   }, [simHalfSec, producedKeyCount]);
 
   return (
-    <div className="h-full w-full overflow-y-auto bg-[#101419] p-5 md:p-6">
+    <div className="h-full w-full overflow-y-auto bg-[#18110e] p-5 md:p-6">
       <div className="max-w-7xl mx-auto space-y-5">
-        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#35414B] pb-4">
+        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#6e574e] pb-4">
           <div>
-            <div className="font-mono-num text-[11px] uppercase tracking-wider text-[#687580]">
+            <div className="font-mono-num text-[11px] uppercase tracking-wider text-[#937a65]">
               {t('telKicker')}
             </div>
-            <h1 className="font-tech text-xl font-semibold text-[#E5E9EC] mt-0.5">
+            <h1 className="font-stencil text-xl font-bold tracking-wider uppercase text-[#f2b632] mt-0.5">
               {t('telTitle')}
             </h1>
           </div>
-          <div className="flex items-center border border-[#35414B] rounded-sm overflow-hidden text-xs font-mono-num">
+          <div className="flex items-center border border-[#6e574e] rounded-sm overflow-hidden text-xs font-mono-num">
             {[
               { sec: 300, label: '5m' },
               { sec: 1800, label: '30m' },
@@ -109,8 +109,8 @@ export const TelemetryView: React.FC<TelemetryViewProps> = ({ state }) => {
                 onClick={() => setRangeSec(r.sec)}
                 className={`px-2.5 py-1 cursor-pointer ${
                   rangeSec === r.sec
-                    ? 'bg-[#242E38] text-[#86B88A] font-semibold'
-                    : 'bg-[#171D24] text-[#9BA6AF] hover:text-[#E5E9EC]'
+                    ? 'bg-[#3e2d26] text-[#f2b632] font-semibold'
+                    : 'bg-[#251b17] text-[#c6b092] hover:text-[#f6e7cb]'
                 }`}
               >
                 {r.label}
@@ -120,42 +120,42 @@ export const TelemetryView: React.FC<TelemetryViewProps> = ({ state }) => {
         </div>
 
         {/* KPI Bar */}
-        <div className="bg-[#1D252D] border border-[#35414B] rounded-sm grid grid-cols-2 md:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-[#35414B] text-xs">
+        <div className="bg-[#2f201a] border border-[#6e574e] rounded-sm grid grid-cols-2 md:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-[#6e574e] text-xs">
           <div className="p-3.5">
-            <div className="text-[#9BA6AF]">{t('logisticsThroughput')}</div>
-            <div className="font-mono-num text-base font-semibold text-[#86B88A] mt-0.5">
+            <div className="text-[#c6b092]">{t('logisticsThroughput')}</div>
+            <div className="font-mono-num text-base font-semibold text-[#9ac96b] mt-0.5">
               {state.logistics.itemsMovedPerMin}/min
             </div>
-            <div className="text-[11px] font-mono-num text-[#687580] mt-0.5">
+            <div className="text-[11px] font-mono-num text-[#937a65] mt-0.5">
               {state.logistics.activeBelts} {t('belts')} · {state.logistics.blockedBelts}{' '}
               {t('blocked')}
             </div>
           </div>
           <div className="p-3.5">
-            <div className="text-[#9BA6AF]">{t('workforceUtil')}</div>
-            <div className="font-mono-num text-base font-semibold text-[#E5E9EC] mt-0.5">
+            <div className="text-[#c6b092]">{t('workforceUtil')}</div>
+            <div className="font-mono-num text-base font-semibold text-[#f6e7cb] mt-0.5">
               {Math.floor(state.population.employed)} / {state.population.jobsAvailable} {t('jobs')}
             </div>
-            <div className="text-[11px] font-mono-num text-[#687580] mt-0.5">
+            <div className="text-[11px] font-mono-num text-[#937a65] mt-0.5">
               {Math.floor(state.population.unemployed)} {t('unemployed')}
             </div>
           </div>
           <div className="p-3.5">
-            <div className="text-[#9BA6AF]">{t('citizenSatisfaction')}</div>
-            <div className="font-mono-num text-base font-semibold text-[#78A987] mt-0.5">
+            <div className="text-[#c6b092]">{t('citizenSatisfaction')}</div>
+            <div className="font-mono-num text-base font-semibold text-[#9ac96b] mt-0.5">
               {Math.round(state.population.happiness)}%
             </div>
-            <div className="text-[11px] font-mono-num text-[#687580] mt-0.5">
+            <div className="text-[11px] font-mono-num text-[#937a65] mt-0.5">
               {t('foodSupply')} {Math.round(state.population.foodSatisfaction)}% · {t('water')}{' '}
               {Math.round(state.population.waterSatisfaction)}%
             </div>
           </div>
           <div className="p-3.5">
-            <div className="text-[#9BA6AF]">{t('haltedFacilities')}</div>
-            <div className="font-mono-num text-base font-semibold text-[#C49A57] mt-0.5">
+            <div className="text-[#c6b092]">{t('haltedFacilities')}</div>
+            <div className="font-mono-num text-base font-semibold text-[#e4a124] mt-0.5">
               {state.logistics.unconnectedBuildings}
             </div>
-            <div className="text-[11px] font-mono-num text-[#687580] mt-0.5">
+            <div className="text-[11px] font-mono-num text-[#937a65] mt-0.5">
               {t('avgTransit')} {state.logistics.avgTransitSec}s
             </div>
           </div>
@@ -165,28 +165,28 @@ export const TelemetryView: React.FC<TelemetryViewProps> = ({ state }) => {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <TelemetryChart
             title={t('treasuryChart')}
-            stroke="#C49A57"
+            stroke="#f2b632"
             unit="$"
             poly={charts.money.poly}
             latest={charts.money.latest}
           />
           <TelemetryChart
             title={t('populationChart')}
-            stroke="#86B88A"
+            stroke="#9ac96b"
             unit="res"
             poly={charts.population.poly}
             latest={charts.population.latest}
           />
           <TelemetryChart
             title={t('conveyorChart')}
-            stroke="#9BA6AF"
+            stroke="#c6b092"
             unit="/min"
             poly={charts.conveyor.poly}
             latest={charts.conveyor.latest}
           />
           <TelemetryChart
             title={t('powerOutput')}
-            stroke="#78A987"
+            stroke="#e4a124"
             unit="MW"
             poly={charts.power.poly}
             latest={charts.power.latest}
@@ -194,21 +194,21 @@ export const TelemetryView: React.FC<TelemetryViewProps> = ({ state }) => {
         </div>
 
         {/* Lifetime Production Table */}
-        <div className="bg-[#1D252D] border border-[#35414B] rounded-sm p-4">
-          <h2 className="font-tech text-sm font-semibold text-[#E5E9EC] mb-3 border-b border-[#35414B] pb-2">
+        <div className="bg-[#2f201a] border border-[#6e574e] rounded-sm p-4">
+          <h2 className="font-tech text-sm font-semibold text-[#f6e7cb] mb-3 border-b border-[#6e574e] pb-2">
             {t('lifetimeVolume')}
           </h2>
           {producedEntries.length === 0 ? (
-            <p className="text-xs text-[#687580]">{t('noItemsProduced')}</p>
+            <p className="text-xs text-[#937a65]">{t('noItemsProduced')}</p>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 text-xs">
               {producedEntries.map((id) => (
                 <div
                   key={id}
-                  className="flex items-center justify-between bg-[#171D24] border border-[#35414B] rounded-sm px-2.5 py-1.5"
+                  className="flex items-center justify-between bg-[#251b17] border border-[#6e574e] rounded-sm px-2.5 py-1.5"
                 >
-                  <span className="truncate text-[#E5E9EC]">{getItemName(id, lang)}</span>
-                  <span className="font-mono-num text-[#C49A57]">
+                  <span className="truncate text-[#f6e7cb]">{getItemName(id, lang)}</span>
+                  <span className="font-mono-num text-[#e4a124]">
                     {state.producedLifetime[id]}
                   </span>
                 </div>

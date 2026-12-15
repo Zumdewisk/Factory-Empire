@@ -81,9 +81,10 @@ export function updateUtilityGrids(state: GameState): void {
     for (let j = 0; j < powerNodes.length; j++) {
       if (energizedIds.has(powerNodes[j].b.id)) continue;
       const c2 = centers[j];
-      const dist = Math.hypot(c1.cx - c2.cx, c1.cy - c2.cy);
+      const dx = c1.cx - c2.cx;
+      const dy = c1.cy - c2.cy;
       const reach = Math.max(node.radius, powerNodes[j].radius) + 1.5;
-      if (dist <= reach) {
+      if (dx * dx + dy * dy <= reach * reach) {
         energizedIds.add(powerNodes[j].b.id);
         queue.push(j);
       }
@@ -107,8 +108,10 @@ export function updateUtilityGrids(state: GameState): void {
     const bc = buildingCenter(b);
     let connected = false;
     for (const en of energizedNodes) {
-      const dist = Math.hypot(bc.cx - en.c.cx, bc.cy - en.c.cy);
-      if (dist <= en.n.radius + 0.5) {
+      const dx = bc.cx - en.c.cx;
+      const dy = bc.cy - en.c.cy;
+      const rad = en.n.radius + 0.5;
+      if (dx * dx + dy * dy <= rad * rad) {
         connected = true;
         break;
       }
@@ -165,12 +168,13 @@ export function updateUtilityGrids(state: GameState): void {
     for (let j = 0; j < waterNodes.length; j++) {
       if (wetIds.has(waterNodes[j].b.id)) continue;
       const c2 = wCenters[j];
-      const dist = Math.hypot(c1.cx - c2.cx, c1.cy - c2.cy);
+      const dx = c1.cx - c2.cx;
+      const dy = c1.cy - c2.cy;
       // Pipes connect directly orthogonally (dist <= 2) or to towers within radius
       const reach = node.b.defId === 'water_pipe' && waterNodes[j].b.defId === 'water_pipe'
         ? 1.6
         : Math.max(node.radius, waterNodes[j].radius);
-      if (dist <= reach) {
+      if (dx * dx + dy * dy <= reach * reach) {
         wetIds.add(waterNodes[j].b.id);
         wQueue.push(j);
       }
@@ -193,9 +197,10 @@ export function updateUtilityGrids(state: GameState): void {
     const bc = buildingCenter(b);
     let connected = false;
     for (const wn of wetNodes) {
-      const dist = Math.hypot(bc.cx - wn.c.cx, bc.cy - wn.c.cy);
+      const dx = bc.cx - wn.c.cx;
+      const dy = bc.cy - wn.c.cy;
       const rad = wn.n.b.defId === 'water_pipe' ? 2.6 : wn.n.radius + 0.5;
-      if (dist <= rad) {
+      if (dx * dx + dy * dy <= rad * rad) {
         connected = true;
         break;
       }

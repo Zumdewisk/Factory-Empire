@@ -74,6 +74,7 @@ export interface LayoutCacheEntry {
   beltForwardTarget: Map<string, BuildingInstance | null>;
   railTunnelConn: Map<string, RailTunnelConnection | null>;
   railStationForTunnel: Map<string, BuildingInstance | null>;
+  householdFoodStores: Map<string, BuildingInstance[]>;
 }
 
 const layoutRevisionMap = new WeakMap<GameState, number>();
@@ -163,6 +164,7 @@ export function getLayoutCache(state: GameState): LayoutCacheEntry {
     beltForwardTarget: new Map(),
     railTunnelConn: new Map(),
     railStationForTunnel: new Map(),
+    householdFoodStores: new Map(),
   };
 
   layoutCacheMap.set(state, entry);

@@ -106,6 +106,11 @@ class FastMinHeap {
   }
 }
 
+let astarCapacity = 0;
+let astarGScore = new Float32Array(0);
+let astarCameFrom = new Int32Array(0);
+let astarClosed = new Uint8Array(0);
+
 /**
  * Calculates the mathematically fastest route from start to goal.
  * Because roads provide a +50% movement speed bonus, each road tile requires 33.3% less
@@ -138,11 +143,18 @@ export function findFastestCourierRoute(
   }
 
   const totalCells = w * h;
-  const gScore = new Float32Array(totalCells);
-  gScore.fill(Infinity);
-  const cameFrom = new Int32Array(totalCells);
-  cameFrom.fill(-1);
-  const closed = new Uint8Array(totalCells);
+  if (astarCapacity < totalCells) {
+    astarCapacity = totalCells;
+    astarGScore = new Float32Array(totalCells);
+    astarCameFrom = new Int32Array(totalCells);
+    astarClosed = new Uint8Array(totalCells);
+  }
+  const gScore = astarGScore;
+  const cameFrom = astarCameFrom;
+  const closed = astarClosed;
+  gScore.fill(Infinity, 0, totalCells);
+  cameFrom.fill(-1, 0, totalCells);
+  closed.fill(0, 0, totalCells);
 
   const startIdx = sY * w + sX;
   const goalIdx = gY * w + gX;
@@ -277,7 +289,7 @@ export function findFastestCourierRoute(
   const pathTiles: Array<{ x: number; y: number }> = [];
   let curr = bestNodeIdx;
   while (curr !== -1) {
-    pathTiles.push({ x: (curr % w) + 0.5, y: Math.floor(curr / w) + 0.5 });
+    pathTiles.push({ x: curr % w, y: Math.floor(curr / w) });
     if (curr === startIdx) break;
     curr = cameFrom[curr];
   }
@@ -424,12 +436,14 @@ function hasAutomatedRoute(
 
   const sourceDef = BUILDINGS[source.defId];
   const destinationDef = BUILDINGS[destination.defId];
-  const distance = Math.hypot(source.x - destination.x, source.y - destination.y);
+  const dx = source.x - destination.x;
+  const dy = source.y - destination.y;
+  const distSq = dx * dx + dy * dy;
   if (sourceDef?.category === 'storage' && canAcceptItem(destination, itemId)) {
-    if (destinationDef?.category === 'commercial' && distance <= 3) return true;
+    if (destinationDef?.category === 'commercial' && distSq <= 9) return true;
     if (
       destination.recipeId &&
-      distance <= 2.8 &&
+      distSq <= 7.84 &&
       RECIPE_MAP[destination.recipeId]?.inputs.some((input) => input.itemId === itemId)
     ) {
       return true;
@@ -450,7 +464,10 @@ function countBeltItemsInTransit(
 ): number {
   let count = 0;
   for (const belt of getLayoutCache(state).belts) {
-    const itemCount = belt.beltItems.filter((item) => item.itemId === itemId).length;
+    let itemCount = 0;
+    for (let i = 0; i < belt.beltItems.length; i++) {
+      if (belt.beltItems[i].itemId === itemId) itemCount++;
+    }
     if (itemCount > 0 && isBeltPathToBuilding(state, belt, destination, itemId)) {
       count += itemCount;
     }
@@ -516,10 +533,10 @@ function findBestCourierTask(
     const def = BUILDINGS[b.defId];
     if (!def) return 0;
     const capacity = b.storageLimit || def.storageCapacity;
-    const stored = Object.values(b.storageInventory).reduce(
-      (total, amount) => total + (amount || 0),
-      0
-    );
+    let stored = 0;
+    for (const k in b.storageInventory) {
+      stored += b.storageInventory[k as ItemId] || 0;
+    }
     return Math.max(0, capacity - stored - (reservedDeliveryTotal[b.id] || 0));
   };
 
@@ -609,6 +626,8 @@ function findBestCourierTask(
 
   let best: TransportTask | null = null;
 
+  const maxCourierDistSq = MAX_COURIER_DISTANCE * MAX_COURIER_DISTANCE;
+
   // Gather candidate sources with available simple items
   for (const src of buildings) {
     if (unreachableSources.has(src.id)) continue;
@@ -617,10 +636,14 @@ function findBestCourierTask(
     const srcDef = BUILDINGS[src.defId];
     if (!srcDef) continue;
     const srcCenter = getBuildingCenter(src);
-    const walkToSrc = Math.hypot(srcCenter.cx - originX, srcCenter.cy - originY);
-    if (walkToSrc > MAX_COURIER_DISTANCE) continue;
+    const wdx = srcCenter.cx - originX;
+    const wdy = srcCenter.cy - originY;
+    const walkSq = wdx * wdx + wdy * wdy;
+    if (walkSq > maxCourierDistSq) continue;
+    const walkToSrc = Math.sqrt(walkSq);
 
-    for (const key of Object.keys(srcInv) as ItemId[]) {
+    for (const rawKey in srcInv) {
+      const key = rawKey as ItemId;
       if (!SIMPLE_COURIER_ITEMS.has(key)) continue;
       const avail = (srcInv[key] || 0) - (reservedPickup[`${src.id}__${key}`] || 0);
       if (avail <= 0) continue;
@@ -637,8 +660,11 @@ function findBestCourierTask(
         if (BUILDINGS[n.b.defId]?.category === 'storage' && avail < 2) continue;
 
         const dstCenter = getBuildingCenter(n.b);
-        const carryDist = Math.hypot(dstCenter.cx - srcCenter.cx, dstCenter.cy - srcCenter.cy);
-        if (carryDist > MAX_COURIER_DISTANCE) continue;
+        const cdx = dstCenter.cx - srcCenter.cx;
+        const cdy = dstCenter.cy - srcCenter.cy;
+        const carrySq = cdx * cdx + cdy * cdy;
+        if (carrySq > maxCourierDistSq) continue;
+        const carryDist = Math.sqrt(carrySq);
 
         const qty = Math.min(2, remainingNeed, avail);
         const score =
@@ -740,7 +766,7 @@ export function stepCouriers(
     if (c.path && c.path.length >= 2 && c.pathIdx !== undefined) {
       const pCur = c.path[c.pathIdx];
       const pNext = c.path[c.pathIdx + 1];
-      const curTile = getTile(state, Math.round(pNext.x - 0.5), Math.round(pNext.y - 0.5));
+      const curTile = getTile(state, Math.round(pNext.x), Math.round(pNext.y));
       const curBuilding = curTile?.buildingId ? state.buildings[curTile.buildingId] : null;
       const curBuildingDef = curBuilding ? BUILDINGS[curBuilding.defId] : null;
       if (

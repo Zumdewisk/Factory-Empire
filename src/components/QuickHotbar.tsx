@@ -27,7 +27,7 @@ export const QuickHotbar: React.FC<QuickHotbarProps> = ({
 
   return (
     <div
-      className="hidden sm:flex items-center bg-[#171D24]/95 border border-[#35414B] rounded-sm p-1 gap-1 shadow-xl z-20 select-none backdrop-blur-xs"
+      className="hidden sm:flex items-center bg-[#251b17]/95 border-2 border-[#6e574e] rounded-sm p-1 gap-1 shadow-xl z-20 select-none backdrop-blur-xs"
       title={t('hotbarLabel')}
     >
       {normalized.map((defId, idx) => {
@@ -54,29 +54,29 @@ export const QuickHotbar: React.FC<QuickHotbarProps> = ({
               }
               className={`w-12 h-10 rounded-sm border flex flex-col items-center justify-center px-1 transition-colors ${
                 !def
-                  ? 'bg-[#101419]/60 border-[#35414B]/40 text-[#687580]/50 cursor-default'
+                  ? 'bg-[#18110e]/60 border-[#6e574e]/40 text-[#937a65]/50 cursor-default'
                   : !unlocked
-                  ? 'bg-[#101419]/80 border-[#35414B]/50 text-[#687580] opacity-55 cursor-not-allowed'
+                  ? 'bg-[#18110e]/80 border-[#6e574e]/50 text-[#937a65] opacity-55 cursor-not-allowed'
                   : active
-                  ? 'bg-[#242E38] border-[#86B88A] text-[#E5E9EC] cursor-pointer'
-                  : 'bg-[#1D252D] border-[#35414B] text-[#E5E9EC] hover:border-[#86B88A]/60 hover:bg-[#242E38] cursor-pointer'
+                  ? 'bg-[#3e2d26] border-[#f2b632] text-[#f6e7cb] cursor-pointer'
+                  : 'bg-[#2f201a] border-[#6e574e] text-[#f6e7cb] hover:border-[#f2b632]/70 hover:bg-[#3e2d26] cursor-pointer'
               }`}
             >
-              <span className="absolute top-0.5 left-1 font-mono-num text-[9px] text-[#687580] leading-none">
+              <span className="absolute top-0.5 left-1 font-mono-num text-[9px] text-[#937a65] leading-none">
                 {idx + 1}
               </span>
               {def ? (
                 <>
                   <span
-                    className="w-2.5 h-2.5 border border-[#101419] mt-1 shrink-0"
+                    className="w-2.5 h-2.5 border border-[#18110e] mt-1 shrink-0"
                     style={{ backgroundColor: def.roofColor }}
                   />
-                  <span className="text-[9px] leading-tight text-[#9BA6AF] truncate w-full text-center mt-0.5">
+                  <span className="text-[9px] leading-tight text-[#c6b092] truncate w-full text-center mt-0.5">
                     {label}
                   </span>
                 </>
               ) : (
-                <span className="text-[9px] font-mono-num text-[#687580]/40">—</span>
+                <span className="text-[9px] font-mono-num text-[#937a65]/40">—</span>
               )}
             </button>
             {def && onClearSlot && (
@@ -86,7 +86,7 @@ export const QuickHotbar: React.FC<QuickHotbarProps> = ({
                   onClearSlot(idx);
                 }}
                 title={t('unpinHotbar')}
-                className="hidden group-hover:flex absolute -top-1 -right-1 w-3.5 h-3.5 rounded-sm bg-[#171D24] border border-[#35414B] text-[#9BA6AF] hover:text-[#C46F65] items-center justify-center cursor-pointer"
+                className="hidden group-hover:flex absolute -top-1 -right-1 w-3.5 h-3.5 rounded-sm bg-[#251b17] border border-[#6e574e] text-[#c6b092] hover:text-[#d9624d] items-center justify-center cursor-pointer"
               >
                 <X className="w-2.5 h-2.5" />
               </button>

@@ -45,34 +45,34 @@ const MarketItemRow = React.memo<MarketItemRowProps>(
     const deltaPct = Math.round(((currentPrice - item.basePrice) / item.basePrice) * 100);
     const retailerNames = getStoreRetailerNames(item.id, lang);
     return (
-      <tr className="hover:bg-[#242E38]/50">
+      <tr className="hover:bg-[#3e2d26]/50">
         <td className="py-2 px-3">
           <div className="flex items-center gap-2">
             <ItemIcon itemId={item.id} size={18} className="shrink-0" />
-            <span className="font-medium text-[#E5E9EC]">
+            <span className="font-medium text-[#f6e7cb]">
               {getItemName(item.id, lang)}
             </span>
           </div>
         </td>
         <td className="py-2 px-3 font-mono-num">
-          <span className="text-[#C49A57]">
+          <span className="text-[#e4a124]">
             ${currentPrice >= 100 ? Math.round(currentPrice).toLocaleString() : currentPrice.toFixed(1)}
           </span>{' '}
           <span
             className={`text-[10px] ${
-              deltaPct >= 0 ? 'text-[#78A987]' : 'text-[#C46F65]'
+              deltaPct >= 0 ? 'text-[#9ac96b]' : 'text-[#d9624d]'
             }`}
           >
             {deltaPct >= 0 ? '+' : ''}
             {deltaPct}%
           </span>
         </td>
-        <td className="py-2 px-3 text-right font-mono-num text-[#E5E9EC]">
+        <td className="py-2 px-3 text-right font-mono-num text-[#f6e7cb]">
           <div>{stock}</div>
           {retailerNames && (
             <div
               className={`text-[10px] ${
-                sellableStock > 0 ? 'text-[#86B88A]' : 'text-[#C49A57]'
+                sellableStock > 0 ? 'text-[#9ac96b]' : 'text-[#e4a124]'
               }`}
             >
               {t('inStoreStock')
@@ -88,7 +88,7 @@ const MarketItemRow = React.memo<MarketItemRowProps>(
             max={9999}
             value={reserveQty}
             onChange={(e) => onSetReserve(item.id, Math.max(0, Number(e.target.value)))}
-            className="w-20 bg-[#101419] border border-[#35414B] rounded-sm px-2 py-1 text-xs font-mono-num text-[#E5E9EC] focus:outline-none focus:border-[#86B88A]"
+            className="w-20 bg-[#18110e] border border-[#6e574e] rounded-sm px-2 py-1 text-xs font-mono-num text-[#f6e7cb] focus:outline-none focus:border-[#f2b632]"
           />
         </td>
         <td className="py-2 px-3">
@@ -96,7 +96,7 @@ const MarketItemRow = React.memo<MarketItemRowProps>(
             type="checkbox"
             checked={autoSell}
             onChange={(e) => onToggleAutoSell(item.id, e.target.checked)}
-            className="accent-[#86B88A] w-4 h-4 cursor-pointer"
+            className="accent-[#f2b632] w-4 h-4 cursor-pointer"
           />
         </td>
         <td className="py-2 px-3">
@@ -105,14 +105,14 @@ const MarketItemRow = React.memo<MarketItemRowProps>(
               <button
                 onClick={() => onSellItem(item.id, 10)}
                 disabled={sellableStock <= 0}
-                className="px-2 py-1 rounded-sm bg-[#242E38] hover:bg-[#86B88A] hover:text-[#101419] border border-[#35414B] disabled:opacity-40 text-[11px] cursor-pointer"
+                className="px-2 py-1 rounded-sm bg-[#3e2d26] hover:bg-[#eaa828] hover:text-[#24160b] border border-[#6e574e] text-[#f6e7cb] disabled:opacity-40 text-[11px] font-medium cursor-pointer"
               >
                 {t('sell10')}
               </button>
               <button
                 onClick={() => onSellItem(item.id, Math.max(0, sellableStock - reserveQty))}
                 disabled={sellableStock <= reserveQty}
-                className="px-2 py-1 rounded-sm bg-[#242E38] hover:bg-[#86B88A] hover:text-[#101419] border border-[#35414B] disabled:opacity-40 text-[11px] cursor-pointer"
+                className="px-2 py-1 rounded-sm bg-[#3e2d26] hover:bg-[#eaa828] hover:text-[#24160b] border border-[#6e574e] text-[#f6e7cb] disabled:opacity-40 text-[11px] font-medium cursor-pointer"
               >
                 {t('surplus')}
               </button>
@@ -120,7 +120,7 @@ const MarketItemRow = React.memo<MarketItemRowProps>(
             {retailerNames && (
               <span
                 className={`text-[10px] font-mono-num ${
-                  sellableStock > 0 ? 'text-[#9BA6AF]' : 'text-[#C49A57]'
+                  sellableStock > 0 ? 'text-[#c6b092]' : 'text-[#e4a124]'
                 }`}
               >
                 {t('storeOnlyLabel').replace('{store}', retailerNames)}
@@ -194,21 +194,21 @@ export const EconomyView: React.FC<EconomyViewProps> = ({
   }, [filterCat, searchQuery, lang]);
 
   return (
-    <div className="h-full w-full overflow-y-auto bg-[#101419] p-5 md:p-6">
+    <div className="h-full w-full overflow-y-auto bg-[#18110e] p-5 md:p-6">
       <div className="max-w-7xl mx-auto space-y-5">
         {/* Header */}
-        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#35414B] pb-4">
+        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#6e574e] pb-4">
           <div>
-            <div className="font-mono-num text-[11px] uppercase tracking-wider text-[#687580]">
+            <div className="font-mono-num text-[11px] uppercase tracking-wider text-[#937a65]">
               {t('econKicker')}
             </div>
-            <h1 className="font-tech text-xl font-semibold text-[#E5E9EC] mt-0.5">
+            <h1 className="font-stencil text-xl font-bold tracking-wider uppercase text-[#f2b632] mt-0.5">
               {t('econTitle')}
             </h1>
           </div>
-          <div className="font-mono-num text-xs text-[#9BA6AF]">
+          <div className="font-mono-num text-xs text-[#c6b092]">
             {t('lifetimeEarned')}:{' '}
-            <span className="text-[#E5E9EC]">
+            <span className="text-[#f6e7cb]">
               ${Math.floor(state.economy.totalEarned).toLocaleString()}
             </span>
           </div>
@@ -216,51 +216,51 @@ export const EconomyView: React.FC<EconomyViewProps> = ({
 
         {/* Financial Summary & Cashflow Chart */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <div className="lg:col-span-4 bg-[#1D252D] border border-[#35414B] rounded-sm p-4 space-y-3 text-xs">
-            <div className="font-tech text-sm font-semibold text-[#E5E9EC] border-b border-[#35414B] pb-2">
+          <div className="lg:col-span-4 bg-[#2f201a] border border-[#6e574e] rounded-sm p-4 space-y-3 text-xs">
+            <div className="font-tech text-sm font-semibold text-[#f6e7cb] border-b border-[#6e574e] pb-2">
               {t('treasuryFiscal')}
             </div>
             <div className="flex justify-between">
-              <span className="text-[#9BA6AF]">{t('treasuryBalance')}</span>
-              <span className="font-mono-num font-semibold text-[#E5E9EC]">
+              <span className="text-[#c6b092]">{t('treasuryBalance')}</span>
+              <span className="font-mono-num font-semibold text-[#f6e7cb]">
                 {state.sandboxOptions.unlimitedMoney
                   ? t('unlimited')
                   : `$${Math.floor(state.economy.money).toLocaleString()}`}
               </span>
             </div>
             <div className="flex justify-between">
-              <span className="text-[#9BA6AF]">{t('marketSalesRev')}</span>
-              <span className="font-mono-num text-[#78A987]">
+              <span className="text-[#c6b092]">{t('marketSalesRev')}</span>
+              <span className="font-mono-num text-[#9ac96b]">
                 +${Math.round(state.economy.salesRevenuePerMin)}/m
               </span>
             </div>
             <div className="flex justify-between">
-              <span className="text-[#9BA6AF]">{t('municipalTaxRev')}</span>
-              <span className="font-mono-num text-[#78A987]">
+              <span className="text-[#c6b092]">{t('municipalTaxRev')}</span>
+              <span className="font-mono-num text-[#9ac96b]">
                 +${Math.round(state.economy.taxIncomePerMin)}/m
               </span>
             </div>
             <div className="flex justify-between">
-              <span className="text-[#9BA6AF]">{t('upkeepPayroll')}</span>
-              <span className="font-mono-num text-[#C46F65]">
+              <span className="text-[#c6b092]">{t('upkeepPayroll')}</span>
+              <span className="font-mono-num text-[#d9624d]">
                 -${Math.round(state.economy.expensesPerMin)}/m
               </span>
             </div>
-            <div className="flex justify-between pt-2 border-t border-[#35414B] font-semibold">
-              <span className="text-[#E5E9EC]">{t('netOpCashflow')}</span>
+            <div className="flex justify-between pt-2 border-t border-[#6e574e] font-semibold">
+              <span className="text-[#f6e7cb]">{t('netOpCashflow')}</span>
               <span
                 className={`font-mono-num ${
-                  state.economy.netProfitPerMin >= 0 ? 'text-[#78A987]' : 'text-[#C46F65]'
+                  state.economy.netProfitPerMin >= 0 ? 'text-[#9ac96b]' : 'text-[#d9624d]'
                 }`}
               >
                 {state.economy.netProfitPerMin >= 0 ? '+' : ''}$
                 {Math.round(state.economy.netProfitPerMin)}/m
               </span>
             </div>
-            <div className="pt-2 border-t border-[#35414B] space-y-1.5">
+            <div className="pt-2 border-t border-[#6e574e] space-y-1.5">
               <div className="flex justify-between">
-                <span className="text-[#9BA6AF]">{t('municipalTaxRate')}</span>
-                <span className="font-mono-num text-[#E5E9EC]">
+                <span className="text-[#c6b092]">{t('municipalTaxRate')}</span>
+                <span className="font-mono-num text-[#f6e7cb]">
                   {Math.round(state.population.taxRate * 100)}%
                 </span>
               </div>
@@ -271,17 +271,17 @@ export const EconomyView: React.FC<EconomyViewProps> = ({
                 step={0.02}
                 value={state.population.taxRate}
                 onChange={(e) => onSetTaxRate(Number(e.target.value))}
-                className="w-full accent-[#86B88A]"
+                className="w-full accent-[#f2b632]"
               />
             </div>
           </div>
 
-          <div className="lg:col-span-8 bg-[#1D252D] border border-[#35414B] rounded-sm p-4 flex flex-col justify-between">
+          <div className="lg:col-span-8 bg-[#2f201a] border border-[#6e574e] rounded-sm p-4 flex flex-col justify-between">
             <div className="flex items-center justify-between mb-2">
-              <span className="font-tech text-sm font-semibold text-[#E5E9EC]">
+              <span className="font-tech text-sm font-semibold text-[#f6e7cb]">
                 {t('cashflowTelemetry')}
               </span>
-              <div className="flex items-center border border-[#35414B] rounded-sm overflow-hidden text-[11px] font-mono-num">
+              <div className="flex items-center border border-[#6e574e] rounded-sm overflow-hidden text-[11px] font-mono-num">
                 {[
                   { sec: 300, label: '5m' },
                   { sec: 1800, label: '30m' },
@@ -293,8 +293,8 @@ export const EconomyView: React.FC<EconomyViewProps> = ({
                     onClick={() => setRangeSec(r.sec)}
                     className={`px-2.5 py-1 cursor-pointer ${
                       rangeSec === r.sec
-                        ? 'bg-[#242E38] text-[#86B88A] font-semibold'
-                        : 'bg-[#171D24] text-[#9BA6AF] hover:text-[#E5E9EC]'
+                        ? 'bg-[#3e2d26] text-[#f2b632] font-semibold'
+                        : 'bg-[#251b17] text-[#c6b092] hover:text-[#f6e7cb]'
                     }`}
                   >
                     {r.label}
@@ -303,57 +303,57 @@ export const EconomyView: React.FC<EconomyViewProps> = ({
               </div>
             </div>
             <svg viewBox="0 0 560 140" className="w-full h-36 overflow-visible">
-              <line x1="0" y1="130" x2="560" y2="130" stroke="#35414B" strokeWidth="1" />
-              <line x1="0" y1="70" x2="560" y2="70" stroke="#35414B" strokeWidth="0.5" strokeDasharray="3 3" />
+              <line x1="0" y1="130" x2="560" y2="130" stroke="#6e574e" strokeWidth="1" />
+              <line x1="0" y1="70" x2="560" y2="70" stroke="#6e574e" strokeWidth="0.5" strokeDasharray="3 3" />
               {chartLines.hasData && (
                 <>
                   <polyline
                     fill="none"
-                    stroke="#86B88A"
+                    stroke="#9ac96b"
                     strokeWidth="1.75"
                     points={chartLines.income}
                   />
                   <polyline
                     fill="none"
-                    stroke="#C46F65"
+                    stroke="#d9624d"
                     strokeWidth="1.75"
                     points={chartLines.expenses}
                   />
                   <polyline
                     fill="none"
-                    stroke="#C49A57"
+                    stroke="#f2b632"
                     strokeWidth="1.75"
                     points={chartLines.net}
                   />
                 </>
               )}
             </svg>
-            <div className="flex items-center gap-5 text-[11px] font-mono-num text-[#9BA6AF] mt-1">
-              <span className="text-[#86B88A]">{t('incomeLegend')}</span>
-              <span className="text-[#C46F65]">{t('expensesLegend')}</span>
-              <span className="text-[#C49A57]">{t('netLegend')}</span>
+            <div className="flex items-center gap-5 text-[11px] font-mono-num text-[#c6b092] mt-1">
+              <span className="text-[#9ac96b]">{t('incomeLegend')}</span>
+              <span className="text-[#d9624d]">{t('expensesLegend')}</span>
+              <span className="text-[#f2b632]">{t('netLegend')}</span>
             </div>
           </div>
         </div>
 
         {/* Commodity Market Table */}
-        <div className="bg-[#1D252D] border border-[#35414B] rounded-sm overflow-hidden">
-          <div className="px-4 py-3 border-b border-[#35414B] bg-[#171D24] flex flex-wrap items-center justify-between gap-3">
-            <h2 className="font-tech text-sm font-semibold text-[#E5E9EC]">
+        <div className="bg-[#2f201a] border border-[#6e574e] rounded-sm overflow-hidden">
+          <div className="px-4 py-3 border-b border-[#6e574e] bg-[#251b17] flex flex-wrap items-center justify-between gap-3">
+            <h2 className="font-tech text-sm font-semibold text-[#f6e7cb]">
               {t('commodityExchange')}
             </h2>
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative w-44">
-                <Search className="w-3.5 h-3.5 text-[#687580] absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Search className="w-3.5 h-3.5 text-[#937a65] absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder={t('treeSearchPlaceholder')}
-                  className="w-full bg-[#101419] border border-[#35414B] rounded-sm pl-7 pr-2 py-1 text-xs text-[#E5E9EC] placeholder:text-[#687580] focus:outline-none focus:border-[#86B88A]"
+                  className="w-full bg-[#18110e] border border-[#6e574e] rounded-sm pl-7 pr-2 py-1 text-xs text-[#f6e7cb] placeholder:text-[#937a65] focus:outline-none focus:border-[#f2b632]"
                 />
               </div>
-              <div className="flex flex-wrap items-center border border-[#35414B] rounded-sm overflow-hidden text-[11px]">
+              <div className="flex flex-wrap items-center border border-[#6e574e] rounded-sm overflow-hidden text-[11px]">
                 {[
                   { id: 'all', label: t('all') },
                   { id: 'raw', label: t('catRaw') },
@@ -367,8 +367,8 @@ export const EconomyView: React.FC<EconomyViewProps> = ({
                     onClick={() => setFilterCat(cat.id)}
                     className={`px-2.5 py-1 cursor-pointer ${
                       filterCat === cat.id
-                        ? 'bg-[#242E38] text-[#86B88A] font-semibold'
-                        : 'bg-[#101419] text-[#9BA6AF] hover:text-[#E5E9EC]'
+                        ? 'bg-[#3e2d26] text-[#f2b632] font-semibold'
+                        : 'bg-[#18110e] text-[#c6b092] hover:text-[#f6e7cb]'
                     }`}
                   >
                     {cat.label}
@@ -380,7 +380,7 @@ export const EconomyView: React.FC<EconomyViewProps> = ({
 
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-[#171D24] border-b border-[#35414B] text-[#9BA6AF]">
+              <thead className="bg-[#251b17] border-b border-[#6e574e] text-[#c6b092]">
                 <tr>
                   <th className="py-2.5 px-3 font-medium">{t('commodity')}</th>
                   <th className="py-2.5 px-3 font-medium">{t('unitPrice')}</th>
@@ -390,7 +390,7 @@ export const EconomyView: React.FC<EconomyViewProps> = ({
                   <th className="py-2.5 px-3 font-medium">{t('liquidate')}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#35414B]">
+              <tbody className="divide-y divide-[#6e574e]/60">
                 {displayedItems.map((item) => {
                   const m = state.market[item.id];
                   const stock = state.globalStock[item.id] || 0;

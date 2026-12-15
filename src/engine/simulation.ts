@@ -358,7 +358,8 @@ export function sellItemFromMarket(
   state: GameState,
   itemId: ItemId,
   qtyToSell: number,
-  sourceBuildingId?: string
+  sourceBuildingId?: string,
+  skipRecompute = false
 ): { sold: number; revenue: number } {
   if (qtyToSell <= 0) return { sold: 0, revenue: 0 };
   const allowedRetailers = STORE_RETAILER_ALLOWLIST[itemId];
@@ -412,7 +413,7 @@ export function sellItemFromMarket(
       m.soldTotal += sold;
       m.revenueTotal += revenue;
     }
-    recomputeGlobalStock(state);
+    if (!skipRecompute) recomputeGlobalStock(state);
     return { sold, revenue };
   }
 
@@ -421,8 +422,8 @@ export function sellItemFromMarket(
 
 function getInventoryCount(inv: Partial<Record<ItemId, number>>): number {
   let total = 0;
-  for (const k of Object.keys(inv) as ItemId[]) {
-    total += inv[k] || 0;
+  for (const k in inv) {
+    total += inv[k as ItemId] || 0;
   }
   return total;
 }
@@ -644,7 +645,8 @@ function updatePopulationAndServices(
   retailSales: number;
   taxIncome: number;
 } {
-  const completed = getLayoutCache(state).completedNonInfra;
+  const layoutCache = getLayoutCache(state);
+  const completed = layoutCache.completedNonInfra;
   let builtHousingCapacity = 0;
   let houseCount = 0;
   let jobsAvailable = 0;
@@ -748,25 +750,31 @@ function updatePopulationAndServices(
     nextResident += residentCount;
 
     const building = household.building;
-    const def = BUILDINGS[building.defId];
-    if (!def) continue;
-    const { w, h } = getRotatedFootprint(def, building.rotation);
-    const centerX = building.x + (w - 1) * 0.5;
-    const centerY = building.y + (h - 1) * 0.5;
-    household.stores = foodRetailers
-      .filter(({ building: store, centerX: storeX, centerY: storeY }) => {
-        const storeDef = BUILDINGS[store.defId];
-        return (
-          storeDef?.serviceRadius !== undefined &&
-          Math.hypot(centerX - storeX, centerY - storeY) <= storeDef.serviceRadius
-        );
-      })
-      .sort((a, b) => {
-        const distanceA = Math.hypot(centerX - a.centerX, centerY - a.centerY);
-        const distanceB = Math.hypot(centerX - b.centerX, centerY - b.centerY);
-        return distanceA - distanceB;
-      })
-      .map(({ building: store }) => store);
+    let cachedStores = layoutCache.householdFoodStores.get(building.id);
+    if (!cachedStores) {
+      const def = BUILDINGS[building.defId];
+      if (!def) continue;
+      const { w, h } = getRotatedFootprint(def, building.rotation);
+      const centerX = building.x + (w - 1) * 0.5;
+      const centerY = building.y + (h - 1) * 0.5;
+      const inRange: { building: BuildingInstance; distSq: number }[] = [];
+      for (const fr of foodRetailers) {
+        const storeDef = BUILDINGS[fr.building.defId];
+        if (storeDef?.serviceRadius === undefined) continue;
+        const dx = centerX - fr.centerX;
+        const dy = centerY - fr.centerY;
+        const distSq = dx * dx + dy * dy;
+        if (distSq <= storeDef.serviceRadius * storeDef.serviceRadius) {
+          inRange.push({ building: fr.building, distSq });
+        }
+      }
+      if (inRange.length > 1) {
+        inRange.sort((a, b) => a.distSq - b.distSq);
+      }
+      cachedStores = inRange.map((entry) => entry.building);
+      layoutCache.householdFoodStores.set(building.id, cachedStores);
+    }
+    household.stores = cachedStores;
   }
 
   const hasFoodStock = (store: BuildingInstance): boolean => {
@@ -1214,7 +1222,7 @@ function stepEconomyAndProductionTick(
   let levelSum = 0;
   for (const b of allBuildings) levelSum += b.level || 1;
   const utilSig = `${allBuildings.length}:${completedCount}:${levelSum}`;
-  if (utilSig !== acc.lastUtilSig || Math.abs(state.simTimeSec - acc.lastUtilTime) >= 0.4) {
+  if (utilSig !== acc.lastUtilSig || Math.abs(state.simTimeSec - acc.lastUtilTime) >= 1.5) {
     updateUtilityGrids(state);
     acc.lastUtilSig = utilSig;
     acc.lastUtilTime = state.simTimeSec;
@@ -1463,7 +1471,9 @@ function stepEconomyAndProductionTick(
     }
 
     for (const ms of maintenanceShops) {
-      if (Math.hypot(ms.x - b.x, ms.y - b.y) <= 10.5) {
+      const dx = ms.x - b.x;
+      const dy = ms.y - b.y;
+      if (dx * dx + dy * dy <= 110.25) {
         speedMult += 0.12;
         break;
       }
@@ -1569,6 +1579,7 @@ function stepEconomyAndProductionTick(
   recomputeGlobalStock(state);
 
   let autoSellRev = 0;
+  let anyAutoSold = false;
   for (const item of ITEM_LIST) {
     const m = state.market[item.id];
     if (!m) continue;
@@ -1577,11 +1588,15 @@ function stepEconomyAndProductionTick(
       if (stock > m.reserveQty) {
         const excess = Math.floor(stock - m.reserveQty);
         if (excess > 0) {
-          const res = sellItemFromMarket(state, item.id, excess);
+          const res = sellItemFromMarket(state, item.id, excess, undefined, true);
+          if (res.sold > 0) anyAutoSold = true;
           autoSellRev += res.revenue;
         }
       }
     }
+  }
+  if (anyAutoSold) {
+    recomputeGlobalStock(state);
   }
 
   // Dynamic market price drift toward supply/demand equilibrium (once per simulated second)

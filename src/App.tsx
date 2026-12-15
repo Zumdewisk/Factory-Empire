@@ -13,7 +13,6 @@ import { JobPrioritiesView } from './components/JobPrioritiesView';
 import { LogicCenterView } from './components/LogicCenterView';
 import { LoginScreen } from './components/LoginScreen';
 import { MainMenu } from './components/MainMenu';
-import { Minimap } from './components/Minimap';
 import { MissionsView } from './components/MissionsView';
 import { OreDiscoveryView } from './components/OreDiscoveryView';
 import { PlotPurchaseModal } from './components/PlotPurchaseModal';
@@ -162,8 +161,19 @@ export default function App() {
   const [, setHudTick] = useState(0);
   const [activeView, setActiveView] = useState<WorkspaceView>('city');
   const [activeBuildDefId, setActiveBuildDefId] = useState<string | null>(null);
+  const [heldShiftSide, setHeldShiftSide] = useState<'left' | 'right' | null>(null);
+  const heldShiftsRef = useRef<Set<'left' | 'right'>>(new Set());
   const [buildRotation, setBuildRotation] = useState<Direction>(1);
   const [toolMode, setToolMode] = useState<'build' | 'demolish' | 'relocate' | 'eyedropper'>('build');
+
+  const effectiveBuildDefId =
+    toolMode === 'build' && activeBuildDefId === 'conveyor_belt'
+      ? heldShiftSide === 'left'
+        ? 'conveyor_belt_rtl'
+        : heldShiftSide === 'right'
+          ? 'conveyor_belt_ltr'
+          : activeBuildDefId
+      : activeBuildDefId;
   const [relocatingBuildingId, setRelocatingBuildingId] = useState<string | null>(null);
   const [selectedBuildingId, setSelectedBuildingId] = useState<string | null>(null);
   const [selectedTrainId, setSelectedTrainId] = useState<string | null>(null);
@@ -233,11 +243,6 @@ export default function App() {
     },
     [forceHudRefresh]
   );
-
-  const handleMinimapCenterCamera = useCallback(() => {
-    markTutorialSignal('cameraMoved');
-    forceHudRefresh();
-  }, [forceHudRefresh, markTutorialSignal]);
 
   const handleZoomCamera = useCallback(
     (factor: number) => {
@@ -599,7 +604,11 @@ export default function App() {
 
   // Keyboard shortcuts using customizable keyBindings
   useEffect(() => {
-    if (screen !== 'playing') return;
+    if (screen !== 'playing') {
+      heldShiftsRef.current.clear();
+      setHeldShiftSide(null);
+      return;
+    }
     const kb = settings.keyBindings;
     const onKeyDown = (e: KeyboardEvent) => {
       if (
@@ -608,6 +617,16 @@ export default function App() {
         (e.target as HTMLElement)?.tagName === 'TEXTAREA'
       ) {
         return;
+      }
+      if (e.code === 'ShiftLeft') {
+        heldShiftsRef.current.add('left');
+        setHeldShiftSide('left');
+      } else if (e.code === 'ShiftRight') {
+        heldShiftsRef.current.add('right');
+        setHeldShiftSide('right');
+      } else if (!e.shiftKey && heldShiftsRef.current.size > 0) {
+        heldShiftsRef.current.clear();
+        setHeldShiftSide(null);
       }
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
         if (e.code === 'KeyZ' || e.key.toLowerCase() === 'z') {
@@ -705,8 +724,32 @@ export default function App() {
         }
       }
     };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'ShiftLeft') {
+        heldShiftsRef.current.delete('left');
+        setHeldShiftSide(heldShiftsRef.current.has('right') ? 'right' : null);
+      } else if (e.code === 'ShiftRight') {
+        heldShiftsRef.current.delete('right');
+        setHeldShiftSide(heldShiftsRef.current.has('left') ? 'left' : null);
+      } else if (!e.shiftKey && heldShiftsRef.current.size > 0) {
+        heldShiftsRef.current.clear();
+        setHeldShiftSide(null);
+      }
+    };
+    const onBlur = () => {
+      if (heldShiftsRef.current.size > 0) {
+        heldShiftsRef.current.clear();
+        setHeldShiftSide(null);
+      }
+    };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
   }, [screen, activeView, utilityDialog, settings.keyBindings, toggleAllMenus, forceHudRefresh, handleUndo, markTutorialSignal]);
 
   const startNewGame = (config: NewGameConfig) => {
@@ -853,9 +896,9 @@ export default function App() {
       return;
     }
 
-    if (activeBuildDefId) {
+    if (effectiveBuildDefId) {
       const rot = opts?.rotation ?? buildRotation;
-      const res = placeBuilding(st, activeBuildDefId, gx, gy, rot);
+      const res = placeBuilding(st, effectiveBuildDefId, gx, gy, rot);
       if (res.ok && res.building) {
         pushUndoOp(
           {
@@ -1042,12 +1085,12 @@ export default function App() {
 
   if (!authReady) {
     return (
-      <div className="h-screen w-screen bg-[#101419] text-[#E5E9EC] flex items-center justify-center">
+      <div className="h-screen w-screen bg-[#18110e] text-[#f6e7cb] flex items-center justify-center">
         <div className="text-center space-y-2">
-          <div className="font-tech text-lg font-semibold tracking-wider text-[#E5E9EC]">
+          <div className="font-stencil text-lg font-bold tracking-widest text-[#f2b632] uppercase">
             Factory Empire
           </div>
-          <div className="text-xs font-mono-num text-[#687580]">
+          <div className="text-xs font-mono-num text-[#937a65]">
             VERIFYING SESSION CREDENTIALS...
           </div>
         </div>
@@ -1095,7 +1138,7 @@ export default function App() {
               </button>
               <button
                 onClick={dismissUpdate}
-                className="px-2.5 py-1.5 bg-[#2a1d18] hover:bg-[#3a2d28] text-[#a09088] hover:text-[#E5E9EC] text-[11px] border border-[#4a342c] cursor-pointer"
+                className="px-2.5 py-1.5 bg-[#2a1d18] hover:bg-[#3a2d28] text-[#c6b092] hover:text-[#f6e7cb] text-[11px] border border-[#6e574e] cursor-pointer"
               >
                 {TRANSLATIONS[settings.language]?.dismissUpdate || 'Later'}
               </button>
@@ -1126,7 +1169,7 @@ export default function App() {
   return (
     <LanguageProvider lang={settings.language}>
       <div
-        className="h-screen w-screen overflow-hidden flex bg-[#101419] text-[#E5E9EC]"
+        className="h-screen w-screen overflow-hidden flex bg-[#18110e] text-[#f6e7cb]"
         style={{ fontSize: `${settings.uiScale * 100}%` }}
       >
         {/* Mobile backdrop for drawer */}
@@ -1215,7 +1258,7 @@ export default function App() {
                 <GameViewport
                   stateRef={stateRef}
                   cameraRef={cameraRef}
-                  activeBuildDefId={activeBuildDefId}
+                  activeBuildDefId={effectiveBuildDefId}
                   buildRotation={buildRotation}
                   toolMode={toolMode}
                   relocatingBuildingId={relocatingBuildingId}
@@ -1510,13 +1553,6 @@ export default function App() {
                   cameraRef.current.y = y;
                 }}
               />
-
-              <Minimap
-                stateRef={stateRef}
-                cameraRef={cameraRef}
-                overlayMode={overlayMode}
-                onCenterCamera={handleMinimapCenterCamera}
-              />
             </>
           )}
 
@@ -1675,7 +1711,7 @@ export default function App() {
             </button>
             <button
               onClick={dismissUpdate}
-              className="px-2.5 py-1.5 bg-[#2a1d18] hover:bg-[#3a2d28] text-[#a09088] hover:text-[#E5E9EC] text-[11px] border border-[#4a342c] cursor-pointer"
+              className="px-2.5 py-1.5 bg-[#2a1d18] hover:bg-[#3a2d28] text-[#c6b092] hover:text-[#f6e7cb] text-[11px] border border-[#6e574e] cursor-pointer"
             >
               {TRANSLATIONS[settings.language]?.dismissUpdate || 'Later'}
             </button>

@@ -86,16 +86,16 @@ interface InspectorPanelProps {
 }
 
 const STATUS_META: Record<BuildingStatus, { labelKey: TranslationKey; color: string }> = {
-  constructing: { labelKey: 'statusConstructing', color: 'text-[#C49A57]' },
-  running: { labelKey: 'statusRunning', color: 'text-[#78A987]' },
-  idle: { labelKey: 'statusIdle', color: 'text-[#9BA6AF]' },
-  missing_input: { labelKey: 'statusMissingInput', color: 'text-[#E5B756]' },
-  output_full: { labelKey: 'statusOutputFull', color: 'text-[#E07D54]' },
-  no_power: { labelKey: 'statusNoPower', color: 'text-[#E05B5B]' },
-  no_water: { labelKey: 'statusNoWater', color: 'text-[#E05B5B]' },
-  no_workers: { labelKey: 'statusNoWorkers', color: 'text-[#E5B756]' },
-  no_deposit: { labelKey: 'statusNoDeposit', color: 'text-[#E05B5B]' },
-  blocked: { labelKey: 'statusBlocked', color: 'text-[#E05B5B]' },
+  constructing: { labelKey: 'statusConstructing', color: 'text-[#f2b632]' },
+  running: { labelKey: 'statusRunning', color: 'text-[#9ac96b]' },
+  idle: { labelKey: 'statusIdle', color: 'text-[#c6b092]' },
+  missing_input: { labelKey: 'statusMissingInput', color: 'text-[#f2b632]' },
+  output_full: { labelKey: 'statusOutputFull', color: 'text-[#e59b62]' },
+  no_power: { labelKey: 'statusNoPower', color: 'text-[#d9624d]' },
+  no_water: { labelKey: 'statusNoWater', color: 'text-[#d9624d]' },
+  no_workers: { labelKey: 'statusNoWorkers', color: 'text-[#f2b632]' },
+  no_deposit: { labelKey: 'statusNoDeposit', color: 'text-[#d9624d]' },
+  blocked: { labelKey: 'statusBlocked', color: 'text-[#d9624d]' },
 };
 
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
@@ -141,10 +141,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         <button
           onClick={toggleCollapsed}
           title={t('expandInspector')}
-          className="flex items-center gap-1.5 px-3 py-2 rounded-sm bg-[#1D252D] border border-[#35414B] text-xs font-medium text-[#E5E9EC] hover:border-[#86B88A] cursor-pointer shadow-lg"
+          className="flex items-center gap-1.5 px-3 py-2 rounded-sm bg-[#2f201a] border-2 border-[#6e574e] text-xs font-medium text-[#f6e7cb] hover:border-[#f2b632] hover:bg-[#3e2d26] cursor-pointer shadow-lg"
         >
-          <ChevronLeft className="w-3.5 h-3.5 text-[#9BA6AF]" />
-          <Info className="w-3.5 h-3.5 text-[#86B88A]" />
+          <ChevronLeft className="w-3.5 h-3.5 text-[#c6b092]" />
+          <Info className="w-3.5 h-3.5 text-[#f2b632]" />
           <span className="max-w-[140px] truncate">{title}</span>
         </button>
       </div>
@@ -161,42 +161,42 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     );
 
     let trainStatusText = t('trainStatusAtStation');
-    let trainStatusTone = 'text-[#86B88A]';
+    let trainStatusTone = 'text-[#9ac96b]';
     if (selectedTrain.cyclePhase === 'no_track' || selectedTrain.state === 'no_track') {
       trainStatusText = t('trainStatusNoTrack');
-      trainStatusTone = 'text-[#C46F65]';
+      trainStatusTone = 'text-[#d9624d]';
     } else if (selectedTrain.state === 'waiting_signal') {
       trainStatusText = t('trainStatusWaitingTunnel');
-      trainStatusTone = 'text-[#C49A57]';
+      trainStatusTone = 'text-[#f2b632]';
     } else if (
       selectedTrain.cyclePhase === 'to_tunnel' ||
       selectedTrain.cyclePhase === 'entering_tunnel'
     ) {
       trainStatusText = t('trainStatusToTunnel');
-      trainStatusTone = 'text-[#C49A57]';
+      trainStatusTone = 'text-[#f2b632]';
     } else if (selectedTrain.cyclePhase === 'at_depot') {
       trainStatusText = t('trainStatusSelling');
-      trainStatusTone = 'text-[#86B88A]';
+      trainStatusTone = 'text-[#9ac96b]';
     } else if (
       selectedTrain.cyclePhase === 'leaving_tunnel' ||
       selectedTrain.cyclePhase === 'to_station'
     ) {
       trainStatusText = t('trainStatusReturning');
-      trainStatusTone = 'text-[#E5E9EC]';
+      trainStatusTone = 'text-[#f6e7cb]';
     }
 
     return (
-      <aside className="absolute inset-x-2 bottom-2 max-h-[60vh] sm:inset-x-auto sm:right-3 sm:top-3 sm:bottom-auto sm:w-80 sm:max-h-[calc(100%-13.25rem)] bg-[#1D252D] border border-[#35414B] rounded-sm flex flex-col overflow-hidden z-20 shadow-2xl">
+      <aside className="absolute inset-x-2 bottom-2 max-h-[60vh] sm:inset-x-auto sm:right-3 sm:top-3 sm:bottom-auto sm:w-80 sm:max-h-[calc(100%-13.25rem)] bg-[#2f201a] border-2 border-[#6e574e] rounded-sm flex flex-col overflow-hidden z-20 shadow-2xl">
         {/* Header */}
-        <div className="px-4 py-3 border-b border-[#35414B] bg-[#171D24] flex items-start justify-between gap-2">
+        <div className="px-4 py-3 border-b-2 border-[#1b1412] bg-[#251b17] flex items-start justify-between gap-2">
           <div>
             <div className="flex items-center gap-2">
-              <TrainFront className="w-4 h-4 text-[#C49A57]" />
-              <h3 className="font-tech font-semibold text-sm text-[#E5E9EC]">
+              <TrainFront className="w-4 h-4 text-[#f2b632]" />
+              <h3 className="font-stencil font-bold text-sm text-[#f6e7cb] tracking-wide uppercase">
                 {selectedTrain.name}
               </h3>
             </div>
-            <div className="text-[11px] text-[#9BA6AF] mt-0.5">
+            <div className="text-[11px] text-[#c6b092] mt-0.5">
               {t('trainInspectorTitle')} · {selectedTrain.wagons}{' '}
               {lang === 'sv' ? 'vagnar' : 'wagons'}
             </div>
@@ -205,14 +205,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             <button
               onClick={toggleCollapsed}
               title={t('collapseInspector')}
-              className="text-[#9BA6AF] hover:text-[#E5E9EC] cursor-pointer"
+              className="text-[#c6b092] hover:text-[#f2b632] cursor-pointer"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
             <button
               onClick={onClose}
               title={t('close')}
-              className="text-[#9BA6AF] hover:text-[#E5E9EC] cursor-pointer"
+              className="text-[#c6b092] hover:text-[#f6e7cb] cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -221,38 +221,38 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-4 space-y-3 text-xs">
-          <div className="bg-[#171D24] border border-[#35414B] rounded-sm p-2.5 space-y-1.5 text-[11px]">
+          <div className="bg-[#251b17] border border-[#6e574e]/70 rounded-sm p-2.5 space-y-1.5 text-[11px]">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[#9BA6AF]">{t('trainStatusLabel')}</span>
+              <span className="text-[#c6b092]">{t('trainStatusLabel')}</span>
               <span className={`font-medium ${trainStatusTone}`}>
                 {trainStatusText}
                 {(selectedTrain.cyclePhase === 'at_station' ||
                   selectedTrain.cyclePhase === 'at_depot') &&
                   selectedTrain.waitTimer > 0 && (
-                    <span className="font-mono-num ml-1 text-[#E5E9EC]">
+                    <span className="font-mono-num ml-1 text-[#f6e7cb]">
                       ({Math.ceil(selectedTrain.waitTimer)}s)
                     </span>
                   )}
               </span>
             </div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[#9BA6AF]">{t('wagonCargoLabel')}</span>
-              <span className="font-mono-num text-[#E5E9EC]">
+              <span className="text-[#c6b092]">{t('wagonCargoLabel')}</span>
+              <span className="font-mono-num text-[#f6e7cb]">
                 {cargoTotal}/{selectedTrain.cargoCapacity}
               </span>
             </div>
             {homeStation && (
-              <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#35414B]/60">
-                <span className="text-[#9BA6AF]">{t('homeStationLabel')}</span>
+              <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#6e574e]/50">
+                <span className="text-[#c6b092]">{t('homeStationLabel')}</span>
                 {onSelectBuilding ? (
                   <button
                     onClick={() => onSelectBuilding(homeStation.id)}
-                    className="text-[#C49A57] hover:text-[#E5B756] underline cursor-pointer font-medium"
+                    className="text-[#f2b632] hover:text-[#ffda66] underline cursor-pointer font-medium"
                   >
                     {homeStation.stationConfig?.name || t('inspectStationBtn')}
                   </button>
                 ) : (
-                  <span className="text-[#E5E9EC]">
+                  <span className="text-[#f6e7cb]">
                     {homeStation.stationConfig?.name || 'Station'}
                   </span>
                 )}
@@ -262,18 +262,18 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
           {cargoEntries.length > 0 && (
             <div className="space-y-1">
-              <div className="text-[11px] font-medium text-[#9BA6AF]">{t('storedInventory')}</div>
+              <div className="text-[11px] font-medium text-[#c6b092]">{t('storedInventory')}</div>
               <div className="space-y-1">
                 {cargoEntries.map((itemId) => (
                   <div
                     key={itemId}
-                    className="flex items-center justify-between gap-2 bg-[#171D24] border border-[#35414B] rounded-sm px-2 py-1 text-xs"
+                    className="flex items-center justify-between gap-2 bg-[#251b17] border border-[#6e574e]/70 rounded-sm px-2 py-1 text-xs"
                   >
                     <div className="flex items-center gap-1.5 min-w-0">
                       <ItemIcon itemId={itemId} size={15} className="shrink-0" />
-                      <span className="truncate text-[#E5E9EC]">{getItemName(itemId, lang)}</span>
+                      <span className="truncate text-[#f6e7cb]">{getItemName(itemId, lang)}</span>
                     </div>
-                    <span className="font-mono-num text-[#E5E9EC]">
+                    <span className="font-mono-num text-[#f6e7cb]">
                       {selectedTrain.cargo[itemId] || 0}
                     </span>
                   </div>
@@ -285,7 +285,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           {onRemoveTrain && (
             <button
               onClick={() => onRemoveTrain(selectedTrain.id)}
-              className="w-full py-2 px-3 rounded-sm bg-[#C46F65]/15 hover:bg-[#C46F65] text-[#C46F65] hover:text-[#101419] border border-[#C46F65]/60 font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              className="w-full py-2 px-3 rounded-sm bg-[#d9624d]/15 hover:bg-[#d9624d] text-[#d9624d] hover:text-[#18110e] border border-[#d9624d]/60 font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
             >
               <Trash2 className="w-3.5 h-3.5" />
               {t('removeTrainBtn')}
@@ -306,13 +306,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         : t('pollutionHeavy');
 
     return (
-      <aside className="absolute inset-x-2 bottom-2 max-h-[45vh] sm:inset-x-auto sm:right-3 sm:top-3 sm:w-72 sm:max-h-none bg-[#1D252D] border border-[#35414B] rounded-sm p-4 z-20 space-y-3 shadow-2xl overflow-y-auto">
-        <div className="flex items-center justify-between border-b border-[#35414B] pb-2">
+      <aside className="absolute inset-x-2 bottom-2 max-h-[45vh] sm:inset-x-auto sm:right-3 sm:top-3 sm:w-72 sm:max-h-none bg-[#2f201a] border-2 border-[#6e574e] rounded-sm p-4 z-20 space-y-3 shadow-2xl overflow-y-auto">
+        <div className="flex items-center justify-between border-b border-[#6e574e]/70 pb-2">
           <div>
-            <h3 className="font-tech font-semibold text-sm text-[#E5E9EC] capitalize">
+            <h3 className="font-stencil font-bold text-sm text-[#f6e7cb] uppercase tracking-wide">
               {getBiomeName(selectedTile.biome, lang)} {t('terrainTitle')}
             </h3>
-            <div className="text-[11px] font-mono-num text-[#687580]">
+            <div className="text-[11px] font-mono-num text-[#937a65]">
               ({selectedTile.x}, {selectedTile.y}) · Elev {selectedTile.elevation}
             </div>
           </div>
@@ -320,14 +320,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             <button
               onClick={toggleCollapsed}
               title={t('collapseInspector')}
-              className="text-[#9BA6AF] hover:text-[#E5E9EC] cursor-pointer"
+              className="text-[#c6b092] hover:text-[#f2b632] cursor-pointer"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
             <button
               onClick={onClose}
               title={t('close')}
-              className="text-[#9BA6AF] hover:text-[#E5E9EC] cursor-pointer"
+              className="text-[#c6b092] hover:text-[#f6e7cb] cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -335,28 +335,28 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </div>
         <div className="space-y-1.5 text-xs">
           <div className="flex justify-between">
-            <span className="text-[#9BA6AF]">{t('soilFertility')}</span>
-            <span className="font-mono-num text-[#E5E9EC]">
+            <span className="text-[#c6b092]">{t('soilFertility')}</span>
+            <span className="font-mono-num text-[#f6e7cb]">
               {Math.round(selectedTile.fertileQuality * 100)}%
             </span>
           </div>
           <div className="flex justify-between">
-            <span className="text-[#9BA6AF]">{t('resourceDeposit')}</span>
-            <span className="font-mono-num text-[#C49A57] capitalize">
+            <span className="text-[#c6b092]">{t('resourceDeposit')}</span>
+            <span className="font-mono-num text-[#f2b632] capitalize">
               {selectedTile.deposit
                 ? `${getDepositName(selectedTile.deposit, lang)} (${selectedTile.depositAmount})`
                 : t('none')}
             </span>
           </div>
-          <div className="flex justify-between items-center pt-1 border-t border-[#35414B]/60">
-            <span className="text-[#9BA6AF]">{t('airPollution')}</span>
+          <div className="flex justify-between items-center pt-1 border-t border-[#6e574e]/50">
+            <span className="text-[#c6b092]">{t('airPollution')}</span>
             <span
               className={`font-mono-num text-[11px] ${
                 tilePollution < 15
-                  ? 'text-[#78A987]'
+                  ? 'text-[#9ac96b]'
                   : tilePollution < 55
-                  ? 'text-[#C49A57]'
-                  : 'text-[#C46F65]'
+                  ? 'text-[#f2b632]'
+                  : 'text-[#d9624d]'
               }`}
             >
               {tilePollution}% · {pollutionBadge}
@@ -423,9 +423,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     const entries = (Object.keys(inv) as ItemId[]).filter((k) => (inv[k] || 0) > 0);
     return (
       <div className="space-y-1">
-        <div className="text-[11px] font-medium text-[#9BA6AF]">{title}</div>
+        <div className="text-[11px] font-medium text-[#c6b092]">{title}</div>
         {entries.length === 0 ? (
-          <div className="text-[11px] text-[#687580]">{t('empty')}</div>
+          <div className="text-[11px] text-[#937a65]">{t('empty')}</div>
         ) : (
           <div className="space-y-1">
             {entries.map((itemId) => {
@@ -436,19 +436,19 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               return (
                 <div
                   key={itemId}
-                  className="flex items-center justify-between gap-2 bg-[#171D24] border border-[#35414B] rounded-sm px-2 py-1 text-xs"
+                  className="flex items-center justify-between gap-2 bg-[#251b17] border border-[#6e574e]/70 rounded-sm px-2 py-1 text-xs"
                 >
                   <div className="flex items-center gap-1.5 min-w-0">
                     <ItemIcon itemId={itemId} size={15} className="shrink-0" />
-                    <span className="truncate text-[#E5E9EC]">{getItemName(itemId, lang)}</span>
+                    <span className="truncate text-[#f6e7cb]">{getItemName(itemId, lang)}</span>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
-                    <span className="font-mono-num text-[#E5E9EC]">{qty}</span>
+                    <span className="font-mono-num text-[#f6e7cb]">{qty}</span>
                     {allowSell && isAllowedHere && (
                       <>
                         <button
                           onClick={() => onSellFromBuilding(b.id, itemId, Math.min(qty, 10))}
-                          className="px-1.5 py-0.5 rounded-sm bg-[#242E38] hover:bg-[#86B88A] text-[#C49A57] hover:text-[#101419] text-[10px] font-medium cursor-pointer"
+                          className="px-1.5 py-0.5 rounded-sm bg-[#3e2d26] hover:bg-[#f2b632] text-[#f2b632] hover:text-[#24160b] text-[10px] font-medium cursor-pointer"
                           title={t('sell10')}
                         >
                           <Coins className="w-3 h-3" />
@@ -456,7 +456,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         {def.category === 'commercial' && qty > 10 && (
                           <button
                             onClick={() => onSellFromBuilding(b.id, itemId, qty)}
-                            className="px-1.5 py-0.5 rounded-sm bg-[#242E38] hover:bg-[#86B88A] text-[#86B88A] hover:text-[#101419] text-[10px] font-medium cursor-pointer"
+                            className="px-1.5 py-0.5 rounded-sm bg-[#3e2d26] hover:bg-[#f2b632] text-[#f2b632] hover:text-[#24160b] text-[10px] font-semibold cursor-pointer"
                             title={t('sellAll')}
                           >
                             {t('sellAll')}
@@ -467,7 +467,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     {allowSell && !isAllowedHere && (
                       <button
                         onClick={() => onSellFromBuilding(b.id, itemId, Math.min(qty, 10))}
-                        className="px-1.5 py-0.5 rounded-sm bg-[#1A2026] text-[#687580] hover:text-[#C49A57] text-[10px] font-medium cursor-pointer"
+                        className="px-1.5 py-0.5 rounded-sm bg-[#201713] text-[#937a65] hover:text-[#f2b632] text-[10px] font-medium cursor-pointer"
                         title={
                           retailerNames
                             ? t('storeOnlyLabel').replace('{store}', retailerNames)
@@ -488,19 +488,19 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   };
 
   return (
-    <aside className="absolute inset-x-2 bottom-2 max-h-[60vh] sm:inset-x-auto sm:right-3 sm:top-3 sm:bottom-auto sm:w-80 sm:max-h-[calc(100%-13.25rem)] bg-[#1D252D] border border-[#35414B] rounded-sm flex flex-col overflow-hidden z-20 shadow-2xl">
+    <aside className="absolute inset-x-2 bottom-2 max-h-[60vh] sm:inset-x-auto sm:right-3 sm:top-3 sm:bottom-auto sm:w-80 sm:max-h-[calc(100%-13.25rem)] bg-[#2f201a] border-2 border-[#6e574e] rounded-sm flex flex-col overflow-hidden z-20 shadow-2xl">
       {/* Header */}
-      <div className="px-4 py-3 border-b border-[#35414B] bg-[#171D24] flex items-start justify-between gap-2">
+      <div className="px-4 py-3 border-b-2 border-[#1b1412] bg-[#251b17] flex items-start justify-between gap-2">
         <div>
           <div className="flex items-center gap-2">
-            <h3 className="font-tech font-semibold text-sm text-[#E5E9EC]">
+            <h3 className="font-stencil font-bold text-sm text-[#f6e7cb] uppercase tracking-wide">
               {getBuildingName(def.id, lang)}
             </h3>
-            <span className="text-[11px] font-mono-num text-[#C49A57]">LV.{b.level}</span>
+            <span className="text-[11px] font-mono-num text-[#f2b632]">LV.{b.level}</span>
           </div>
           <div className="flex items-center gap-1.5 text-xs mt-1">
             {b.status === 'running' ? (
-              <CheckCircle2 className="w-3.5 h-3.5 text-[#78A987]" />
+              <CheckCircle2 className="w-3.5 h-3.5 text-[#9ac96b]" />
             ) : (
               <AlertCircle className={`w-3.5 h-3.5 ${statusInfo.color}`} />
             )}
@@ -516,14 +516,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           <button
             onClick={toggleCollapsed}
             title={t('collapseInspector')}
-            className="text-[#9BA6AF] hover:text-[#E5E9EC] cursor-pointer"
+            className="text-[#c6b092] hover:text-[#f2b632] cursor-pointer"
           >
             <ChevronRight className="w-4 h-4" />
           </button>
           <button
             onClick={onClose}
             title={t('close')}
-            className="text-[#9BA6AF] hover:text-[#E5E9EC] cursor-pointer"
+            className="text-[#c6b092] hover:text-[#f6e7cb] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -536,56 +536,56 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           <div
             className={`rounded-sm border p-2.5 text-xs space-y-1.5 ${
               diagnostic.severity === 'error'
-                ? 'border-[#E05B5B]/75 bg-[#E05B5B]/10'
+                ? 'border-[#d9624d]/75 bg-[#d9624d]/10'
                 : b.status === 'output_full'
-                ? 'border-[#E07D54]/75 bg-[#E07D54]/10'
-                : 'border-[#E5B756]/75 bg-[#E5B756]/10'
+                ? 'border-[#e59b62]/75 bg-[#e59b62]/10'
+                : 'border-[#f2b632]/75 bg-[#f2b632]/10'
             }`}
           >
             <div
               className={`font-semibold flex items-center gap-1.5 ${
                 diagnostic.severity === 'error'
-                  ? 'text-[#E05B5B]'
+                  ? 'text-[#d9624d]'
                   : b.status === 'output_full'
-                  ? 'text-[#E07D54]'
-                  : 'text-[#E5B756]'
+                  ? 'text-[#e59b62]'
+                  : 'text-[#f2b632]'
               }`}
             >
               <AlertCircle className="w-3.5 h-3.5 shrink-0" />
               <span>{diagnostic.title}</span>
             </div>
             {b.status === 'missing_input' && b.missingItem && ITEMS[b.missingItem] && (
-              <div className="flex items-center gap-1.5 text-[11px] text-[#E5E9EC] bg-[#101419]/60 border border-[#35414B] rounded-sm px-2 py-1">
+              <div className="flex items-center gap-1.5 text-[11px] text-[#f6e7cb] bg-[#18110e]/70 border border-[#6e574e]/70 rounded-sm px-2 py-1">
                 <ItemIcon itemId={b.missingItem} size={14} className="shrink-0" />
                 <span>{getItemName(b.missingItem, lang)}</span>
               </div>
             )}
-            <div className="text-[11px] text-[#E5E9EC] leading-relaxed">
+            <div className="text-[11px] text-[#f6e7cb] leading-relaxed">
               {diagnostic.fixText}
             </div>
           </div>
         )}
 
         {/* Core Metrics */}
-        <div className="grid grid-cols-2 gap-2 text-xs bg-[#171D24] border border-[#35414B] rounded-sm p-2.5">
+        <div className="grid grid-cols-2 gap-2 text-xs bg-[#251b17] border border-[#6e574e]/70 rounded-sm p-2.5">
           <div>
-            <div className="text-[#9BA6AF] text-[11px]">{t('efficiency')}</div>
-            <div className="font-mono-num text-[#E5E9EC]">{Math.round(b.efficiency * 100)}%</div>
+            <div className="text-[#c6b092] text-[11px]">{t('efficiency')}</div>
+            <div className="font-mono-num text-[#f6e7cb]">{Math.round(b.efficiency * 100)}%</div>
           </div>
           <div>
-            <div className="text-[#9BA6AF] text-[11px]">{t('uptime')}</div>
-            <div className="font-mono-num text-[#E5E9EC]">{uptimePct}%</div>
+            <div className="text-[#c6b092] text-[11px]">{t('uptime')}</div>
+            <div className="font-mono-num text-[#f6e7cb]">{uptimePct}%</div>
           </div>
           {def.workersRequired > 0 && (
             <div>
-              <div className="text-[#9BA6AF] text-[11px]">{t('workers')}</div>
+              <div className="text-[#c6b092] text-[11px]">{t('workers')}</div>
               <div
                 className={`font-mono-num ${
                   b.assignedWorkers === 0
-                    ? 'text-[#C46F65]'
+                    ? 'text-[#d9624d]'
                     : b.assignedWorkers < def.workersRequired
-                    ? 'text-[#C49A57]'
-                    : 'text-[#E5E9EC]'
+                    ? 'text-[#f2b632]'
+                    : 'text-[#f6e7cb]'
                 }`}
               >
                 {b.assignedWorkers}/{def.workersRequired}
@@ -594,8 +594,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           )}
           {(def.housingCapacity ?? 0) > 0 && (
             <div>
-              <div className="text-[#9BA6AF] text-[11px]">{t('residentsLabel')}</div>
-              <div className="font-mono-num text-[#E5E9EC]">
+              <div className="text-[#c6b092] text-[11px]">{t('residentsLabel')}</div>
+              <div className="font-mono-num text-[#f6e7cb]">
                 {b.assignedResidents ?? 0}/
                 {b.effectiveHousingCapacity && b.effectiveHousingCapacity > 0
                   ? b.effectiveHousingCapacity
@@ -603,7 +603,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 {b.effectiveHousingCapacity !== undefined &&
                 b.effectiveHousingCapacity > 0 &&
                 b.effectiveHousingCapacity < (def.housingCapacity ?? 0) ? (
-                  <span className="text-[#C49A57] text-[10px] ml-1">
+                  <span className="text-[#f2b632] text-[10px] ml-1">
                     (/{def.housingCapacity ?? 0})
                   </span>
                 ) : null}
@@ -611,15 +611,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </div>
           )}
           <div>
-            <div className="text-[#9BA6AF] text-[11px]">{t('upkeep')}</div>
-            <div className="font-mono-num text-[#E5E9EC]">${def.upkeepPerMin}/m</div>
+            <div className="text-[#c6b092] text-[11px]">{t('upkeep')}</div>
+            <div className="font-mono-num text-[#f6e7cb]">${def.upkeepPerMin}/m</div>
           </div>
           {def.powerDemandMW > 0 && (
             <div>
-              <div className="text-[#9BA6AF] text-[11px]">{t('power')}</div>
+              <div className="text-[#c6b092] text-[11px]">{t('power')}</div>
               <div
                 className={`font-mono-num ${
-                  b.hasPower ? 'text-[#78A987]' : 'text-[#C46F65]'
+                  b.hasPower ? 'text-[#9ac96b]' : 'text-[#d9624d]'
                 }`}
               >
                 {b.hasPower ? `${scaledPowerMW}MW OK` : `${scaledPowerMW}MW · ${t('disconnected')}`}
@@ -628,16 +628,16 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           )}
           {def.isExpansionMachine && (
             <div>
-              <div className="text-[#9BA6AF] text-[11px]">{t('speed')}</div>
-              <div className="font-mono-num text-[#86B88A]">{machineSpeedMult.toFixed(2)}×</div>
+              <div className="text-[#c6b092] text-[11px]">{t('speed')}</div>
+              <div className="font-mono-num text-[#f2b632]">{machineSpeedMult.toFixed(2)}×</div>
             </div>
           )}
           {def.waterDemandL > 0 && (
             <div>
-              <div className="text-[#9BA6AF] text-[11px]">{t('water')}</div>
+              <div className="text-[#c6b092] text-[11px]">{t('water')}</div>
               <div
                 className={`font-mono-num ${
-                  b.hasWater ? 'text-[#86B88A]' : 'text-[#C46F65]'
+                  b.hasWater ? 'text-[#9ac96b]' : 'text-[#d9624d]'
                 }`}
               >
                 {b.hasWater ? `${def.waterDemandL}L/s OK` : t('noWaterShort')}
@@ -646,8 +646,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           )}
           {def.pollutionOutput ? (
             <div>
-              <div className="text-[#9BA6AF] text-[11px]">{t('pollutionOutputLabel')}</div>
-              <div className="font-mono-num text-[#C49A57]">
+              <div className="text-[#c6b092] text-[11px]">{t('pollutionOutputLabel')}</div>
+              <div className="font-mono-num text-[#f2b632]">
                 +{def.pollutionOutput} {t('overlayPollution')}
               </div>
             </div>
@@ -655,14 +655,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           {def.isBelt && (
             <>
               <div>
-                <div className="text-[#9BA6AF] text-[11px]">{t('beltSpeedLabel')}</div>
-                <div className="font-mono-num text-[#86B88A]">
+                <div className="text-[#c6b092] text-[11px]">{t('beltSpeedLabel')}</div>
+                <div className="font-mono-num text-[#f2b632]">
                   {(def.beltSpeed || 2.3).toFixed(1)}/s
                 </div>
               </div>
               <div>
-                <div className="text-[#9BA6AF] text-[11px]">{t('beltLoadLabel')}</div>
-                <div className="font-mono-num text-[#E5E9EC]">
+                <div className="text-[#c6b092] text-[11px]">{t('beltLoadLabel')}</div>
+                <div className="font-mono-num text-[#f6e7cb]">
                   {b.beltItems.length}/3
                 </div>
               </div>
@@ -671,16 +671,16 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </div>
 
         {isHousehold && (
-          <section className="border-t border-[#35414B] pt-3">
+          <section className="border-t border-[#6e574e]/70 pt-3">
             <button
               type="button"
               onClick={() => setWorkingExpanded((expanded) => !expanded)}
               aria-expanded={workingExpanded}
-              className="w-full flex items-center justify-between gap-2 text-xs font-medium text-[#E5E9EC] hover:text-[#86B88A] cursor-pointer"
+              className="w-full flex items-center justify-between gap-2 text-xs font-medium text-[#f6e7cb] hover:text-[#f2b632] cursor-pointer"
             >
               <span>{t('workingResidents')}</span>
               <span className="flex items-center gap-1.5">
-                <span className="font-mono-num text-[#9BA6AF]">
+                <span className="font-mono-num text-[#c6b092]">
                   {workingResidentCount}/{b.assignedResidents ?? 0}
                 </span>
                 {workingExpanded ? (
@@ -692,11 +692,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </button>
             {workingExpanded && (
               <div className="mt-2 space-y-1.5">
-                <p className="text-[10px] text-[#687580] leading-snug">
+                <p className="text-[10px] text-[#937a65] leading-snug">
                   {t('householdWorkNote')}
                 </p>
                 {residentWorkplaces.length === 0 ? (
-                  <div className="text-[11px] text-[#687580] bg-[#171D24] border border-[#35414B] rounded-sm px-2.5 py-2">
+                  <div className="text-[11px] text-[#937a65] bg-[#251b17] border border-[#6e574e]/70 rounded-sm px-2.5 py-2">
                     {t('noWorkingResidents')}
                   </div>
                 ) : (
@@ -704,10 +704,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     return (
                       <div
                         key={workplaceId}
-                        className="flex items-center justify-between gap-2 bg-[#171D24] border border-[#35414B] rounded-sm px-2.5 py-2 text-xs"
+                        className="flex items-center justify-between gap-2 bg-[#251b17] border border-[#6e574e]/70 rounded-sm px-2.5 py-2 text-xs"
                       >
-                        <span className="truncate text-[#E5E9EC]">{workplaceName}</span>
-                        <span className="font-mono-num shrink-0 text-[#86B88A]">
+                        <span className="truncate text-[#f6e7cb]">{workplaceName}</span>
+                        <span className="font-mono-num shrink-0 text-[#f2b632]">
                           {residentCount}
                         </span>
                       </div>
@@ -723,15 +723,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         {def.isBelt && (() => {
           const sortedBeltItems = [...b.beltItems].sort((a, c) => c.progress - a.progress);
           return (
-            <div className="space-y-2 border-t border-[#35414B] pt-3">
+            <div className="space-y-2 border-t border-[#6e574e]/70 pt-3">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-medium text-[#9BA6AF]">{t('beltItemsTitle')}</span>
-                <span className="font-mono-num text-[#E5E9EC]">
+                <span className="font-medium text-[#c6b092]">{t('beltItemsTitle')}</span>
+                <span className="font-mono-num text-[#f6e7cb]">
                   {sortedBeltItems.length}/3
                 </span>
               </div>
               {sortedBeltItems.length === 0 ? (
-                <div className="text-[11px] text-[#687580] bg-[#171D24] border border-[#35414B] rounded-sm px-2.5 py-2">
+                <div className="text-[11px] text-[#937a65] bg-[#251b17] border border-[#6e574e]/70 rounded-sm px-2.5 py-2">
                   {t('beltEmpty')}
                 </div>
               ) : (
@@ -742,26 +742,26 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     return (
                       <div
                         key={it.id}
-                        className="bg-[#171D24] border border-[#35414B] rounded-sm px-2.5 py-1.5 space-y-1"
+                        className="bg-[#251b17] border border-[#6e574e]/70 rounded-sm px-2.5 py-1.5 space-y-1"
                       >
                         <div className="flex items-center justify-between gap-2 text-xs">
                           <div className="flex items-center gap-1.5 min-w-0">
                             <ItemIcon itemId={it.itemId} size={15} className="shrink-0" />
-                            <span className="truncate text-[#E5E9EC] font-medium">
+                            <span className="truncate text-[#f6e7cb] font-medium">
                               {getItemName(it.itemId, lang)}
                             </span>
                           </div>
                           <span
                             className={`font-mono-num text-[11px] shrink-0 ${
-                              atEnd ? 'text-[#C49A57]' : 'text-[#86B88A]'
+                              atEnd ? 'text-[#f2b632]' : 'text-[#9ac96b]'
                             }`}
                           >
                             {pct}%
                           </span>
                         </div>
-                        <div className="w-full h-1 bg-[#101419] overflow-hidden rounded-xs">
+                        <div className="w-full h-1 bg-[#18110e] overflow-hidden rounded-xs">
                           <div
-                            className={atEnd ? 'h-full bg-[#C49A57]' : 'h-full bg-[#86B88A]'}
+                            className={atEnd ? 'h-full bg-[#f2b632]' : 'h-full bg-[#9ac96b]'}
                             style={{ width: `${pct}%` }}
                           />
                         </div>
@@ -784,12 +784,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           const maxMW = Math.round(def.powerOutputMW * levelMult * 10) / 10;
           const actualMW = fuelItem && fuelStock <= 0 ? Math.round(maxMW * 0.25 * 10) / 10 : maxMW;
           return (
-            <div className="space-y-2 border-t border-[#35414B] pt-3">
+            <div className="space-y-2 border-t border-[#6e574e]/70 pt-3">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-medium text-[#9BA6AF]">{t('powerFuelSection')}</span>
+                <span className="font-medium text-[#c6b092]">{t('powerFuelSection')}</span>
                 <span
                   className={`font-mono-num font-semibold ${
-                    fuelItem && fuelStock <= 0 ? 'text-[#C49A57]' : 'text-[#86B88A]'
+                    fuelItem && fuelStock <= 0 ? 'text-[#f2b632]' : 'text-[#9ac96b]'
                   }`}
                 >
                   +{actualMW} MW
@@ -798,32 +798,32 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               </div>
 
               {fuelItem && (
-                <div className="bg-[#171D24] border border-[#35414B] rounded-sm p-2.5 space-y-1.5">
-                  <div className="text-[10px] font-mono-num uppercase tracking-wider text-[#687580]">
+                <div className="bg-[#251b17] border border-[#6e574e]/70 rounded-sm p-2.5 space-y-1.5">
+                  <div className="text-[10px] font-mono-num uppercase tracking-wider text-[#937a65]">
                     {t('powerFuelRequired')}
                   </div>
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <div className="flex items-center gap-1.5 min-w-0">
                       <ItemIcon itemId={fuelItem} size={16} className="shrink-0" />
-                      <span className="truncate text-[#E5E9EC] font-medium">
+                      <span className="truncate text-[#f6e7cb] font-medium">
                         {getItemName(fuelItem, lang)}
                       </span>
                     </div>
                     <span
                       className={`font-mono-num shrink-0 ${
-                        fuelStock <= 0 ? 'text-[#C49A57]' : 'text-[#86B88A]'
+                        fuelStock <= 0 ? 'text-[#f2b632]' : 'text-[#9ac96b]'
                       }`}
                     >
                       {fuelStock}/30
                     </span>
                   </div>
                   {fuelStock <= 0 && (
-                    <div className="text-[11px] text-[#C49A57] leading-snug">
+                    <div className="text-[11px] text-[#f2b632] leading-snug">
                       {t('powerPilotNote')}
                     </div>
                   )}
                   {def.waterDemandL > 0 && (
-                    <div className="text-[10px] text-[#9BA6AF]">
+                    <div className="text-[10px] text-[#c6b092]">
                       {t('powerWaterAlsoReq')} ({def.waterDemandL} L/s)
                     </div>
                   )}
@@ -835,9 +835,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
         {/* Locked Regional Deposit Badge for Advanced Ore Extractor */}
         {b.defId === 'advanced_ore_extractor' && b.boundDeposit && (
-          <div className="bg-[#171D24] border border-[#C49A57]/60 rounded-sm px-2.5 py-2 flex items-center justify-between text-xs">
-            <span className="text-[#9BA6AF]">{t('inspectorBoundMineral')}</span>
-            <span className="font-semibold text-[#C49A57]">
+          <div className="bg-[#251b17] border border-[#f2b632]/60 rounded-sm px-2.5 py-2 flex items-center justify-between text-xs">
+            <span className="text-[#c6b092]">{t('inspectorBoundMineral')}</span>
+            <span className="font-semibold text-[#f2b632]">
               {getDepositName(b.boundDeposit, lang)}
             </span>
           </div>
@@ -845,14 +845,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
         {/* Recipe Selector & Progress */}
         {recipes.length > 0 && (
-          <div className="space-y-2 border-t border-[#35414B] pt-3">
-            <label className="block text-xs font-medium text-[#9BA6AF]">
+          <div className="space-y-2 border-t border-[#6e574e]/70 pt-3">
+            <label className="block text-xs font-medium text-[#c6b092]">
               {t('productionRecipe')}
             </label>
             <select
               value={b.recipeId || ''}
               onChange={(e) => onSelectRecipe(b.id, e.target.value)}
-              className="w-full bg-[#101419] border border-[#35414B] rounded-sm px-2.5 py-1.5 text-xs text-[#E5E9EC] focus:outline-none focus:border-[#86B88A]"
+              className="w-full bg-[#18110e] border border-[#6e574e] rounded-sm px-2.5 py-1.5 text-xs text-[#f6e7cb] focus:outline-none focus:border-[#f2b632]"
             >
               {recipes.map((r) => {
                 const unlocked =
@@ -870,12 +870,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               <div className="space-y-2 text-[11px]">
                 {/* Detailed Input Requirements & Deficit Indicator */}
                 {activeRecipe.inputs.length === 0 ? (
-                  <div className="text-[#9BA6AF]">
+                  <div className="text-[#c6b092]">
                     {t('inputsLabel')}: {t('naturalDeposit')}
                   </div>
                 ) : (
-                  <div className="space-y-1 bg-[#171D24] border border-[#35414B] rounded-sm p-2">
-                    <div className="text-[10px] font-mono-num uppercase tracking-wider text-[#687580]">
+                  <div className="space-y-1 bg-[#251b17] border border-[#6e574e]/70 rounded-sm p-2">
+                    <div className="text-[10px] font-mono-num uppercase tracking-wider text-[#937a65]">
                       {t('inspectorMissingBreakdown')}
                     </div>
                     {activeRecipe.inputs.map((inp) => {
@@ -886,21 +886,21 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-1.5 min-w-0">
                               <ItemIcon itemId={inp.itemId} size={14} className="shrink-0" />
-                              <span className="truncate text-[#E5E9EC]">
+                              <span className="truncate text-[#f6e7cb]">
                                 {getItemName(inp.itemId, lang)}
                               </span>
                             </div>
                             <span
                               className={`font-mono-num shrink-0 ${
-                                missing > 0 ? 'text-[#C49A57]' : 'text-[#86B88A]'
+                                missing > 0 ? 'text-[#f2b632]' : 'text-[#9ac96b]'
                               }`}
                             >
                               {have}/{inp.qty}
                             </span>
                           </div>
-                          <div className="w-full h-1 bg-[#101419] overflow-hidden">
+                          <div className="w-full h-1 bg-[#18110e] overflow-hidden">
                             <div
-                              className={missing > 0 ? 'h-full bg-[#C49A57]' : 'h-full bg-[#86B88A]'}
+                              className={missing > 0 ? 'h-full bg-[#f2b632]' : 'h-full bg-[#9ac96b]'}
                               style={{ width: `${Math.min(100, Math.round((have / inp.qty) * 100))}%` }}
                             />
                           </div>
@@ -910,7 +910,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   </div>
                 )}
 
-                <div className="text-[#C49A57]">
+                <div className="text-[#f2b632]">
                   {t('outputsLabel')}:{' '}
                   {activeRecipe.outputs
                     .map((o) => `${o.qty}× ${getItemName(o.itemId, lang)}`)
@@ -919,10 +919,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
                 {/* Live Cycle Progress & Effective Output/Min */}
                 <div className="space-y-1">
-                  <div className="flex items-center justify-between font-mono-num text-[10px] text-[#9BA6AF]">
+                  <div className="flex items-center justify-between font-mono-num text-[10px] text-[#c6b092]">
                     <span>
                       {t('inspectorProductionRate')}:{' '}
-                      <span className="text-[#86B88A]">
+                      <span className="text-[#9ac96b]">
                         {(
                           ((activeRecipe.outputs[0]?.qty || 1) * 60 * effectiveSpeed) /
                           Math.max(0.1, activeRecipe.durationSec)
@@ -932,7 +932,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     </span>
                     <span>
                       {t('inspectorRemainingSec')}:{' '}
-                      <span className="text-[#E5E9EC]">
+                      <span className="text-[#f6e7cb]">
                         {Math.max(
                           0,
                           ((1 - b.craftProgress) * activeRecipe.durationSec) / effectiveSpeed
@@ -941,15 +941,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       </span>
                     </span>
                   </div>
-                  <div className="w-full h-1.5 bg-[#101419] overflow-hidden">
+                  <div className="w-full h-1.5 bg-[#18110e] overflow-hidden">
                     <div
-                      className="h-full bg-[#86B88A]"
+                      className="h-full bg-[#f2b632]"
                       style={{ width: `${Math.min(100, Math.round(b.craftProgress * 100))}%` }}
                     />
                   </div>
                 </div>
 
-                <div className="text-[#687580] font-mono-num">
+                <div className="text-[#937a65] font-mono-num">
                   {t('lifetimeOutput')}: {b.producedTotal}
                 </div>
               </div>
@@ -959,8 +959,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
         {/* Splitter / Filter Configuration */}
         {(b.defId === 'splitter' || b.defId === 'filter_belt') && b.splitterConfig && (
-          <div className="space-y-2.5 border-t border-[#35414B] pt-3">
-            <div className="text-xs font-semibold text-[#C49A57]">{t('splitterLogic')}</div>
+          <div className="space-y-2.5 border-t border-[#6e574e]/70 pt-3">
+            <div className="text-xs font-semibold text-[#f2b632]">{t('splitterLogic')}</div>
             <div className="grid grid-cols-2 gap-1.5">
               {(
                 [
@@ -994,8 +994,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     m.fullWidth ? 'col-span-2' : ''
                   } py-1.5 px-2 rounded-sm text-[11px] font-medium border cursor-pointer whitespace-nowrap truncate ${
                     b.splitterConfig?.mode === m.id
-                      ? 'bg-[#86B88A] border-[#86B88A] text-[#101419]'
-                      : 'bg-[#171D24] border-[#35414B] text-[#9BA6AF] hover:text-[#E5E9EC]'
+                      ? 'bg-[#eaa828] border-[#f6c744] text-[#24160b] font-bold'
+                      : 'bg-[#251b17] border-[#6e574e] text-[#c6b092] hover:text-[#f6e7cb]'
                   }`}
                 >
                   {m.label}
@@ -1047,7 +1047,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               return (
                 <div className="space-y-2 pt-1">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-medium text-[#E5E9EC]">
+                    <span className="text-[11px] font-medium text-[#f6e7cb]">
                       {t('batchScheduleTitle')}
                     </span>
                     <button
@@ -1057,25 +1057,25 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                           batchSent: 0,
                         })
                       }
-                      className="px-2 py-0.5 text-[10px] font-medium rounded-sm bg-[#171D24] border border-[#35414B] text-[#9BA6AF] hover:text-[#E5E9EC] hover:border-[#86B88A] cursor-pointer whitespace-nowrap"
+                      className="px-2 py-0.5 text-[10px] font-medium rounded-sm bg-[#251b17] border border-[#6e574e] text-[#c6b092] hover:text-[#f6e7cb] hover:border-[#f2b632] cursor-pointer whitespace-nowrap"
                     >
                       {t('batchResetCounter')}
                     </button>
                   </div>
 
                   {activeDir && (
-                    <div className="space-y-1 bg-[#101419] border border-[#35414B] rounded-sm px-2.5 py-2">
+                    <div className="space-y-1 bg-[#18110e] border border-[#6e574e] rounded-sm px-2.5 py-2">
                       <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-[#86B88A] font-medium">
+                        <span className="text-[#f2b632] font-medium">
                           {t('batchActiveNow')}: {dirLabels[activeDir]}
                         </span>
-                        <span className="font-mono-num tabular-nums text-[#E5E9EC] font-semibold">
+                        <span className="font-mono-num tabular-nums text-[#f6e7cb] font-semibold">
                           {activeSent} / {activeQuota}
                         </span>
                       </div>
-                      <div className="h-1 w-full bg-[#1C242C] rounded-xs overflow-hidden">
+                      <div className="h-1 w-full bg-[#251b17] rounded-xs overflow-hidden">
                         <div
-                          className="h-full bg-[#86B88A] transition-[width] duration-150"
+                          className="h-full bg-[#f2b632] transition-[width] duration-150"
                           style={{ width: `${progressPct}%` }}
                         />
                       </div>
@@ -1100,8 +1100,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                           key={dir}
                           className={`rounded-sm border px-2 py-1.5 space-y-1 ${
                             isActive
-                              ? 'bg-[#141E22] border-[#86B88A]/60'
-                              : 'bg-[#101419] border-[#2A343D]'
+                              ? 'bg-[#3e2d26]/70 border-[#f2b632]/70'
+                              : 'bg-[#18110e] border-[#6e574e]/60'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
@@ -1109,21 +1109,21 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                               <div className="flex items-center gap-1.5 text-[11px]">
                                 <span
                                   className={`font-medium ${
-                                    isConnected ? 'text-[#E5E9EC]' : 'text-[#687580]'
+                                    isConnected ? 'text-[#f6e7cb]' : 'text-[#937a65]'
                                   }`}
                                 >
                                   {dirLabels[dir]}
                                 </span>
-                                <span className="text-[#4B5864]" aria-hidden="true">
+                                <span className="text-[#6e574e]" aria-hidden="true">
                                   ·
                                 </span>
                                 <span
                                   className={`text-[10px] font-mono-num tabular-nums truncate ${
                                     isActive
-                                      ? 'text-[#86B88A]'
+                                      ? 'text-[#f2b632]'
                                       : isConnected && val > 0
-                                      ? 'text-[#9BA6AF]'
-                                      : 'text-[#687580]'
+                                      ? 'text-[#c6b092]'
+                                      : 'text-[#937a65]'
                                   }`}
                                 >
                                   {statusText}
@@ -1138,7 +1138,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                               value={val}
                               onChange={(e) => setDirCount(dir, Number(e.target.value))}
                               aria-label={dirLabels[dir]}
-                              className="w-14 bg-[#171D24] border border-[#35414B] focus:border-[#86B88A] focus:outline-none rounded-sm px-1.5 py-0.5 text-right text-xs font-mono-num tabular-nums text-[#E5E9EC]"
+                              className="w-14 bg-[#251b17] border border-[#6e574e] focus:border-[#f2b632] focus:outline-none rounded-sm px-1.5 py-0.5 text-right text-xs font-mono-num tabular-nums text-[#f6e7cb]"
                             />
                           </div>
                           <div className="flex items-center justify-end gap-1">
@@ -1148,8 +1148,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                                 onClick={() => setDirCount(dir, preset)}
                                 className={`px-1.5 py-0.5 text-[10px] font-mono-num tabular-nums rounded-xs border cursor-pointer ${
                                   val === preset
-                                    ? 'bg-[#242E38] border-[#86B88A] text-[#E5E9EC]'
-                                    : 'bg-[#171D24] border-[#2A343D] text-[#9BA6AF] hover:text-[#E5E9EC]'
+                                    ? 'bg-[#3e2d26] border-[#f2b632] text-[#f6e7cb]'
+                                    : 'bg-[#251b17] border-[#6e574e]/60 text-[#c6b092] hover:text-[#f6e7cb]'
                                 }`}
                               >
                                 {preset}
@@ -1161,7 +1161,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     })}
                   </div>
 
-                  <p className="text-[10px] leading-snug text-[#687580]">{t('batchHint')}</p>
+                  <p className="text-[10px] leading-snug text-[#937a65]">{t('batchHint')}</p>
                 </div>
               );
             })()}
@@ -1175,7 +1175,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       filterItem: (e.target.value || undefined) as ItemId | undefined,
                     })
                   }
-                  className="w-full bg-[#101419] border border-[#35414B] rounded-sm px-2 py-1.5 text-xs text-[#E5E9EC]"
+                  className="w-full bg-[#18110e] border border-[#6e574e] rounded-sm px-2 py-1.5 text-xs text-[#f6e7cb]"
                 >
                   <option value="">{t('selectItemRoute')}</option>
                   {ITEM_LIST.map((it) => (
@@ -1197,8 +1197,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       onClick={() => onUpdateSplitter(b.id, { filterDirection: dir.id })}
                       className={`flex-1 py-1 rounded-sm text-[11px] border cursor-pointer whitespace-nowrap ${
                         b.splitterConfig?.filterDirection === dir.id
-                          ? 'bg-[#242E38] border-[#86B88A] text-[#E5E9EC]'
-                          : 'bg-[#171D24] border-[#35414B] text-[#9BA6AF]'
+                          ? 'bg-[#3e2d26] border-[#f2b632] text-[#f6e7cb]'
+                          : 'bg-[#251b17] border-[#6e574e] text-[#c6b092]'
                       }`}
                     >
                       {dir.label}
@@ -1212,12 +1212,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
         {/* Storage Limit & Item Filter Config */}
         {def.category === 'storage' && (
-          <div className="space-y-3 border-t border-[#35414B] pt-3">
+          <div className="space-y-3 border-t border-[#6e574e]/70 pt-3">
             {!state.sandboxOptions.unlimitedStorage && (
               <div className="space-y-1.5">
                 <div className="flex justify-between text-xs">
-                  <span className="text-[#9BA6AF]">{t('storageLimit')}</span>
-                  <span className="font-mono-num text-[#E5E9EC]">
+                  <span className="text-[#c6b092]">{t('storageLimit')}</span>
+                  <span className="font-mono-num text-[#f6e7cb]">
                     {b.storageLimit} / {def.storageCapacity * (b.level >= 4 ? 1.6 : 1)}
                   </span>
                 </div>
@@ -1228,7 +1228,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   step={10}
                   value={b.storageLimit}
                   onChange={(e) => onSetStorageLimit(b.id, Number(e.target.value))}
-                  className="w-full accent-[#86B88A]"
+                  className="w-full accent-[#f2b632]"
                 />
               </div>
             )}
@@ -1237,30 +1237,30 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               const storageFilter = b.storageFilter || [];
               const availableItems = ITEM_LIST.filter((it) => !storageFilter.includes(it.id));
               return (
-                <div className="bg-[#171D24] border border-[#35414B] rounded-sm p-2 space-y-1.5 text-[11px]">
+                <div className="bg-[#251b17] border border-[#6e574e]/70 rounded-sm p-2 space-y-1.5 text-[11px]">
                   <div className="flex items-center justify-between text-[10px]">
-                    <span className="text-[#9BA6AF] font-medium">{t('storageFilterLabel')}</span>
+                    <span className="text-[#c6b092] font-medium">{t('storageFilterLabel')}</span>
                     {storageFilter.length > 0 ? (
                       <button
                         type="button"
                         onClick={() => onSetStorageFilter(b.id, [])}
-                        className="text-[#C49A57] hover:underline cursor-pointer"
+                        className="text-[#f2b632] hover:underline cursor-pointer"
                       >
                         {t('clear')}
                       </button>
                     ) : (
-                      <span className="text-[#687580]">{t('storageFilterHint')}</span>
+                      <span className="text-[#937a65]">{t('storageFilterHint')}</span>
                     )}
                   </div>
 
                   <div className="flex flex-wrap gap-1">
                     {storageFilter.length === 0 ? (
-                      <span className="text-[10px] text-[#86B88A]">{t('allCargoAccepted')}</span>
+                      <span className="text-[10px] text-[#9ac96b]">{t('allCargoAccepted')}</span>
                     ) : (
                       storageFilter.map((itId) => (
                         <span
                           key={itId}
-                          className="inline-flex items-center gap-1 bg-[#101419] border border-[#35414B] rounded-xs px-1.5 py-0.5 text-[10px] text-[#E5E9EC]"
+                          className="inline-flex items-center gap-1 bg-[#18110e] border border-[#6e574e] rounded-xs px-1.5 py-0.5 text-[10px] text-[#f6e7cb]"
                         >
                           <ItemIcon itemId={itId} size={12} />
                           <span>{getItemName(itId, lang)}</span>
@@ -1273,7 +1273,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                               )
                             }
                             aria-label={`${t('clear')} ${getItemName(itId, lang)}`}
-                            className="text-[#C46F65] hover:text-[#E5E9EC] cursor-pointer"
+                            className="text-[#d9624d] hover:text-[#f6e7cb] cursor-pointer"
                           >
                             ×
                           </button>
@@ -1291,7 +1291,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                           onSetStorageFilter(b.id, [...storageFilter, val]);
                         }
                       }}
-                      className="w-full bg-[#101419] border border-[#35414B] rounded-xs px-1.5 py-1 text-[10px] text-[#E5E9EC]"
+                      className="w-full bg-[#18110e] border border-[#6e574e] rounded-xs px-1.5 py-1 text-[10px] text-[#f6e7cb]"
                     >
                       <option value="">{t('addFilterItemPlaceholder')}</option>
                       {availableItems.map((it) => (
@@ -1309,9 +1309,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
         {/* Commercial Assortment */}
         {def.category === 'commercial' && def.commercialGoods && def.commercialGoods.length > 0 && (
-          <div className="border-t border-[#35414B] pt-3 text-[11px] text-[#9BA6AF]">
+          <div className="border-t border-[#6e574e]/70 pt-3 text-[11px] text-[#c6b092]">
             <span>{t('retailGoodsLabel')}: </span>
-            <span className="text-[#E5E9EC]">
+            <span className="text-[#f6e7cb]">
               {def.commercialGoods.map((g) => getItemName(g, lang)).join(', ')}
             </span>
           </div>
@@ -1325,23 +1325,23 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           const storageCap = b.storageLimit || def.storageCapacity || 240;
           const pct = storageCap > 0 ? Math.min(100, Math.round((storedTotal / storageCap) * 100)) : 0;
           return (
-            <div className="border-t border-[#35414B] pt-3 space-y-2">
+            <div className="border-t border-[#6e574e]/70 pt-3 space-y-2">
               {b.defId === 'train_station' && (
                 <div className="space-y-1">
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-[#9BA6AF] font-medium">{t('stationStorageLabel')}</span>
-                    <span className="font-mono-num text-[#E5E9EC]">
+                    <span className="text-[#c6b092] font-medium">{t('stationStorageLabel')}</span>
+                    <span className="font-mono-num text-[#f6e7cb]">
                       {storedTotal}/{storageCap}
                     </span>
                   </div>
-                  <div className="w-full h-1.5 bg-[#101419] border border-[#35414B] rounded-xs overflow-hidden">
+                  <div className="w-full h-1.5 bg-[#18110e] border border-[#6e574e] rounded-xs overflow-hidden">
                     <div
                       className={`h-full transition-all ${
                         pct >= 98
-                          ? 'bg-[#C46F65]'
+                          ? 'bg-[#d9624d]'
                           : pct >= 75
-                          ? 'bg-[#C49A57]'
-                          : 'bg-[#86B88A]'
+                          ? 'bg-[#f2b632]'
+                          : 'bg-[#9ac96b]'
                       }`}
                       style={{ width: `${pct}%` }}
                     />
@@ -1354,7 +1354,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         })()}
 
         {recipes.length > 0 && (
-          <div className="space-y-3 border-t border-[#35414B] pt-3">
+          <div className="space-y-3 border-t border-[#6e574e]/70 pt-3">
             {renderInventoryMap(t('inputBuffer'), b.inputInventory, false)}
             {renderInventoryMap(t('outputBuffer'), b.outputInventory, true)}
           </div>
@@ -1382,61 +1382,61 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           const itemFilter = cfg.itemFilter || [];
 
           let statusText = t('trainStatusIdle');
-          let statusTone = 'text-[#9BA6AF]';
+          let statusTone = 'text-[#c6b092]';
           if (stationTrain) {
             if (stationTrain.cyclePhase === 'no_track' || stationTrain.state === 'no_track') {
               statusText = t('trainStatusNoTrack');
-              statusTone = 'text-[#C46F65]';
+              statusTone = 'text-[#d9624d]';
             } else if (stationTrain.state === 'waiting_signal') {
               statusText = t('trainStatusWaitingTunnel');
-              statusTone = 'text-[#C49A57]';
+              statusTone = 'text-[#f2b632]';
             } else if (!connectedTunnel && stationTrain.cyclePhase === 'at_station' && stationTrain.waitTimer <= 0) {
               statusText = t('trainStatusNoTunnel');
-              statusTone = 'text-[#C49A57]';
+              statusTone = 'text-[#f2b632]';
             } else if (stationTrain.cyclePhase === 'at_station') {
               statusText = t('trainStatusAtStation');
-              statusTone = 'text-[#86B88A]';
+              statusTone = 'text-[#9ac96b]';
             } else if (
               stationTrain.cyclePhase === 'to_tunnel' ||
               stationTrain.cyclePhase === 'entering_tunnel'
             ) {
               statusText = t('trainStatusToTunnel');
-              statusTone = 'text-[#C49A57]';
+              statusTone = 'text-[#f2b632]';
             } else if (stationTrain.cyclePhase === 'at_depot') {
               statusText = t('trainStatusSelling');
-              statusTone = 'text-[#86B88A]';
+              statusTone = 'text-[#9ac96b]';
             } else if (
               stationTrain.cyclePhase === 'leaving_tunnel' ||
               stationTrain.cyclePhase === 'to_station'
             ) {
               statusText = t('trainStatusReturning');
-              statusTone = 'text-[#E5E9EC]';
+              statusTone = 'text-[#f6e7cb]';
             }
           } else if (!connectedTunnel) {
             statusText = t('trainStatusNoTunnel');
-            statusTone = 'text-[#C49A57]';
+            statusTone = 'text-[#f2b632]';
           }
 
           const cargoTotal = stationTrain ? getTrainCargoTotal(stationTrain) : 0;
 
           return (
-            <div className="space-y-3 border-t border-[#35414B] pt-3">
+            <div className="space-y-3 border-t border-[#6e574e]/70 pt-3">
               {/* Header & + Tåg dispatch */}
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <span className="text-xs font-semibold text-[#C49A57] flex items-center gap-1.5">
+                  <span className="text-xs font-semibold text-[#f2b632] flex items-center gap-1.5">
                     <TrainFront className="w-3.5 h-3.5" />
                     {t('freightTrains')}
                   </span>
-                  <div className="text-[10px] text-[#687580]">{t('stationMaxTrainsNote')}</div>
+                  <div className="text-[10px] text-[#937a65]">{t('stationMaxTrainsNote')}</div>
                 </div>
                 <button
                   disabled={Boolean(stationTrain)}
                   onClick={() => onBuildTrain(b.id)}
                   className={`px-2.5 py-1 rounded-sm text-[11px] font-semibold flex items-center gap-1 ${
                     stationTrain
-                      ? 'bg-[#242E38] text-[#687580] border border-[#35414B] cursor-not-allowed'
-                      : 'bg-[#86B88A] hover:bg-[#78A987] text-[#101419] cursor-pointer'
+                      ? 'bg-[#3e2d26] text-[#937a65] border border-[#6e574e] cursor-not-allowed'
+                      : 'bg-[#eaa828] hover:bg-[#f2b632] text-[#24160b] font-bold cursor-pointer'
                   }`}
                 >
                   <Plus className="w-3 h-3" />
@@ -1445,15 +1445,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               </div>
 
               {/* Status & Wagon Cargo Box */}
-              <div className="bg-[#171D24] border border-[#35414B] rounded-sm p-2.5 space-y-1.5 text-[11px]">
+              <div className="bg-[#251b17] border border-[#6e574e]/70 rounded-sm p-2.5 space-y-1.5 text-[11px]">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[#9BA6AF]">{t('trainStatusLabel')}</span>
+                  <span className="text-[#c6b092]">{t('trainStatusLabel')}</span>
                   <span className={`font-medium ${statusTone}`}>
                     {statusText}
                     {stationTrain &&
                       (stationTrain.cyclePhase === 'at_station' || stationTrain.cyclePhase === 'at_depot') &&
                       stationTrain.waitTimer > 0 && (
-                        <span className="font-mono-num ml-1 text-[#E5E9EC]">
+                        <span className="font-mono-num ml-1 text-[#f6e7cb]">
                           ({Math.ceil(stationTrain.waitTimer)}s)
                         </span>
                       )}
@@ -1462,17 +1462,17 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 {stationTrain ? (
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[#9BA6AF]">
+                      <span className="text-[#c6b092]">
                         {stationTrain.name} · {t('wagonCargoLabel')}
                       </span>
-                      <span className="font-mono-num text-[#E5E9EC]">
+                      <span className="font-mono-num text-[#f6e7cb]">
                         {cargoTotal}/{stationTrain.cargoCapacity}
                       </span>
                     </div>
                     {onRemoveTrain && (
                       <button
                         onClick={() => onRemoveTrain(stationTrain.id)}
-                        className="w-full py-1 px-2 rounded-sm bg-[#C46F65]/15 hover:bg-[#C46F65] text-[#C46F65] hover:text-[#101419] border border-[#C46F65]/50 text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                        className="w-full py-1 px-2 rounded-sm bg-[#d9624d]/15 hover:bg-[#d9624d] text-[#d9624d] hover:text-[#18110e] border border-[#d9624d]/50 text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer transition-colors"
                       >
                         <Trash2 className="w-3 h-3" />
                         {t('removeTrainBtn')}
@@ -1480,16 +1480,16 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     )}
                   </div>
                 ) : (
-                  <p className="text-[10px] text-[#687580] leading-relaxed">{t('trainHint')}</p>
+                  <p className="text-[10px] text-[#937a65] leading-relaxed">{t('trainHint')}</p>
                 )}
               </div>
 
               {/* Wait Timers & Tunnel Multiplier */}
-              <div className="bg-[#171D24] border border-[#35414B] rounded-sm p-2.5 space-y-2.5 text-[11px]">
+              <div className="bg-[#251b17] border border-[#6e574e]/70 rounded-sm p-2.5 space-y-2.5 text-[11px]">
                 <div className="space-y-1">
                   <div className="flex items-center justify-between">
-                    <span className="text-[#9BA6AF]">{t('stationWaitLabel')}</span>
-                    <span className="font-mono-num text-[#E5E9EC]">{stationWait}s</span>
+                    <span className="text-[#c6b092]">{t('stationWaitLabel')}</span>
+                    <span className="font-mono-num text-[#f6e7cb]">{stationWait}s</span>
                   </div>
                   <input
                     type="range"
@@ -1500,14 +1500,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     onChange={(e) =>
                       onUpdateStationConfig(b.id, { stationWaitSec: Number(e.target.value) })
                     }
-                    className="w-full accent-[#86B88A] cursor-pointer"
+                    className="w-full accent-[#f2b632] cursor-pointer"
                   />
                 </div>
 
                 <div className="space-y-1">
                   <div className="flex items-center justify-between">
-                    <span className="text-[#9BA6AF]">{t('tunnelWaitLabel')}</span>
-                    <span className="font-mono-num text-[#E5E9EC]">{tunnelWait}s</span>
+                    <span className="text-[#c6b092]">{t('tunnelWaitLabel')}</span>
+                    <span className="font-mono-num text-[#f6e7cb]">{tunnelWait}s</span>
                   </div>
                   <input
                     type="range"
@@ -1518,14 +1518,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     onChange={(e) =>
                       onUpdateStationConfig(b.id, { tunnelWaitSec: Number(e.target.value) })
                     }
-                    className="w-full accent-[#86B88A] cursor-pointer"
+                    className="w-full accent-[#f2b632] cursor-pointer"
                   />
                 </div>
 
                 <div className="space-y-1">
                   <div className="flex items-center justify-between">
-                    <span className="text-[#9BA6AF]">{t('tunnelBonusLabel')}</span>
-                    <span className="font-mono-num text-[#86B88A] font-medium">
+                    <span className="text-[#c6b092]">{t('tunnelBonusLabel')}</span>
+                    <span className="font-mono-num text-[#9ac96b] font-medium">
                       +{bonusPct} % (×{multiplier.toFixed(2)})
                     </span>
                   </div>
@@ -1538,13 +1538,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     onChange={(e) =>
                       onUpdateStationConfig(b.id, { tunnelMultiplier: Number(e.target.value) })
                     }
-                    className="w-full accent-[#C49A57] cursor-pointer"
+                    className="w-full accent-[#f2b632] cursor-pointer"
                   />
                 </div>
 
                 {/* Wait for cargo toggle */}
-                <div className="flex items-center justify-between pt-1 border-t border-[#35414B]">
-                  <span className="text-[#9BA6AF]">{t('waitForCargoLabel')}</span>
+                <div className="flex items-center justify-between pt-1 border-t border-[#6e574e]/70">
+                  <span className="text-[#c6b092]">{t('waitForCargoLabel')}</span>
                   <button
                     type="button"
                     onClick={() =>
@@ -1552,8 +1552,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     }
                     className={`px-2 py-0.5 rounded-xs border text-[10px] font-mono-num cursor-pointer ${
                       cfg.waitForCargo
-                        ? 'bg-[#86B88A] border-[#86B88A] text-[#101419] font-semibold'
-                        : 'bg-[#101419] border-[#35414B] text-[#9BA6AF]'
+                        ? 'bg-[#eaa828] border-[#f6c744] text-[#24160b] font-bold'
+                        : 'bg-[#18110e] border-[#6e574e] text-[#c6b092]'
                     }`}
                   >
                     {cfg.waitForCargo ? t('enabled') : 'OFF'}
@@ -1563,48 +1563,48 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
               {/* Revenue Statistics */}
               <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-                <div className="bg-[#171D24] border border-[#35414B] rounded-sm p-2">
-                  <div className="text-[10px] text-[#687580]">{t('lastSaleLabel')}</div>
-                  <div className="font-mono-num text-[#86B88A] font-semibold">
+                <div className="bg-[#251b17] border border-[#6e574e]/70 rounded-sm p-2">
+                  <div className="text-[10px] text-[#937a65]">{t('lastSaleLabel')}</div>
+                  <div className="font-mono-num text-[#9ac96b] font-semibold">
                     ${Math.round(cfg.lastSaleRevenue || 0).toLocaleString()}
                   </div>
                 </div>
-                <div className="bg-[#171D24] border border-[#35414B] rounded-sm p-2">
-                  <div className="text-[10px] text-[#687580]">{t('totalSoldLabel')}</div>
-                  <div className="font-mono-num text-[#E5E9EC] font-semibold">
+                <div className="bg-[#251b17] border border-[#6e574e]/70 rounded-sm p-2">
+                  <div className="text-[10px] text-[#937a65]">{t('totalSoldLabel')}</div>
+                  <div className="font-mono-num text-[#f6e7cb] font-semibold">
                     ${Math.round(cfg.totalSoldRevenue || 0).toLocaleString()}
                   </div>
-                  <div className="text-[9px] font-mono-num text-[#687580]">
+                  <div className="text-[9px] font-mono-num text-[#937a65]">
                     {(cfg.totalSoldUnits || 0).toLocaleString()} {t('unitsSoldLabel')}
                   </div>
                 </div>
               </div>
 
               {/* Optional Item Filter */}
-              <div className="bg-[#171D24] border border-[#35414B] rounded-sm p-2 space-y-1.5 text-[11px]">
+              <div className="bg-[#251b17] border border-[#6e574e]/70 rounded-sm p-2 space-y-1.5 text-[11px]">
                 <div className="flex items-center justify-between text-[10px]">
-                  <span className="text-[#9BA6AF] font-medium">{t('itemFilter')}</span>
+                  <span className="text-[#c6b092] font-medium">{t('itemFilter')}</span>
                   {itemFilter.length > 0 ? (
                     <button
                       type="button"
                       onClick={() => onUpdateStationConfig(b.id, { itemFilter: [] })}
-                      className="text-[#C49A57] hover:underline cursor-pointer"
+                      className="text-[#f2b632] hover:underline cursor-pointer"
                     >
                       {t('clear')}
                     </button>
                   ) : (
-                    <span className="text-[#687580]">{t('itemFilterHint')}</span>
+                    <span className="text-[#937a65]">{t('itemFilterHint')}</span>
                   )}
                 </div>
 
                 <div className="flex flex-wrap gap-1">
                   {itemFilter.length === 0 ? (
-                    <span className="text-[10px] text-[#86B88A]">{t('allCargoAccepted')}</span>
+                    <span className="text-[10px] text-[#9ac96b]">{t('allCargoAccepted')}</span>
                   ) : (
                     itemFilter.map((itId) => (
                       <span
                         key={itId}
-                        className="inline-flex items-center gap-1 bg-[#101419] border border-[#35414B] rounded-xs px-1.5 py-0.5 text-[10px] text-[#E5E9EC]"
+                        className="inline-flex items-center gap-1 bg-[#18110e] border border-[#6e574e] rounded-xs px-1.5 py-0.5 text-[10px] text-[#f6e7cb]"
                       >
                         <ItemIcon itemId={itId} size={12} />
                         <span>{getItemName(itId, lang)}</span>
@@ -1615,7 +1615,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                               itemFilter: itemFilter.filter((x) => x !== itId),
                             })
                           }
-                          className="text-[#C46F65] hover:text-[#E5E9EC] cursor-pointer"
+                          className="text-[#d9624d] hover:text-[#f6e7cb] cursor-pointer"
                         >
                           ×
                         </button>
@@ -1632,7 +1632,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       onUpdateStationConfig(b.id, { itemFilter: [...itemFilter, val] });
                     }
                   }}
-                  className="w-full bg-[#101419] border border-[#35414B] rounded-xs px-1.5 py-1 text-[10px] text-[#E5E9EC]"
+                  className="w-full bg-[#18110e] border border-[#6e574e] rounded-xs px-1.5 py-1 text-[10px] text-[#f6e7cb]"
                 >
                   <option value="">{t('addFilterItemPlaceholder')}</option>
                   {ITEM_LIST.map((it) => (
@@ -1655,45 +1655,45 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           const mult = Math.max(1.25, Math.min(2.0, linkedStation?.stationConfig?.tunnelMultiplier ?? 1.5));
           const bonusPct = Math.round((mult - 1) * 100);
           return (
-            <div className="space-y-2 border-t border-[#35414B] pt-3 text-[11px]">
-              <div className="text-xs font-semibold text-[#C49A57] flex items-center gap-1.5">
+            <div className="space-y-2 border-t border-[#6e574e]/70 pt-3 text-[11px]">
+              <div className="text-xs font-semibold text-[#f2b632] flex items-center gap-1.5">
                 <TrainFront className="w-3.5 h-3.5" />
                 {t('salesDepotLabel')}
               </div>
-              <div className="bg-[#171D24] border border-[#35414B] rounded-sm p-2.5 space-y-1.5">
+              <div className="bg-[#251b17] border border-[#6e574e]/70 rounded-sm p-2.5 space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-[#9BA6AF]">{t('connectedStationLabel')}</span>
-                  <span className={linkedStation ? 'text-[#86B88A] font-medium' : 'text-[#C49A57]'}>
+                  <span className="text-[#c6b092]">{t('connectedStationLabel')}</span>
+                  <span className={linkedStation ? 'text-[#9ac96b] font-medium' : 'text-[#f2b632]'}>
                     {linkedStation
                       ? linkedStation.stationConfig?.name || `Station (${linkedStation.x},${linkedStation.y})`
                       : t('disconnected')}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-[#9BA6AF]">{t('tunnelBonusLabel')}</span>
-                  <span className="font-mono-num text-[#86B88A]">
+                  <span className="text-[#c6b092]">{t('tunnelBonusLabel')}</span>
+                  <span className="font-mono-num text-[#9ac96b]">
                     +{bonusPct} % (×{mult.toFixed(2)})
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-[#9BA6AF]">{t('depotStatusLabel')}</span>
-                  <span className={sellingTrain ? 'text-[#86B88A]' : 'text-[#9BA6AF]'}>
+                  <span className="text-[#c6b092]">{t('depotStatusLabel')}</span>
+                  <span className={sellingTrain ? 'text-[#9ac96b]' : 'text-[#c6b092]'}>
                     {sellingTrain
                       ? `${t('depotOccupiedLabel')} (${Math.ceil(sellingTrain.waitTimer)}s)`
                       : t('depotClearLabel')}
                   </span>
                 </div>
               </div>
-              <p className="text-[10px] text-[#687580] leading-relaxed">{t('salesTunnelHint')}</p>
+              <p className="text-[10px] text-[#937a65] leading-relaxed">{t('salesTunnelHint')}</p>
             </div>
           );
         })()}
 
         {/* Upgrades */}
         {!def.isRoad && !def.isPowerLine && !def.isWaterPipe && !def.isBelt && !def.isPlatform && (
-          <div className="space-y-2 border-t border-[#35414B] pt-3">
-            <div className="text-xs font-medium text-[#9BA6AF]">{t('facilityUpgrade')}</div>
-            <div className="text-[11px] text-[#E5E9EC]">
+          <div className="space-y-2 border-t border-[#6e574e]/70 pt-3">
+            <div className="text-xs font-medium text-[#c6b092]">{t('facilityUpgrade')}</div>
+            <div className="text-[11px] text-[#f6e7cb]">
               {getLocalizedUpgradeBenefit(b.level, lang, Boolean(def.isExpansionMachine))}
             </div>
             {b.level < 5 && (() => {
@@ -1711,12 +1711,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       onUpgrade(b.id);
                     }}
                     disabled={!canUpgrade}
-                    className={`w-full py-2 px-3 rounded-sm text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                    className={`w-full py-2 px-3 rounded-sm text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
                       !canUpgrade
-                        ? 'bg-[#242E38] text-[#687580] cursor-not-allowed'
+                        ? 'bg-[#3e2d26] text-[#937a65] cursor-not-allowed'
                         : needsConfirm
-                        ? 'bg-[#C49A57] hover:bg-[#B88B44] text-[#101419] cursor-pointer'
-                        : 'bg-[#86B88A] hover:bg-[#78A987] text-[#101419] cursor-pointer'
+                        ? 'bg-[#d9624d] hover:bg-[#e5735e] text-[#18110e] cursor-pointer'
+                        : 'bg-[#eaa828] hover:bg-[#f2b632] text-[#24160b] cursor-pointer'
                     }`}
                   >
                     <ArrowUpCircle className="w-3.5 h-3.5" />
@@ -1728,7 +1728,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     <button
                       type="button"
                       onClick={() => setConfirmUpgradeKey(null)}
-                      className="w-full py-1 rounded-sm bg-[#171D24] border border-[#35414B] text-[11px] text-[#9BA6AF] hover:text-[#E5E9EC] cursor-pointer"
+                      className="w-full py-1 rounded-sm bg-[#251b17] border border-[#6e574e] text-[11px] text-[#c6b092] hover:text-[#f6e7cb] cursor-pointer"
                     >
                       {t('cancel')}
                     </button>
@@ -1741,24 +1741,24 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       </div>
 
       {/* Footer Actions */}
-      <div className="p-2.5 border-t border-[#35414B] bg-[#171D24] flex items-center gap-1.5">
+      <div className="p-2.5 border-t border-[#6e574e]/70 bg-[#251b17] flex items-center gap-1.5">
         <button
           onClick={() => onRotate(b.id)}
-          className="flex-1 py-1.5 px-2 rounded-sm bg-[#242E38] hover:bg-[#35414B] border border-[#35414B] text-xs font-medium text-[#E5E9EC] flex items-center justify-center gap-1 cursor-pointer"
+          className="flex-1 py-1.5 px-2 rounded-sm bg-[#3e2d26] hover:bg-[#4e3b33] border border-[#6e574e] text-xs font-medium text-[#f6e7cb] flex items-center justify-center gap-1 cursor-pointer"
         >
-          <RotateCw className="w-3.5 h-3.5" />
+          <RotateCw className="w-3.5 h-3.5 text-[#f2b632]" />
           {t('rotate')}
         </button>
         <button
           onClick={() => onStartRelocate(b.id)}
-          className="flex-1 py-1.5 px-2 rounded-sm bg-[#242E38] hover:bg-[#35414B] border border-[#35414B] text-xs font-medium text-[#E5E9EC] flex items-center justify-center gap-1 cursor-pointer"
+          className="flex-1 py-1.5 px-2 rounded-sm bg-[#3e2d26] hover:bg-[#4e3b33] border border-[#6e574e] text-xs font-medium text-[#f6e7cb] flex items-center justify-center gap-1 cursor-pointer"
         >
-          <Move className="w-3.5 h-3.5" />
+          <Move className="w-3.5 h-3.5 text-[#f2b632]" />
           {t('move')}
         </button>
         <button
           onClick={() => onDemolish(b.id)}
-          className="py-1.5 px-3 rounded-sm bg-[#1D252D] hover:bg-[#C46F65] hover:text-[#101419] border border-[#C46F65]/70 text-[#C46F65] text-xs font-medium flex items-center justify-center gap-1 cursor-pointer"
+          className="py-1.5 px-3 rounded-sm bg-[#2f201a] hover:bg-[#d9624d] hover:text-[#18110e] border border-[#d9624d]/70 text-[#d9624d] text-xs font-medium flex items-center justify-center gap-1 cursor-pointer"
           title={t('clickDemolish')}
         >
           <Trash2 className="w-3.5 h-3.5" />

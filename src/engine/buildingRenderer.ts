@@ -390,21 +390,25 @@ export function drawIsoCylinder(
   const ry = ryPx * z;
   const h = heightPx * z;
 
+  const fx = getRenderEffectsConfig();
   // Shadow
-  if (getRenderEffectsConfig().showShadows) {
+  if (fx.showShadows) {
     ctx.fillStyle = 'rgba(10,14,20,0.24)';
     ctx.beginPath();
     ctx.ellipse(cx + 4 * z, cy + 2 * z, rx * 1.08, ry * 1.08, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // Cylinder body gradient for 3D roundness
-  const grad = ctx.createLinearGradient(cx - rx, cy, cx + rx, cy);
-  grad.addColorStop(0, shadeHex(bodyCol, -18));
-  grad.addColorStop(0.35, shadeHex(bodyCol, 14));
-  grad.addColorStop(1, shadeHex(bodyCol, -36));
-
-  ctx.fillStyle = grad;
+  // Cylinder body gradient for 3D roundness (flat fill at low zoom / perf mode)
+  if (z < 0.5 || fx.quality === 'performance' || fx.quality === 'ultra_low') {
+    ctx.fillStyle = bodyCol;
+  } else {
+    const grad = ctx.createLinearGradient(cx - rx, cy, cx + rx, cy);
+    grad.addColorStop(0, shadeHex(bodyCol, -18));
+    grad.addColorStop(0.35, shadeHex(bodyCol, 14));
+    grad.addColorStop(1, shadeHex(bodyCol, -36));
+    ctx.fillStyle = grad;
+  }
   ctx.beginPath();
   ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI);
   ctx.lineTo(cx - rx, cy - h);
@@ -611,6 +615,7 @@ export function drawDetailedBuilding(
     return modularTopY;
   }
 
+  const { drawLocalGable, drawLocalPipe, drawLocalCrate } = designCtx;
   const dispDir = ((b.rotation + camRot) % 4) as Direction;
   const isoHw = (TILE_W / 2) * z * 0.86;
   const isoHh = (TILE_H / 2) * z * 0.86;
@@ -1101,85 +1106,287 @@ export function drawDetailedBuilding(
     }
 
     case 'copper_mine': {
-      // Oxidized verdigris copper-roofed ore mill + spinning rotary trommel + malachite/copper ore bins
-      drawPad(ctx, sx, sy, dispW, dispH, z, '#43554D', '#678276');
+      // 2x2 Rustic Copper Mine: earthy rock berm, tall timber & steel headframe with sheave pulley,
+      // timber portal with corrugated slate roof, side lean-to awning, wooden crate, and steel minecart loaded with copper ore
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#594635', '#3B2D21');
 
-      // Ribbed metal ore mill hall (back-left) with verdigris + bronze roof
-      const mill = drawLocalBox(-0.84, -0.82, 0.14, 0.08, 0, 15, '#547F6D', '#4E655A', '#394B42', 'metal', outline);
-      const mPeakA = isoPt(-0.84, -0.37, 23);
-      const mPeakB = isoPt(0.14, -0.37, 23);
-      drawLocalPoly([mill.t00, mill.t10, mPeakB, mPeakA], '#3E6E5B', 'rgba(18,24,22,0.45)', 0.9);
-      drawLocalPoly([mill.t01, mill.t11, mPeakB, mPeakA], '#548E77', 'rgba(18,24,22,0.45)', 0.9);
-      drawLocalPoly([mill.t10, mill.t11, mPeakB], '#B86A3E', 'rgba(18,24,22,0.45)', 0.9);
+      // Faceted rock & earth spoil mound behind back-right side
+      const rockPts = [
+        isoPt(0.02, -0.84, 0),
+        isoPt(0.84, -0.84, 0),
+        isoPt(0.84, 0.08, 0),
+        isoPt(0.55, -0.18, 12),
+        isoPt(0.24, -0.52, 13),
+      ];
+      drawLocalPoly([rockPts[0], rockPts[1], rockPts[4]], '#5E4936', 'rgba(20,16,12,0.5)', 0.9);
+      drawLocalPoly([rockPts[1], rockPts[2], rockPts[3], rockPts[4]], '#4A392A', 'rgba(20,16,12,0.5)', 0.9);
+      drawLocalPoly([rockPts[0], rockPts[4], rockPts[3], isoPt(-0.1, -0.3, 4)], '#6B5440', 'rgba(20,16,12,0.45)', 0.8);
+      // Exposed grey slate rock outcrop on berm
+      drawLocalPoly(
+        [isoPt(0.35, -0.78, 1), isoPt(0.76, -0.68, 2), isoPt(0.62, -0.32, 10), isoPt(0.32, -0.48, 8)],
+        '#6A6870',
+        '#222024',
+        0.9
+      );
 
-      // Vertical shaft headframe behind right side
-      const gL = isoPt(0.42, -0.68, 0);
-      const gR = isoPt(0.8, -0.32, 0);
-      const gTop = isoPt(0.61, -0.5, 29);
-      ctx.strokeStyle = '#9C5A34';
-      ctx.lineWidth = Math.max(1.8, 2.3 * z);
-      ctx.beginPath();
-      ctx.moveTo(gL.x, gL.y);
-      ctx.lineTo(gTop.x, gTop.y);
-      ctx.lineTo(gR.x, gR.y);
-      ctx.stroke();
-      ctx.save();
-      ctx.translate(gTop.x, gTop.y + 2 * z);
-      ctx.rotate(animRunning ? timeSec * 4.2 : 0);
-      ctx.strokeStyle = '#DF8B57';
-      ctx.lineWidth = Math.max(1.2, 1.5 * z);
-      ctx.beginPath();
-      ctx.arc(0, 0, 3.8 * z, 0, Math.PI * 2);
-      ctx.moveTo(-3.8 * z, 0);
-      ctx.lineTo(3.8 * z, 0);
-      ctx.stroke();
-      ctx.restore();
+      // Build depth-sorted sub-elements: back headframe vs main portal shed vs side lean-to vs front cart & crate
+      const portalParts: Array<{ depth: number; draw: () => number }> = [];
 
-      // Rotating horizontal copper ore-washing trommel drum in front yard
-      drawLocalBox(-0.68, 0.28, 0.08, 0.74, 0, 3, '#3D4B45', '#34403B', '#27302C', 'metal');
-      const drumA = isoPt(-0.56, 0.51, 8.5);
-      const drumB = isoPt(-0.04, 0.51, 8.5);
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = '#8F4E29';
-      ctx.lineWidth = 10.5 * z;
-      ctx.beginPath();
-      ctx.moveTo(drumA.x, drumA.y);
-      ctx.lineTo(drumB.x, drumB.y);
-      ctx.stroke();
-      ctx.strokeStyle = '#C97443';
-      ctx.lineWidth = 7.8 * z;
-      ctx.beginPath();
-      ctx.moveTo(drumA.x, drumA.y - 0.8 * z);
-      ctx.lineTo(drumB.x, drumB.y - 0.8 * z);
-      ctx.stroke();
-      ctx.lineCap = 'butt';
+      // 1. Tall battered timber & steel shaft headframe (back-left)
+      portalParts.push({
+        depth: isoPt(-0.26, -0.26, 0).depth,
+        draw: () => {
+          const baseCorners = [
+            isoPt(-0.56, -0.56, 0),
+            isoPt(0.04, -0.56, 0),
+            isoPt(0.04, 0.04, 0),
+            isoPt(-0.56, 0.04, 0),
+          ];
+          const midCorners = [
+            isoPt(-0.46, -0.46, 19),
+            isoPt(-0.06, -0.46, 19),
+            isoPt(-0.06, -0.06, 19),
+            isoPt(-0.46, -0.06, 19),
+          ];
+          const topCorners = [
+            isoPt(-0.36, -0.36, 38),
+            isoPt(-0.16, -0.36, 38),
+            isoPt(-0.16, -0.16, 38),
+            isoPt(-0.36, -0.16, 38),
+          ];
 
-      // Animated bronze bands rotating along the trommel
-      const bandPhase = animRunning ? (timeSec * 1.6) % 1 : 0.3;
-      ctx.strokeStyle = '#F0A875';
-      ctx.lineWidth = Math.max(1.2, 1.6 * z);
-      for (let k = 0; k < 3; k++) {
-        const f = ((k / 3 + bandPhase) % 1) * 0.86 + 0.07;
-        const bx = drumA.x + (drumB.x - drumA.x) * f;
-        const by = drumA.y + (drumB.y - drumA.y) * f;
-        ctx.beginPath();
-        ctx.ellipse(bx, by, 2.2 * z, 4.4 * z, 0.45, 0, Math.PI * 2);
-        ctx.stroke();
-      }
+          // Hoist cable going back down from pulley toward back-left anchor
+          const cableTop = isoPt(-0.26, -0.26, 41);
+          const cableAnchor = isoPt(-0.74, -0.62, 5);
+          ctx.strokeStyle = '#333A42';
+          ctx.lineWidth = Math.max(1.0, 1.3 * z);
+          ctx.beginPath();
+          ctx.moveTo(cableTop.x, cableTop.y);
+          ctx.lineTo(cableAnchor.x, cableAnchor.y);
+          ctx.stroke();
 
-      // Open ore bin with vivid copper & verdigris ore chunks (front-right)
-      drawLocalBox(0.24, 0.24, 0.84, 0.82, 0, 6.5, '#593622', '#78482D', '#54321E', 'wood');
-      const copCenter = isoPt(0.54, 0.53, 7);
-      ctx.fillStyle = '#DF8B57';
-      ctx.beginPath();
-      ctx.arc(copCenter.x - 2.5 * z, copCenter.y, 4 * z, Math.PI, 0);
-      ctx.fill();
-      ctx.fillStyle = '#63B08F';
-      ctx.beginPath();
-      ctx.arc(copCenter.x + 2.8 * z, copCenter.y + 0.6 * z, 3.2 * z, Math.PI, 0);
-      ctx.fill();
+          // Timber posts & X-bracing
+          const drawTimber = (a: { x: number; y: number }, c: { x: number; y: number }, col: string, w = 2.0) => {
+            ctx.strokeStyle = '#1E140E';
+            ctx.lineWidth = Math.max(1.8, (w + 1.1) * z);
+            ctx.beginPath();
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(c.x, c.y);
+            ctx.stroke();
+            ctx.strokeStyle = col;
+            ctx.lineWidth = Math.max(1.1, w * z);
+            ctx.beginPath();
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(c.x, c.y);
+            ctx.stroke();
+          };
 
-      topLabelY = gTop.y - 6 * z;
+          // Back braces then front braces sorted by depth
+          const legIdx = [0, 1, 2, 3].sort((a, c) => baseCorners[a].depth - baseCorners[c].depth);
+          for (const i of legIdx.slice(0, 2)) {
+            drawTimber(baseCorners[i], topCorners[i], '#6B4126', 2.1);
+          }
+          // Cross-bracing faces
+          for (let i = 0; i < 4; i++) {
+            const j = (i + 1) % 4;
+            drawTimber(baseCorners[i], midCorners[j], '#5E3820', 1.3);
+            drawTimber(baseCorners[j], midCorners[i], '#5E3820', 1.3);
+            drawTimber(midCorners[i], topCorners[j], '#7A4A2B', 1.3);
+            drawTimber(midCorners[j], topCorners[i], '#7A4A2B', 1.3);
+            drawTimber(midCorners[i], midCorners[j], '#875434', 1.7);
+            drawTimber(topCorners[i], topCorners[j], '#875434', 1.7);
+          }
+          for (const i of legIdx.slice(2)) {
+            drawTimber(baseCorners[i], topCorners[i], '#8C5836', 2.3);
+          }
+
+          // Steel arched sheave crown & rotating pulley wheel
+          drawLocalBox(-0.38, -0.38, -0.14, -0.14, 38, 2.5, '#7A8896', '#586470', '#3E4752', 'metal', outline);
+          const wheelPt = isoPt(-0.26, -0.26, 43);
+          ctx.fillStyle = '#4B5663';
+          ctx.strokeStyle = '#1B2026';
+          ctx.lineWidth = Math.max(1.0, 1.3 * z);
+          ctx.beginPath();
+          ctx.arc(wheelPt.x, wheelPt.y, 4.5 * z, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.save();
+          ctx.translate(wheelPt.x, wheelPt.y);
+          ctx.rotate(animRunning ? timeSec * 4.2 : 0.35);
+          ctx.strokeStyle = '#A6B4C2';
+          ctx.lineWidth = Math.max(1.0, 1.4 * z);
+          ctx.beginPath();
+          ctx.arc(0, 0, 3.2 * z, 0, Math.PI * 2);
+          ctx.moveTo(-3.2 * z, 0);
+          ctx.lineTo(3.2 * z, 0);
+          ctx.moveTo(0, -3.2 * z);
+          ctx.lineTo(0, 3.2 * z);
+          ctx.stroke();
+          ctx.restore();
+
+          return wheelPt.y - 6 * z;
+        },
+      });
+
+      // 2. Timber Mine Portal House + Corrugated Slate Gable Roof + Dark Tunnel Entrance
+      portalParts.push({
+        depth: isoPt(-0.18, 0.14, 0).depth,
+        draw: () => {
+          const shed = drawLocalBox(-0.60, -0.22, 0.24, 0.50, 0, 11.5, '#784A2C', '#8C5836', '#5E3921', 'wood', outline);
+          const peakY = drawLocalGable(-0.64, -0.26, 0.28, 0.54, 11.5, 6.5, '#66768A', '#784A2C', true, '#434F5E');
+
+          // Dark recessed tunnel portal on front-right (+u) face & left-facing timber trim if rotated
+          const portalCenter = isoPt(0.24, 0.14, 0);
+          const shedCenter = isoPt(-0.18, 0.14, 0);
+          if (portalCenter.depth >= shedCenter.depth) {
+            const p0 = isoPt(0.245, -0.04, 0);
+            const p1 = isoPt(0.245, 0.32, 0);
+            const p2 = isoPt(0.245, 0.32, 8.8);
+            const p3 = isoPt(0.245, -0.04, 8.8);
+            drawLocalPoly([p0, p1, p2, p3], '#161414', '#54321D', 1.4);
+            // Timber lintel beam above portal
+            const l0 = isoPt(0.25, -0.08, 8.5);
+            const l1 = isoPt(0.25, 0.36, 8.5);
+            const l2 = isoPt(0.25, 0.36, 10.2);
+            const l3 = isoPt(0.25, -0.08, 10.2);
+            drawLocalPoly([l0, l1, l2, l3], '#9C6540', '#24160E', 0.9);
+          } else {
+            const p0 = isoPt(-0.36, 0.505, 0);
+            const p1 = isoPt(0.02, 0.505, 0);
+            const p2 = isoPt(0.02, 0.505, 8.8);
+            const p3 = isoPt(-0.36, 0.505, 8.8);
+            drawLocalPoly([p0, p1, p2, p3], '#161414', '#54321D', 1.4);
+          }
+
+          return Math.min(shed.topY, peakY);
+        },
+      });
+
+      // 3. Corrugated Lean-To Canopy Shed (right flank)
+      portalParts.push({
+        depth: isoPt(0.54, -0.30, 0).depth,
+        draw: () => {
+          for (const [pu, pv] of [
+            [0.32, -0.52],
+            [0.74, -0.52],
+            [0.74, -0.06],
+            [0.32, -0.06],
+          ]) {
+            drawLocalPipe(
+              [
+                [pu, pv, 0],
+                [pu, pv, 9.2],
+              ],
+              1.6,
+              '#6E4327'
+            );
+          }
+          const aw0 = isoPt(0.26, -0.56, 11.2);
+          const aw1 = isoPt(0.80, -0.56, 8.5);
+          const aw2 = isoPt(0.80, -0.02, 8.5);
+          const aw3 = isoPt(0.26, -0.02, 11.2);
+          drawLocalPoly([aw0, aw1, aw2, aw3], '#637387', '#1E2329', 1.1);
+          // Corrugation ribs on awning
+          if (z >= 0.55) {
+            ctx.strokeStyle = 'rgba(20, 25, 32, 0.4)';
+            ctx.lineWidth = Math.max(0.7, 0.9 * z);
+            for (let k = 1; k <= 4; k++) {
+              const f = k / 5;
+              const ra = isoPt(0.26, -0.56 + 0.54 * f, 11.2);
+              const rb = isoPt(0.80, -0.56 + 0.54 * f, 8.5);
+              ctx.beginPath();
+              ctx.moveTo(ra.x, ra.y);
+              ctx.lineTo(rb.x, rb.y);
+              ctx.stroke();
+            }
+          }
+          return Math.min(aw0.y, aw1.y);
+        },
+      });
+
+      // 4. Wooden Crate & Rust Exhaust Pipe on Left Wall
+      portalParts.push({
+        depth: isoPt(-0.62, 0.52, 0).depth,
+        draw: () => {
+          drawLocalCrate(-0.58, 0.54, 0, 0.24, 5.5, '#9E6A40');
+          drawLocalPipe(
+            [
+              [-0.60, 0.22, 4],
+              [-0.72, 0.22, 4],
+              [-0.72, 0.22, 0.5],
+            ],
+            2.0,
+            '#B86A3E',
+            '#DF8B57'
+          );
+          return isoPt(-0.58, 0.54, 5.5).y;
+        },
+      });
+
+      // 5. Steel Rail Track + Loaded Copper Ore Minecart (front apron)
+      portalParts.push({
+        depth: isoPt(0.55, 0.22, 0).depth,
+        draw: () => {
+          // Wooden ties + parallel steel rails from portal to yard edge
+          for (const ru of [0.30, 0.44, 0.58, 0.72]) {
+            drawLocalPipe(
+              [
+                [ru, 0.06, 0.3],
+                [ru, 0.36, 0.3],
+              ],
+              1.4,
+              '#4D3220'
+            );
+          }
+          drawLocalPipe(
+            [
+              [0.24, 0.12, 0.7],
+              [0.80, 0.12, 0.7],
+            ],
+            1.2,
+            '#8E9AA6',
+            '#CBD5E1'
+          );
+          drawLocalPipe(
+            [
+              [0.24, 0.30, 0.7],
+              [0.80, 0.30, 0.7],
+            ],
+            1.2,
+            '#8E9AA6',
+            '#CBD5E1'
+          );
+
+          // Animated roll subtly along rails when running
+          const cartOff = animRunning ? Math.sin(timeSec * 1.8) * 0.08 : 0;
+          const cu = 0.54 + cartOff;
+          // Wheels
+          for (const wu of [cu - 0.10, cu + 0.10]) {
+            const wp = isoPt(wu, 0.28, 1.4);
+            ctx.fillStyle = '#252A30';
+            ctx.beginPath();
+            ctx.arc(wp.x, wp.y, 1.9 * z, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          // Steel minecart tub
+          const cart = drawLocalBox(cu - 0.15, 0.09, cu + 0.15, 0.33, 1.8, 5.5, '#3E4854', '#6E7D8C', '#515D6B', 'metal', outline);
+          // Faceted copper ore mound heaped inside cart
+          const oreCtr = isoPt(cu, 0.21, 7.6);
+          const oreL = isoPt(cu - 0.11, 0.29, 7.2);
+          const oreR = isoPt(cu + 0.11, 0.13, 7.2);
+          const orePk = isoPt(cu, 0.21, 11.2);
+          drawLocalPoly([oreL, oreR, orePk], '#DF7E48', '#3B1E10', 0.8);
+          drawLocalPoly([oreL, oreCtr, orePk], '#F0A16E', '#3B1E10', 0.7);
+          drawLocalPoly([oreCtr, oreR, orePk], '#B5582A', '#3B1E10', 0.7);
+          return Math.min(cart.topY, orePk.y);
+        },
+      });
+
+      portalParts.sort((a, c) => a.depth - c.depth);
+      let topY = Infinity;
+      for (const p of portalParts) topY = Math.min(topY, p.draw());
+      topLabelY = topY - 6 * z;
       break;
     }
 
@@ -1534,121 +1741,297 @@ export function drawDetailedBuilding(
     }
 
     case 'oil_pump': {
-      // Industrial concrete & oily asphalt well pad + dual crude storage tanks + nodding horsehead pumpjack
-      drawPad(ctx, sx, sy, dispW, dispH, z, '#2D3239', '#565E6A');
+      // 2x2 Steel Lattice Oil Derrick sitting directly in the connected crude oil pool:
+      // no grass pad — submerged concrete/steel pier footings, oil meniscus ripples, subsurface pipes,
+      // raised work deck with orange safety railings, stairs, orange mud-pump unit, and tall lattice derrick tower
+      const drawOilRing = (lu: number, lv: number, rx: number, ry: number, phase = 0) => {
+        const rp = isoPt(lu, lv, 0.2);
+        ctx.fillStyle = 'rgba(4, 5, 8, 0.72)';
+        ctx.beginPath();
+        ctx.ellipse(rp.x, rp.y, rx * z, ry * z, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(64, 138, 145, 0.34)';
+        ctx.lineWidth = Math.max(0.8, 1.0 * z);
+        ctx.beginPath();
+        ctx.ellipse(rp.x, rp.y, (rx + 1.4) * z, (ry + 0.8) * z, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        if (animRunning) {
+          const pulse = (timeSec * 0.75 + phase) % 1;
+          ctx.strokeStyle = `rgba(140, 175, 208, ${(1 - pulse) * 0.42})`;
+          ctx.lineWidth = Math.max(0.7, 0.9 * z);
+          ctx.beginPath();
+          ctx.ellipse(rp.x, rp.y, (rx + pulse * 5.2) * z, (ry + pulse * 2.7) * z, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      };
 
-      // Yellow-ochre hazard trim strips on pad corners
-      for (const [hu, hv] of [
-        [0.75, 0.75],
-        [-0.75, 0.75],
-      ]) {
-        const hz0 = isoPt(hu - 0.12, hv - 0.12, 0.5);
-        const hz1 = isoPt(hu + 0.12, hv - 0.12, 0.5);
-        const hz2 = isoPt(hu + 0.12, hv + 0.12, 0.5);
-        const hz3 = isoPt(hu - 0.12, hv + 0.12, 0.5);
-        drawLocalPoly([hz0, hz1, hz2, hz3], '#C49A57');
-      }
+      // Glossy crude oil eddies & petrol sheen pooling around the wellhead and pipe intakes
+      drawOilRing(-0.25, -0.25, 11.5, 6.2, 0.0);
+      drawOilRing(-0.25, 0.76, 5.2, 2.8, 0.35);
+      drawOilRing(0.76, 0.10, 5.2, 2.8, 0.68);
 
-      // Dual bolted crude storage tanks on back quadrant (sorted back-to-front by isoPt depth)
-      const tPosA = isoPt(-0.56, -0.44, 0);
-      const tPosB = isoPt(-0.1, -0.68, 0);
-      const tanks = [tPosA, tPosB].sort((a, c) => a.depth - c.depth);
-      for (const tp of tanks) {
-        drawIsoCylinder(ctx, tp.x, tp.y, 7.5, 4.2, 16, z, '#38404B', '#525C6B', 2.5);
-      }
+      // Subsurface steel extraction pipes plunging directly into the crude oil pool
+      drawLocalPipe(
+        [
+          [-0.25, -0.02, 4.4],
+          [-0.25, 0.74, 3.6],
+          [-0.25, 0.78, -0.4],
+        ],
+        2.3,
+        '#8B98A6',
+        '#CFD9E3'
+      );
+      drawLocalPipe(
+        [
+          [0.42, 0.10, 4.8],
+          [0.74, 0.10, 3.6],
+          [0.78, 0.10, -0.4],
+        ],
+        2.2,
+        '#7A8794',
+        '#B8C4D0'
+      );
 
-      // Overhead surface transfer pipe from tanks to wellhead
-      const pipeA = isoPt(-0.34, -0.48, 8);
-      const pipeB = isoPt(0.32, 0.12, 5);
-      ctx.strokeStyle = '#6A7583';
-      ctx.lineWidth = Math.max(1.8, 2.4 * z);
-      ctx.beginPath();
-      ctx.moveTo(pipeA.x, pipeA.y);
-      ctx.lineTo(pipeB.x, pipeB.y);
-      ctx.stroke();
+      // Depth-sorted sub-assemblies: elevated derrick + deck vs orange mud-pump unit vs front stairs
+      const rigParts: Array<{ depth: number; draw: () => number }> = [];
 
-      // Concrete pumpjack skid & wellhead cellar collar
-      drawLocalBox(-0.18, -0.06, 0.78, 0.54, 0, 2.5, '#4A525C', '#383F48', '#282D34', 'metal', outline);
-      const wellPt = isoPt(0.58, 0.24, 3);
-      ctx.fillStyle = '#181B20';
-      ctx.beginPath();
-      ctx.ellipse(wellPt.x, wellPt.y, 4.5 * z, 2.5 * z, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#C49A57';
-      ctx.lineWidth = Math.max(1.0, 1.3 * z);
-      ctx.stroke();
+      // 1. Orange Mud-Pump / Power Skid on compact concrete-and-steel pier rising from the oil
+      rigParts.push({
+        depth: isoPt(0.50, -0.32, 4.8).depth,
+        draw: () => {
+          drawLocalBox(0.14, -0.78, 0.82, 0.0, 0, 4.8, '#4E5863', '#363E47', '#262C33', 'stone', outline);
+          drawLocalBox(0.18, -0.68, 0.80, -0.02, 4.8, 1.8, '#5E6B78', '#454F59', '#323A42', 'metal');
+          const pump = drawLocalBox(0.24, -0.62, 0.72, -0.10, 6.6, 6.5, '#E08A52', '#BA6836', '#8C4B24', 'metal', outline);
+          // Rear accumulator/exhaust tanks behind pump
+          const tA = isoPt(0.68, -0.72, 4.8);
+          drawIsoCylinder(ctx, tA.x, tA.y, 2.6, 1.4, 9.5, z, '#7A8794', '#A6B2BF', 0);
+          // Transfer manifold pipe connecting mud-pump to derrick wellhead
+          drawLocalPipe(
+            [
+              [0.32, -0.12, 8.5],
+              [0.32, 0.12, 7.2],
+              [-0.18, 0.12, 7.2],
+              [-0.18, -0.18, 7.2],
+            ],
+            2.1,
+            '#96A3B0',
+            '#D4DEE8'
+          );
+          return pump.topY;
+        },
+      });
 
-      // A-Frame Sampson post + spinning counterweight crank + nodding walking beam + horsehead
-      const samL = isoPt(0.16, 0.04, 2.5);
-      const samR = isoPt(0.36, 0.44, 2.5);
-      const samApex = isoPt(0.26, 0.24, 24);
-      ctx.strokeStyle = '#6B7685';
-      ctx.lineWidth = Math.max(2.0, 2.6 * z);
-      ctx.beginPath();
-      ctx.moveTo(samL.x, samL.y);
-      ctx.lineTo(samApex.x, samApex.y);
-      ctx.lineTo(samR.x, samR.y);
-      ctx.stroke();
+      // 2. Elevated Steel Derrick Work Deck & Tall Tapered Lattice Tower standing in the oil
+      rigParts.push({
+        depth: isoPt(-0.24, -0.24, 4.8).depth,
+        draw: () => {
+          // 4 concrete/steel pier footings rising out of the oil + support legs beneath work deck
+          const legCoords: Array<[number, number]> = [
+            [-0.64, -0.64],
+            [0.14, -0.64],
+            [0.14, 0.14],
+            [-0.64, 0.14],
+          ];
+          const sortedLegs = legCoords
+            .map(([lu, lv]) => ({ lu, lv, depth: isoPt(lu, lv, 0).depth }))
+            .sort((a, c) => a.depth - c.depth);
+          for (const lg of sortedLegs.slice(0, 2)) {
+            drawLocalBox(lg.lu - 0.08, lg.lv - 0.08, lg.lu + 0.08, lg.lv + 0.08, 0, 2.4, '#4B5561', '#353C45', '#252A30', 'stone');
+            drawLocalPipe(
+              [
+                [lg.lu, lg.lv, 2.2],
+                [lg.lu, lg.lv, 15],
+              ],
+              2.1,
+              '#495562'
+            );
+          }
+          // Central wellhead collar & casing riser plunging straight into the oil pool
+          drawLocalBox(-0.37, -0.37, -0.13, -0.13, 0, 3.0, '#46515E', '#313842', '#232830', 'metal', outline);
+          drawLocalPipe(
+            [
+              [-0.25, -0.25, 0.5],
+              [-0.25, -0.25, 15.2],
+            ],
+            3.0,
+            '#667482',
+            '#B8C4D0'
+          );
+          for (const lg of sortedLegs.slice(2)) {
+            drawLocalBox(lg.lu - 0.08, lg.lv - 0.08, lg.lu + 0.08, lg.lv + 0.08, 0, 2.4, '#566270', '#3C454F', '#293038', 'stone');
+            drawLocalPipe(
+              [
+                [lg.lu, lg.lv, 2.2],
+                [lg.lu, lg.lv, 15],
+              ],
+              2.2,
+              '#637180'
+            );
+          }
 
-      // Rotating counterweight crank at rear of skid
-      const crankCenter = isoPt(-0.04, 0.24, 8);
-      const crankAng = animRunning ? timeSec * 3.0 : 0.4;
-      const crankPinX = crankCenter.x + Math.cos(crankAng) * 4.5 * z;
-      const crankPinY = crankCenter.y + Math.sin(crankAng) * 3.5 * z;
-      ctx.fillStyle = '#4B5563';
-      ctx.beginPath();
-      ctx.arc(crankCenter.x, crankCenter.y, 5 * z, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#C49A57';
-      ctx.beginPath();
-      ctx.arc(crankCenter.x, crankCenter.y, 5 * z, crankAng - 0.7, crankAng + 0.7);
-      ctx.lineTo(crankCenter.x, crankCenter.y);
-      ctx.closePath();
-      ctx.fill();
+          // Steel work deck platform
+          const deck = drawLocalBox(-0.68, -0.68, 0.18, 0.18, 14.8, 2.0, '#788694', '#505D6B', '#3A434D', 'metal', outline);
 
-      // Nodding walking beam
-      const nod = Math.sin(crankAng) * 4.8 * z;
-      const beamRear = isoPt(-0.08, 0.24, 24);
-      const beamHead = isoPt(0.58, 0.24, 24);
-      const rearY = beamRear.y - nod;
-      const headY = beamHead.y + nod;
+          // Orange-copper perimeter safety railings on deck
+          const railCorners: Array<[number, number]> = [
+            [-0.66, -0.66],
+            [0.16, -0.66],
+            [0.16, 0.16],
+            [-0.66, 0.16],
+          ];
+          const drawRailingSeg = (a: [number, number], c: [number, number]) => {
+            drawLocalPipe(
+              [
+                [a[0], a[1], 16.8],
+                [a[0], a[1], 20.2],
+                [c[0], c[1], 20.2],
+                [c[0], c[1], 16.8],
+              ],
+              1.1,
+              '#D9844E',
+              '#F2A875'
+            );
+          };
+          // Back railings first, then tower, then front railings
+          const railEdges: Array<{ a: [number, number]; c: [number, number]; depth: number }> = [];
+          for (let i = 0; i < 4; i++) {
+            const a = railCorners[i];
+            const c = railCorners[(i + 1) % 4];
+            railEdges.push({ a, c, depth: isoPt((a[0] + c[0]) * 0.5, (a[1] + c[1]) * 0.5, 17).depth });
+          }
+          railEdges.sort((a, c) => a.depth - c.depth);
+          drawRailingSeg(railEdges[0].a, railEdges[0].c);
+          drawRailingSeg(railEdges[1].a, railEdges[1].c);
 
-      // Pitman connecting rod (crank to rear beam)
-      ctx.strokeStyle = '#8F9AA6';
-      ctx.lineWidth = Math.max(1.4, 1.8 * z);
-      ctx.beginPath();
-      ctx.moveTo(crankPinX, crankPinY);
-      ctx.lineTo(beamRear.x, rearY);
-      ctx.stroke();
+          // Tall Tapered Steel Lattice Derrick Tower (elev 16.8 -> 52)
+          const tiers = [
+            { r: 0.30, e: 16.8 },
+            { r: 0.22, e: 29.0 },
+            { r: 0.15, e: 40.5 },
+            { r: 0.09, e: 52.0 },
+          ];
+          const cu = -0.25;
+          const cv = -0.25;
+          const tierPts = tiers.map((tr) => [
+            isoPt(cu - tr.r, cv - tr.r, tr.e),
+            isoPt(cu + tr.r, cv - tr.r, tr.e),
+            isoPt(cu + tr.r, cv + tr.r, tr.e),
+            isoPt(cu - tr.r, cv + tr.r, tr.e),
+          ]);
 
-      // Heavy steel walking beam
-      ctx.strokeStyle = '#D49B38';
-      ctx.lineWidth = Math.max(2.6, 3.6 * z);
-      ctx.beginPath();
-      ctx.moveTo(beamRear.x, rearY);
-      ctx.lineTo(beamHead.x, headY);
-      ctx.stroke();
+          const drawStrut = (pA: { x: number; y: number }, pB: { x: number; y: number }, col: string, w: number) => {
+            ctx.strokeStyle = '#1B2026';
+            ctx.lineWidth = Math.max(1.5, (w + 0.9) * z);
+            ctx.beginPath();
+            ctx.moveTo(pA.x, pA.y);
+            ctx.lineTo(pB.x, pB.y);
+            ctx.stroke();
+            ctx.strokeStyle = col;
+            ctx.lineWidth = Math.max(0.9, w * z);
+            ctx.beginPath();
+            ctx.moveTo(pA.x, pA.y);
+            ctx.lineTo(pB.x, pB.y);
+            ctx.stroke();
+          };
 
-      // Curved horsehead arc at front tip
-      ctx.fillStyle = '#C49A57';
-      ctx.strokeStyle = '#242930';
-      ctx.lineWidth = Math.max(0.8, 1.0 * z);
-      ctx.beginPath();
-      ctx.arc(beamHead.x, headY + 3.5 * z, 4.2 * z, -Math.PI * 0.45, Math.PI * 0.45);
-      ctx.lineTo(beamHead.x, headY - 1 * z);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
+          const legOrder = [0, 1, 2, 3].sort((a, c) => tierPts[0][a].depth - tierPts[0][c].depth);
+          // Back 2 corner legs
+          for (const idx of legOrder.slice(0, 2)) {
+            drawStrut(tierPts[0][idx], tierPts[3][idx], '#5A6775', 1.8);
+          }
 
-      // Vertical polish rod plunging straight into wellhead collar
-      ctx.strokeStyle = '#CBD5E1';
-      ctx.lineWidth = Math.max(1.2, 1.5 * z);
-      ctx.beginPath();
-      ctx.moveTo(beamHead.x, headY + 4 * z);
-      ctx.lineTo(wellPt.x, wellPt.y);
-      ctx.stroke();
+          // Lattice X-bracing & horizontal girts across all 3 vertical bays
+          for (let tIdx = 0; tIdx < 3; tIdx++) {
+            const bot = tierPts[tIdx];
+            const top = tierPts[tIdx + 1];
+            for (let i = 0; i < 4; i++) {
+              const j = (i + 1) % 4;
+              drawStrut(bot[i], top[j], '#4B5763', 1.0);
+              drawStrut(bot[j], top[i], '#4B5763', 1.0);
+              drawStrut(top[i], top[j], '#7C8B9B', 1.3);
+            }
+          }
 
-      topLabelY = Math.min(samApex.y, headY, rearY) - 9 * z;
+          // Central spinning kelly / drill string rod plunging into rotary table
+          const drillY = animRunning ? Math.sin(timeSec * 8) * 1.4 * z : 0;
+          const kellyTop = isoPt(cu, cv, 51);
+          const kellyBot = isoPt(cu, cv, 16.8);
+          ctx.strokeStyle = '#D6E0EB';
+          ctx.lineWidth = Math.max(1.8, 2.5 * z);
+          ctx.beginPath();
+          ctx.moveTo(kellyTop.x, kellyTop.y);
+          ctx.lineTo(kellyBot.x, kellyBot.y + drillY * 0.4);
+          ctx.stroke();
+
+          // Front 2 corner legs on top of drill string
+          for (const idx of legOrder.slice(2)) {
+            drawStrut(tierPts[0][idx], tierPts[3][idx], '#8897A8', 2.0);
+          }
+
+          // Side access ladder up right flank of derrick
+          drawLocalPipe(
+            [
+              [cu + 0.30, cv + 0.04, 16.8],
+              [cu + 0.10, cv + 0.04, 51.0],
+            ],
+            1.1,
+            '#505B66'
+          );
+
+          // Copper-orange crown block cap at apex
+          const crown = drawLocalBox(cu - 0.11, cv - 0.11, cu + 0.11, cv + 0.11, 52, 3.2, '#E08A52', '#BA6836', '#8C4B24', 'metal', outline);
+
+          // Front railings
+          drawRailingSeg(railEdges[2].a, railEdges[2].c);
+          drawRailingSeg(railEdges[3].a, railEdges[3].c);
+
+          return Math.min(deck.topY, crown.topY);
+        },
+      });
+
+      // 3. Diagonal Access Stairs from steel landing pier in the oil up to work deck front edge
+      rigParts.push({
+        depth: isoPt(0.14, 0.38, 8).depth,
+        draw: () => {
+          drawLocalBox(0.05, 0.50, 0.31, 0.70, 0, 2.4, '#566270', '#3C454F', '#293038', 'metal');
+          drawLocalPipe(
+            [
+              [0.12, 0.56, 2.4],
+              [0.12, 0.14, 16.0],
+            ],
+            1.6,
+            '#6B7885',
+            '#A6B2BF'
+          );
+          drawLocalPipe(
+            [
+              [0.24, 0.56, 2.4],
+              [0.24, 0.14, 16.0],
+            ],
+            1.6,
+            '#54606B'
+          );
+          for (let s = 1; s <= 5; s++) {
+            const f = s / 6;
+            const sv = 0.56 - 0.42 * f;
+            const se = 2.4 + 13.6 * f;
+            drawLocalPipe(
+              [
+                [0.12, sv, se],
+                [0.24, sv, se],
+              ],
+              1.1,
+              '#9CA8B5'
+            );
+          }
+          return isoPt(0.18, 0.14, 16).y;
+        },
+      });
+
+      rigParts.sort((a, c) => a.depth - c.depth);
+      let topY = Infinity;
+      for (const p of rigParts) topY = Math.min(topY, p.draw());
+      topLabelY = topY - 7 * z;
       break;
     }
 
