@@ -108,10 +108,54 @@ const BuildDockCard = React.memo<BuildDockCardProps>(
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <span
-              className="w-2.5 h-2.5 shrink-0 border border-[#101419]"
-              style={{ backgroundColor: def.roofColor }}
-            />
+            {def.id === 'conveyor_belt_ltr' ? (
+              <svg
+                viewBox="0 0 14 14"
+                className="w-3.5 h-3.5 shrink-0 text-[#D49B38]"
+                fill="none"
+                aria-hidden="true"
+              >
+                <path
+                  d="M2.5 11.5V6.5C2.5 4.84 3.84 3.5 5.5 3.5H11"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M8.8 1.5L11.3 3.5L8.8 5.5"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            ) : def.id === 'conveyor_belt_rtl' ? (
+              <svg
+                viewBox="0 0 14 14"
+                className="w-3.5 h-3.5 shrink-0 text-[#D49B38]"
+                fill="none"
+                aria-hidden="true"
+              >
+                <path
+                  d="M11.5 11.5V6.5C11.5 4.84 10.16 3.5 8.5 3.5H3"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M5.2 1.5L2.7 3.5L5.2 5.5"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            ) : (
+              <span
+                className="w-2.5 h-2.5 shrink-0 border border-[#101419]"
+                style={{ backgroundColor: def.roofColor }}
+              />
+            )}
             <span className="font-medium text-xs text-[#E5E9EC] truncate">{bName}</span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">

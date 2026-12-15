@@ -136,7 +136,7 @@ export const CommandSidebar: React.FC<CommandSidebarProps> = ({
           <div className={`flex items-center gap-2 min-w-0 ${collapsed ? 'md:hidden' : ''}`}>
             <div className="w-2 h-2 bg-[#86B88A] shrink-0" />
             <span className="font-tech font-semibold text-sm tracking-wider text-[#E5E9EC] truncate">
-              EMPIRE.IO
+              Factory Empire
             </span>
           </div>
 

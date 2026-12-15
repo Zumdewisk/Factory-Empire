@@ -219,6 +219,14 @@ const BUILDINGS_SV: Record<string, LocalizedPair> = {
     name: 'Transportband',
     description: 'Transporterar varor snabbt i pilens riktning. Tryck R för att rotera.',
   },
+  conveyor_belt_ltr: {
+    name: 'Svängt transportband (Vänster → Höger)',
+    description: 'Färdigsvängt 90°-band som tar varor från vänster och för dem åt höger/framåt. Tryck R för att rotera.',
+  },
+  conveyor_belt_rtl: {
+    name: 'Svängt transportband (Höger → Vänster)',
+    description: 'Färdigsvängt 90°-band som tar varor från höger och för dem åt vänster/framåt. Tryck R för att rotera.',
+  },
   belt_bridge: {
     name: 'Transportbandsbro',
     description: 'Upphöjd bro som korsar vägar, räls, markband och pålade plattformar. Anslut med Broramp.',

@@ -16,9 +16,10 @@ import {
   X,
 } from 'lucide-react';
 import { BUILDINGS } from '../data/buildings';
-import { ITEM_LIST, ITEMS } from '../data/items';
+import { ITEM_LIST, ITEMS, STORE_RETAILER_ALLOWLIST } from '../data/items';
 import { getRecipesForBuilding, RECIPE_MAP } from '../data/recipes';
 import { getBuildingDiagnostic } from '../engine/diagnostics';
+import { getSplitterConnectedDirections } from '../engine/logistics';
 import { COURIER_JOB_ID } from '../engine/workforce';
 import {
   getMachinePowerMultiplier,
@@ -40,6 +41,7 @@ import {
   getLocalizedStatusLabel,
   getLocalizedUpgradeBenefit,
   getRecipeName,
+  getStoreRetailerNames,
 } from '../i18n/gameContent';
 import { TranslationKey, useI18n } from '../i18n/translations';
 import {
@@ -47,6 +49,7 @@ import {
   BuildingStatus,
   GameState,
   ItemId,
+  SplitterDirection,
   SplitterMode,
   Tile,
   TrainEntity,
@@ -72,7 +75,8 @@ interface InspectorPanelProps {
     patch: Partial<NonNullable<BuildingInstance['splitterConfig']>>
   ) => void;
   onSetStorageLimit: (buildingId: string, limit: number) => void;
-  onSellFromBuilding: (itemId: ItemId, qty: number) => void;
+  onSetStorageFilter: (buildingId: string, filter: ItemId[]) => void;
+  onSellFromBuilding: (buildingId: string, itemId: ItemId, qty: number) => void;
   onBuildTrain: (stationId: string) => void;
   onRemoveTrain?: (trainId: string) => void;
   onUpdateStationConfig: (
@@ -110,6 +114,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onRotate,
   onUpdateSplitter,
   onSetStorageLimit,
+  onSetStorageFilter,
   onSellFromBuilding,
   onBuildTrain,
   onRemoveTrain,
@@ -425,6 +430,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           <div className="space-y-1">
             {entries.map((itemId) => {
               const qty = inv[itemId] || 0;
+              const allowedRetailers = STORE_RETAILER_ALLOWLIST[itemId];
+              const isAllowedHere = !allowedRetailers || allowedRetailers.includes(b.defId);
+              const retailerNames = allowedRetailers ? getStoreRetailerNames(itemId, lang) : null;
               return (
                 <div
                   key={itemId}
@@ -436,11 +444,35 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
                     <span className="font-mono-num text-[#E5E9EC]">{qty}</span>
-                    {allowSell && itemId !== 'bread' && (
+                    {allowSell && isAllowedHere && (
+                      <>
+                        <button
+                          onClick={() => onSellFromBuilding(b.id, itemId, Math.min(qty, 10))}
+                          className="px-1.5 py-0.5 rounded-sm bg-[#242E38] hover:bg-[#86B88A] text-[#C49A57] hover:text-[#101419] text-[10px] font-medium cursor-pointer"
+                          title={t('sell10')}
+                        >
+                          <Coins className="w-3 h-3" />
+                        </button>
+                        {def.category === 'commercial' && qty > 10 && (
+                          <button
+                            onClick={() => onSellFromBuilding(b.id, itemId, qty)}
+                            className="px-1.5 py-0.5 rounded-sm bg-[#242E38] hover:bg-[#86B88A] text-[#86B88A] hover:text-[#101419] text-[10px] font-medium cursor-pointer"
+                            title={t('sellAll')}
+                          >
+                            {t('sellAll')}
+                          </button>
+                        )}
+                      </>
+                    )}
+                    {allowSell && !isAllowedHere && (
                       <button
-                        onClick={() => onSellFromBuilding(itemId, Math.min(qty, 10))}
-                        className="px-1.5 py-0.5 rounded-sm bg-[#242E38] hover:bg-[#86B88A] text-[#C49A57] hover:text-[#101419] text-[10px] font-medium cursor-pointer"
-                        title={t('sell10')}
+                        onClick={() => onSellFromBuilding(b.id, itemId, Math.min(qty, 10))}
+                        className="px-1.5 py-0.5 rounded-sm bg-[#1A2026] text-[#687580] hover:text-[#C49A57] text-[10px] font-medium cursor-pointer"
+                        title={
+                          retailerNames
+                            ? t('storeOnlyLabel').replace('{store}', retailerNames)
+                            : t('sell10')
+                        }
                       >
                         <Coins className="w-3 h-3" />
                       </button>
@@ -933,25 +965,208 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               {(
                 [
                   { id: 'equal', label: t('equalSplit') },
+                  { id: 'batch', label: t('batchSplit') },
                   { id: 'left_priority', label: t('leftPriority') },
                   { id: 'right_priority', label: t('rightPriority') },
-                  { id: 'filter', label: t('itemFilter') },
-                ] as { id: SplitterMode; label: string }[]
+                  { id: 'filter', label: t('itemFilter'), fullWidth: true },
+                ] as { id: SplitterMode; label: string; fullWidth?: boolean }[]
               ).map((m) => (
                 <button
                   key={m.id}
-                  onClick={() => onUpdateSplitter(b.id, { mode: m.id })}
-                  className={`py-1.5 px-2 rounded-sm text-[11px] font-medium border cursor-pointer ${
+                  onClick={() =>
+                    onUpdateSplitter(
+                      b.id,
+                      m.id === 'batch'
+                        ? {
+                            mode: 'batch',
+                            batchCounts: b.splitterConfig?.batchCounts || {
+                              left: 10,
+                              straight: 10,
+                              right: 10,
+                            },
+                            batchDirection: b.splitterConfig?.batchDirection || 'left',
+                            batchSent: 0,
+                          }
+                        : { mode: m.id }
+                    )
+                  }
+                  className={`${
+                    m.fullWidth ? 'col-span-2' : ''
+                  } py-1.5 px-2 rounded-sm text-[11px] font-medium border cursor-pointer whitespace-nowrap truncate ${
                     b.splitterConfig?.mode === m.id
                       ? 'bg-[#86B88A] border-[#86B88A] text-[#101419]'
-                      : 'bg-[#171D24] border-[#35414B] text-[#9BA6AF]'
+                      : 'bg-[#171D24] border-[#35414B] text-[#9BA6AF] hover:text-[#E5E9EC]'
                   }`}
                 >
                   {m.label}
                 </button>
               ))}
             </div>
-            {(b.splitterConfig.mode === 'filter' || b.defId === 'filter_belt') && (
+
+            {b.splitterConfig.mode === 'batch' && (() => {
+              const connected = getSplitterConnectedDirections(state, b);
+              const counts = b.splitterConfig.batchCounts || {
+                left: 10,
+                straight: 10,
+                right: 10,
+              };
+              const dirOrder: SplitterDirection[] = ['left', 'straight', 'right'];
+              const dirLabels: Record<SplitterDirection, string> = {
+                left: t('dirLeft'),
+                straight: t('dirStraight'),
+                right: t('dirRight'),
+              };
+              const eligibleDirs = dirOrder.filter(
+                (d) => connected[d] && Math.max(0, Math.floor(counts[d] || 0)) > 0
+              );
+              const activeDir: SplitterDirection | null =
+                eligibleDirs.length > 0
+                  ? b.splitterConfig.batchDirection &&
+                    eligibleDirs.includes(b.splitterConfig.batchDirection)
+                    ? b.splitterConfig.batchDirection
+                    : eligibleDirs[0]
+                  : null;
+              const activeQuota = activeDir ? Math.max(1, Math.floor(counts[activeDir] || 0)) : 0;
+              const rawSent =
+                activeDir && b.splitterConfig.batchDirection === activeDir
+                  ? Math.max(0, Math.floor(b.splitterConfig.batchSent || 0))
+                  : 0;
+              const activeSent = Math.min(rawSent, activeQuota);
+              const progressPct =
+                activeQuota > 0 ? Math.min(100, Math.round((activeSent / activeQuota) * 100)) : 0;
+
+              const setDirCount = (dir: SplitterDirection, nextRaw: number) => {
+                const clamped = Math.max(0, Math.min(999, Math.floor(Number.isFinite(nextRaw) ? nextRaw : 0)));
+                const nextCounts = { ...counts, [dir]: clamped };
+                onUpdateSplitter(b.id, {
+                  batchCounts: nextCounts,
+                  ...(dir === activeDir && clamped > 0 && activeSent >= clamped ? { batchSent: 0 } : {}),
+                });
+              };
+
+              return (
+                <div className="space-y-2 pt-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium text-[#E5E9EC]">
+                      {t('batchScheduleTitle')}
+                    </span>
+                    <button
+                      onClick={() =>
+                        onUpdateSplitter(b.id, {
+                          batchDirection: eligibleDirs[0] || 'left',
+                          batchSent: 0,
+                        })
+                      }
+                      className="px-2 py-0.5 text-[10px] font-medium rounded-sm bg-[#171D24] border border-[#35414B] text-[#9BA6AF] hover:text-[#E5E9EC] hover:border-[#86B88A] cursor-pointer whitespace-nowrap"
+                    >
+                      {t('batchResetCounter')}
+                    </button>
+                  </div>
+
+                  {activeDir && (
+                    <div className="space-y-1 bg-[#101419] border border-[#35414B] rounded-sm px-2.5 py-2">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-[#86B88A] font-medium">
+                          {t('batchActiveNow')}: {dirLabels[activeDir]}
+                        </span>
+                        <span className="font-mono-num tabular-nums text-[#E5E9EC] font-semibold">
+                          {activeSent} / {activeQuota}
+                        </span>
+                      </div>
+                      <div className="h-1 w-full bg-[#1C242C] rounded-xs overflow-hidden">
+                        <div
+                          className="h-full bg-[#86B88A] transition-[width] duration-150"
+                          style={{ width: `${progressPct}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5">
+                    {dirOrder.map((dir) => {
+                      const isConnected = connected[dir];
+                      const val = Math.max(0, Math.floor(counts[dir] || 0));
+                      const isActive = activeDir === dir;
+                      const statusText = !isConnected
+                        ? t('batchDisconnected')
+                        : val <= 0
+                        ? t('batchSkipped')
+                        : isActive
+                        ? `${t('batchActiveNow')} · ${activeSent}/${val}`
+                        : t('batchQueued');
+
+                      return (
+                        <div
+                          key={dir}
+                          className={`rounded-sm border px-2 py-1.5 space-y-1 ${
+                            isActive
+                              ? 'bg-[#141E22] border-[#86B88A]/60'
+                              : 'bg-[#101419] border-[#2A343D]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 text-[11px]">
+                                <span
+                                  className={`font-medium ${
+                                    isConnected ? 'text-[#E5E9EC]' : 'text-[#687580]'
+                                  }`}
+                                >
+                                  {dirLabels[dir]}
+                                </span>
+                                <span className="text-[#4B5864]" aria-hidden="true">
+                                  ·
+                                </span>
+                                <span
+                                  className={`text-[10px] font-mono-num tabular-nums truncate ${
+                                    isActive
+                                      ? 'text-[#86B88A]'
+                                      : isConnected && val > 0
+                                      ? 'text-[#9BA6AF]'
+                                      : 'text-[#687580]'
+                                  }`}
+                                >
+                                  {statusText}
+                                </span>
+                              </div>
+                            </div>
+                            <input
+                              type="number"
+                              min={0}
+                              max={999}
+                              step={1}
+                              value={val}
+                              onChange={(e) => setDirCount(dir, Number(e.target.value))}
+                              aria-label={dirLabels[dir]}
+                              className="w-14 bg-[#171D24] border border-[#35414B] focus:border-[#86B88A] focus:outline-none rounded-sm px-1.5 py-0.5 text-right text-xs font-mono-num tabular-nums text-[#E5E9EC]"
+                            />
+                          </div>
+                          <div className="flex items-center justify-end gap-1">
+                            {[0, 5, 10, 20].map((preset) => (
+                              <button
+                                key={preset}
+                                onClick={() => setDirCount(dir, preset)}
+                                className={`px-1.5 py-0.5 text-[10px] font-mono-num tabular-nums rounded-xs border cursor-pointer ${
+                                  val === preset
+                                    ? 'bg-[#242E38] border-[#86B88A] text-[#E5E9EC]'
+                                    : 'bg-[#171D24] border-[#2A343D] text-[#9BA6AF] hover:text-[#E5E9EC]'
+                                }`}
+                              >
+                                {preset}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <p className="text-[10px] leading-snug text-[#687580]">{t('batchHint')}</p>
+                </div>
+              );
+            })()}
+
+            {b.splitterConfig.mode === 'filter' && (
               <div className="space-y-2">
                 <select
                   value={b.splitterConfig.filterItem || ''}
@@ -980,7 +1195,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     <button
                       key={dir.id}
                       onClick={() => onUpdateSplitter(b.id, { filterDirection: dir.id })}
-                      className={`flex-1 py-1 rounded-sm text-[11px] border cursor-pointer ${
+                      className={`flex-1 py-1 rounded-sm text-[11px] border cursor-pointer whitespace-nowrap ${
                         b.splitterConfig?.filterDirection === dir.id
                           ? 'bg-[#242E38] border-[#86B88A] text-[#E5E9EC]'
                           : 'bg-[#171D24] border-[#35414B] text-[#9BA6AF]'
@@ -995,24 +1210,100 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </div>
         )}
 
-        {/* Storage Limit Config */}
-        {def.category === 'storage' && !state.sandboxOptions.unlimitedStorage && (
-          <div className="space-y-1.5 border-t border-[#35414B] pt-3">
-            <div className="flex justify-between text-xs">
-              <span className="text-[#9BA6AF]">{t('storageLimit')}</span>
-              <span className="font-mono-num text-[#E5E9EC]">
-                {b.storageLimit} / {def.storageCapacity * (b.level >= 4 ? 1.6 : 1)}
-              </span>
-            </div>
-            <input
-              type="range"
-              min={10}
-              max={Math.round(def.storageCapacity * (b.level >= 4 ? 1.6 : 1))}
-              step={10}
-              value={b.storageLimit}
-              onChange={(e) => onSetStorageLimit(b.id, Number(e.target.value))}
-              className="w-full accent-[#86B88A]"
-            />
+        {/* Storage Limit & Item Filter Config */}
+        {def.category === 'storage' && (
+          <div className="space-y-3 border-t border-[#35414B] pt-3">
+            {!state.sandboxOptions.unlimitedStorage && (
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-xs">
+                  <span className="text-[#9BA6AF]">{t('storageLimit')}</span>
+                  <span className="font-mono-num text-[#E5E9EC]">
+                    {b.storageLimit} / {def.storageCapacity * (b.level >= 4 ? 1.6 : 1)}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={10}
+                  max={Math.round(def.storageCapacity * (b.level >= 4 ? 1.6 : 1))}
+                  step={10}
+                  value={b.storageLimit}
+                  onChange={(e) => onSetStorageLimit(b.id, Number(e.target.value))}
+                  className="w-full accent-[#86B88A]"
+                />
+              </div>
+            )}
+
+            {(() => {
+              const storageFilter = b.storageFilter || [];
+              const availableItems = ITEM_LIST.filter((it) => !storageFilter.includes(it.id));
+              return (
+                <div className="bg-[#171D24] border border-[#35414B] rounded-sm p-2 space-y-1.5 text-[11px]">
+                  <div className="flex items-center justify-between text-[10px]">
+                    <span className="text-[#9BA6AF] font-medium">{t('storageFilterLabel')}</span>
+                    {storageFilter.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => onSetStorageFilter(b.id, [])}
+                        className="text-[#C49A57] hover:underline cursor-pointer"
+                      >
+                        {t('clear')}
+                      </button>
+                    ) : (
+                      <span className="text-[#687580]">{t('storageFilterHint')}</span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap gap-1">
+                    {storageFilter.length === 0 ? (
+                      <span className="text-[10px] text-[#86B88A]">{t('allCargoAccepted')}</span>
+                    ) : (
+                      storageFilter.map((itId) => (
+                        <span
+                          key={itId}
+                          className="inline-flex items-center gap-1 bg-[#101419] border border-[#35414B] rounded-xs px-1.5 py-0.5 text-[10px] text-[#E5E9EC]"
+                        >
+                          <ItemIcon itemId={itId} size={12} />
+                          <span>{getItemName(itId, lang)}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onSetStorageFilter(
+                                b.id,
+                                storageFilter.filter((x) => x !== itId)
+                              )
+                            }
+                            aria-label={`${t('clear')} ${getItemName(itId, lang)}`}
+                            className="text-[#C46F65] hover:text-[#E5E9EC] cursor-pointer"
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))
+                    )}
+                  </div>
+
+                  {availableItems.length > 0 && (
+                    <select
+                      value=""
+                      onChange={(e) => {
+                        const val = e.target.value as ItemId;
+                        if (val && !storageFilter.includes(val)) {
+                          onSetStorageFilter(b.id, [...storageFilter, val]);
+                        }
+                      }}
+                      className="w-full bg-[#101419] border border-[#35414B] rounded-xs px-1.5 py-1 text-[10px] text-[#E5E9EC]"
+                    >
+                      <option value="">{t('addFilterItemPlaceholder')}</option>
+                      {availableItems.map((it) => (
+                        <option key={it.id} value={it.id}>
+                          {getItemName(it.id, lang)}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         )}
 

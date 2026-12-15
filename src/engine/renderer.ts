@@ -1681,6 +1681,12 @@ function drawConveyorTile(
   const isSplitterOrFilter = b.defId === 'splitter' || b.defId === 'filter_belt';
   const isMerger = b.defId === 'merger';
 
+  const fixedCurveSide: -1 | 1 | 0 =
+    b.defId === 'conveyor_belt_ltr'
+      ? -1
+      : b.defId === 'conveyor_belt_rtl'
+      ? 1
+      : 0;
   const topo = isGhost ? null : getBeltTopology(state, b);
   const hasFwdConn = topo ? topo.hasFwdConn : false;
   const hasBackConn = topo ? topo.hasBackConn : false;
@@ -1688,8 +1694,13 @@ function drawConveyorTile(
   const hasRightFeed = topo ? topo.hasRightBeltFeed : false;
   const hasLeftOut = topo ? topo.hasLeftOut : false;
   const hasRightOut = topo ? topo.hasRightOut : false;
-  const isCorner = topo ? topo.isCurve : false;
-  const curveSide = topo && topo.curveSide !== 0 ? topo.curveSide : -1;
+  const isCorner = fixedCurveSide !== 0 || (topo ? topo.isCurve : false);
+  const curveSide: -1 | 1 =
+    fixedCurveSide !== 0
+      ? fixedCurveSide
+      : topo && topo.curveSide !== 0
+      ? topo.curveSide
+      : -1;
 
   const fxCfg = getRenderEffectsConfig();
   const showDetails = fxCfg.showBuildingDetails && fxCfg.quality !== 'performance' && fxCfg.quality !== 'ultra_low';
@@ -1940,7 +1951,7 @@ function drawConveyorTile(
 
   if (isCorner) {
     const cornerSide: -1 | 1 = curveSide;
-    const endT = hasFwdConn ? 1.0 : 0.88;
+    const endT = hasFwdConn || (isGhost && fixedCurveSide !== 0) ? 1.0 : 0.88;
     const STEPS = !showDetails ? 6 : z < 0.65 ? 7 : 14;
 
     const arcPt = (t: number, r: number, extraY = 0): [number, number] => {
@@ -6004,8 +6015,21 @@ export function renderWorld(
           ctx.strokeStyle = step.valid ? '#86B88A' : '#C46F65';
           ctx.lineWidth = Math.max(1.4, 2 * z);
           ctx.beginPath();
-          ctx.moveTo(pos.sx, pos.sy);
-          ctx.lineTo(ax, ay);
+          if (
+            input.activeBuildDefId === 'conveyor_belt_ltr' ||
+            input.activeBuildDefId === 'conveyor_belt_rtl'
+          ) {
+            const inDir =
+              input.activeBuildDefId === 'conveyor_belt_ltr'
+                ? (((dispDir + 3) % 4) as Direction)
+                : (((dispDir + 1) % 4) as Direction);
+            const [ix0, iy0] = EDGE_MID_VEC[inDir];
+            ctx.moveTo(pos.sx + ix0 * z * 0.45, pos.sy + iy0 * z * 0.45);
+            ctx.quadraticCurveTo(pos.sx, pos.sy, ax, ay);
+          } else {
+            ctx.moveTo(pos.sx, pos.sy);
+            ctx.lineTo(ax, ay);
+          }
           ctx.stroke();
         }
       }

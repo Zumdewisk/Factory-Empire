@@ -419,6 +419,9 @@ export function placeBuilding(
             mode: defId === 'filter_belt' ? 'filter' : 'equal',
             filterDirection: 'left',
             toggleIndex: 0,
+            batchCounts: { left: 10, straight: 10, right: 10 },
+            batchDirection: 'left',
+            batchSent: 0,
           }
         : undefined,
     stationConfig:
@@ -472,7 +475,15 @@ function cloneBuildingInstance(b: BuildingInstance): BuildingInstance {
     outputInventory: { ...b.outputInventory },
     storageInventory: { ...b.storageInventory },
     beltItems: b.beltItems.map((it) => ({ ...it })),
-    splitterConfig: b.splitterConfig ? { ...b.splitterConfig } : undefined,
+    splitterConfig: b.splitterConfig
+      ? {
+          ...b.splitterConfig,
+          batchCounts: b.splitterConfig.batchCounts
+            ? { ...b.splitterConfig.batchCounts }
+            : undefined,
+        }
+      : undefined,
+    storageFilter: b.storageFilter ? [...b.storageFilter] : undefined,
     stationConfig: b.stationConfig
       ? {
           ...b.stationConfig,

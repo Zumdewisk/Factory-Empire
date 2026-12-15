@@ -207,7 +207,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="operator@empire.io"
+                  placeholder="operator@factory-empire.com"
                   className="w-full bg-[#101419] border border-[#35414B] rounded-sm pl-9 pr-3 py-2 text-xs text-[#E5E9EC] focus:outline-none focus:border-[#86B88A]"
                 />
               </div>

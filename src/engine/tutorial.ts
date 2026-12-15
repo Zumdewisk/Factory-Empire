@@ -90,7 +90,13 @@ export const TUTORIAL_STEP_SPECS: TutorialStepSpec[] = [
         : { dockCategory: 'processing', buildingId: 'sawmill' },
     isCompleted: (state) =>
       hasBuilding(state, ['sawmill']) &&
-      hasBuilding(state, ['conveyor_belt', 'fast_conveyor_belt', 'express_conveyor_belt']),
+      hasBuilding(state, [
+        'conveyor_belt',
+        'conveyor_belt_ltr',
+        'conveyor_belt_rtl',
+        'fast_conveyor_belt',
+        'express_conveyor_belt',
+      ]),
   },
   {
     id: 'tut_warehouse',

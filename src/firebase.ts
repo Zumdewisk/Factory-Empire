@@ -374,6 +374,7 @@ function packBuildingForCloud(b: BuildingInstance): Record<string, unknown> {
   if (b.outputTurn !== undefined) rec.outputTurn = b.outputTurn;
   if (b.autoSellEnabled !== undefined) rec.autoSellEnabled = b.autoSellEnabled;
   if (b.reserveLimit !== undefined) rec.reserveLimit = b.reserveLimit;
+  if (b.storageFilter && b.storageFilter.length > 0) rec.storageFilter = b.storageFilter;
   if (b.boundDeposit !== undefined) rec.boundDeposit = b.boundDeposit;
   if (b.platformElevation !== undefined) rec.platformElevation = b.platformElevation;
   if (b.splitterConfig) rec.splitterConfig = stripUndefined(b.splitterConfig);
@@ -666,6 +667,7 @@ export async function loadFullSaveFromCloud(user: User, slotId: string): Promise
       stationConfig: raw.stationConfig,
       autoSellEnabled: raw.autoSellEnabled,
       reserveLimit: raw.reserveLimit,
+      storageFilter: raw.storageFilter,
       boundDeposit: raw.boundDeposit,
       platformElevation: raw.platformElevation,
     };

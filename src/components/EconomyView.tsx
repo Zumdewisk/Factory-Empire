@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import { ITEM_LIST } from '../data/items';
+import { getSellableMarketStock } from '../engine/simulation';
 import { getItemName, getStoreRetailerNames } from '../i18n/gameContent';
 import { useI18n } from '../i18n/translations';
 import { AppLanguage, GameState, ItemDef, ItemId } from '../types/game';
@@ -21,6 +22,7 @@ interface MarketItemRowProps {
   reserveQty: number;
   autoSell: boolean;
   stock: number;
+  sellableStock: number;
   onSellItem: (itemId: ItemId, qty: number) => void;
   onToggleAutoSell: (itemId: ItemId, autoSell: boolean) => void;
   onSetReserve: (itemId: ItemId, reserve: number) => void;
@@ -34,6 +36,7 @@ const MarketItemRow = React.memo<MarketItemRowProps>(
     reserveQty,
     autoSell,
     stock,
+    sellableStock,
     onSellItem,
     onToggleAutoSell,
     onSetReserve,
@@ -64,7 +67,20 @@ const MarketItemRow = React.memo<MarketItemRowProps>(
             {deltaPct}%
           </span>
         </td>
-        <td className="py-2 px-3 text-right font-mono-num text-[#E5E9EC]">{stock}</td>
+        <td className="py-2 px-3 text-right font-mono-num text-[#E5E9EC]">
+          <div>{stock}</div>
+          {retailerNames && (
+            <div
+              className={`text-[10px] ${
+                sellableStock > 0 ? 'text-[#86B88A]' : 'text-[#C49A57]'
+              }`}
+            >
+              {t('inStoreStock')
+                .replace('{count}', String(sellableStock))
+                .replace('{store}', retailerNames)}
+            </div>
+          )}
+        </td>
         <td className="py-2 px-3">
           <input
             type="number"
@@ -78,35 +94,39 @@ const MarketItemRow = React.memo<MarketItemRowProps>(
         <td className="py-2 px-3">
           <input
             type="checkbox"
-            checked={retailerNames ? false : autoSell}
-            disabled={Boolean(retailerNames)}
+            checked={autoSell}
             onChange={(e) => onToggleAutoSell(item.id, e.target.checked)}
-            className="accent-[#86B88A] w-4 h-4 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            className="accent-[#86B88A] w-4 h-4 cursor-pointer"
           />
         </td>
         <td className="py-2 px-3">
-          {retailerNames ? (
-            <span className="text-[11px] font-mono-num text-[#C49A57]">
-              {t('storeOnlyLabel').replace('{store}', retailerNames)}
-            </span>
-          ) : (
+          <div className="flex flex-col gap-1">
             <div className="flex items-center gap-1.5">
               <button
                 onClick={() => onSellItem(item.id, 10)}
-                disabled={stock <= 0}
+                disabled={sellableStock <= 0}
                 className="px-2 py-1 rounded-sm bg-[#242E38] hover:bg-[#86B88A] hover:text-[#101419] border border-[#35414B] disabled:opacity-40 text-[11px] cursor-pointer"
               >
                 {t('sell10')}
               </button>
               <button
-                onClick={() => onSellItem(item.id, Math.max(0, stock - reserveQty))}
-                disabled={stock <= reserveQty}
+                onClick={() => onSellItem(item.id, Math.max(0, sellableStock - reserveQty))}
+                disabled={sellableStock <= reserveQty}
                 className="px-2 py-1 rounded-sm bg-[#242E38] hover:bg-[#86B88A] hover:text-[#101419] border border-[#35414B] disabled:opacity-40 text-[11px] cursor-pointer"
               >
                 {t('surplus')}
               </button>
             </div>
-          )}
+            {retailerNames && (
+              <span
+                className={`text-[10px] font-mono-num ${
+                  sellableStock > 0 ? 'text-[#9BA6AF]' : 'text-[#C49A57]'
+                }`}
+              >
+                {t('storeOnlyLabel').replace('{store}', retailerNames)}
+              </span>
+            )}
+          </div>
         </td>
       </tr>
     );
@@ -374,6 +394,7 @@ export const EconomyView: React.FC<EconomyViewProps> = ({
                 {displayedItems.map((item) => {
                   const m = state.market[item.id];
                   const stock = state.globalStock[item.id] || 0;
+                  const sellableStock = getSellableMarketStock(state, item.id);
                   return (
                     <MarketItemRow
                       key={item.id}
@@ -383,6 +404,7 @@ export const EconomyView: React.FC<EconomyViewProps> = ({
                       reserveQty={m.reserveQty}
                       autoSell={m.autoSell}
                       stock={stock}
+                      sellableStock={sellableStock}
                       onSellItem={onSellItem}
                       onToggleAutoSell={onToggleAutoSell}
                       onSetReserve={onSetReserve}

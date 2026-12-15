@@ -213,7 +213,14 @@ export type BuildingStatus =
   | 'no_deposit'
   | 'blocked';
 
-export type SplitterMode = 'equal' | 'left_priority' | 'right_priority' | 'filter';
+export type SplitterMode = 'equal' | 'left_priority' | 'right_priority' | 'batch' | 'filter';
+export type SplitterDirection = 'left' | 'straight' | 'right';
+
+export interface SplitterBatchCounts {
+  left: number;
+  straight: number;
+  right: number;
+}
 
 export interface BuildingDef {
   id: string;
@@ -317,8 +324,11 @@ export interface ConveyorItem {
 export interface SplitterConfig {
   mode: SplitterMode;
   filterItem?: ItemId;
-  filterDirection: 'left' | 'right' | 'straight';
+  filterDirection: SplitterDirection;
   toggleIndex: number;
+  batchCounts?: SplitterBatchCounts;
+  batchDirection?: SplitterDirection;
+  batchSent?: number;
 }
 
 export interface BuildingInstance {
@@ -369,6 +379,7 @@ export interface BuildingInstance {
   };
   autoSellEnabled?: boolean;
   reserveLimit?: number;
+  storageFilter?: ItemId[];
   boundDeposit?: DepositType;
   platformElevation?: number;
 }

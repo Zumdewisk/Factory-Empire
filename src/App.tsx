@@ -292,24 +292,23 @@ export default function App() {
   const handleSellMarketItem = useCallback(
     (itemId: ItemId, qty: number) => {
       const st = stateRef.current;
-      const retailerNames = getStoreRetailerNames(itemId, languageRef.current);
-      if (retailerNames) {
-        soundEngine.playError();
-        pushAlert(
-          st,
-          'warning',
-          TRANSLATIONS[languageRef.current].storeOnlySaleAlert.replace(
-            '{store}',
-            retailerNames
-          )
-        );
-        forceHudRefresh();
-        return;
-      }
       const res = sellItemFromMarket(st, itemId, qty);
       if (res.sold > 0) {
         soundEngine.playSell();
         pushAlert(st, 'success', `Sold ${res.sold}× ${itemId} for $${res.revenue.toFixed(0)}`);
+        forceHudRefresh();
+        return;
+      }
+      const retailerNames = getStoreRetailerNames(itemId, languageRef.current);
+      if (retailerNames && qty > 0) {
+        soundEngine.playError();
+        const msgKey =
+          Math.floor(st.population.total) < 1 ? 'storeNoCitizensAlert' : 'storeNoStockAlert';
+        pushAlert(
+          st,
+          'warning',
+          TRANSLATIONS[languageRef.current][msgKey].replace('{store}', retailerNames)
+        );
         forceHudRefresh();
       }
     },
@@ -319,21 +318,6 @@ export default function App() {
   const handleToggleAutoSell = useCallback(
     (itemId: ItemId, autoSell: boolean) => {
       const st = stateRef.current;
-      const retailerNames = getStoreRetailerNames(itemId, languageRef.current);
-      if (retailerNames) {
-        if (st.market[itemId]) st.market[itemId].autoSell = false;
-        soundEngine.playError();
-        pushAlert(
-          st,
-          'warning',
-          TRANSLATIONS[languageRef.current].storeOnlySaleAlert.replace(
-            '{store}',
-            retailerNames
-          )
-        );
-        forceHudRefresh();
-        return;
-      }
       if (st.market[itemId]) {
         st.market[itemId].autoSell = autoSell;
         soundEngine.playClick();
@@ -1061,7 +1045,7 @@ export default function App() {
       <div className="h-screen w-screen bg-[#101419] text-[#E5E9EC] flex items-center justify-center">
         <div className="text-center space-y-2">
           <div className="font-tech text-lg font-semibold tracking-wider text-[#E5E9EC]">
-            EMPIRE.IO
+            Factory Empire
           </div>
           <div className="text-xs font-mono-num text-[#687580]">
             VERIFYING SESSION CREDENTIALS...
@@ -1374,13 +1358,30 @@ export default function App() {
                 onUpdateSplitter={(bid, patch) => {
                   const b = state.buildings[bid];
                   if (b) {
+                    const prev = b.splitterConfig || {
+                      mode: b.defId === 'filter_belt' ? 'filter' : 'equal',
+                      filterDirection: 'left' as const,
+                      toggleIndex: 0,
+                    };
+                    const mergedBatchCounts =
+                      patch.batchCounts || prev.batchCounts
+                        ? {
+                            left: 10,
+                            straight: 10,
+                            right: 10,
+                            ...(prev.batchCounts || {}),
+                            ...(patch.batchCounts || {}),
+                          }
+                        : patch.mode === 'batch'
+                        ? { left: 10, straight: 10, right: 10 }
+                        : undefined;
                     b.splitterConfig = {
-                      ...(b.splitterConfig || {
-                        mode: b.defId === 'filter_belt' ? 'filter' : 'equal',
-                        filterDirection: 'left',
-                        toggleIndex: 0,
-                      }),
+                      ...prev,
                       ...patch,
+                      ...(mergedBatchCounts ? { batchCounts: mergedBatchCounts } : {}),
+                      ...(patch.mode === 'batch' && !prev.batchDirection && !patch.batchDirection
+                        ? { batchDirection: 'left', batchSent: 0 }
+                        : {}),
                     };
                     soundEngine.playClick();
                     forceHudRefresh();
@@ -1393,28 +1394,37 @@ export default function App() {
                     forceHudRefresh();
                   }
                 }}
-                onSellFromBuilding={(itemId, qty) => {
-                  const retailerNames = getStoreRetailerNames(itemId, settings.language);
-                  if (retailerNames) {
-                    soundEngine.playError();
-                    pushAlert(
-                      state,
-                      'warning',
-                      TRANSLATIONS[settings.language].storeOnlySaleAlert.replace(
-                        '{store}',
-                        retailerNames
-                      )
-                    );
+                onSetStorageFilter={(bid, filter) => {
+                  const b = state.buildings[bid];
+                  if (b) {
+                    b.storageFilter = filter.length > 0 ? filter : undefined;
+                    soundEngine.playClick();
                     forceHudRefresh();
-                    return;
                   }
-                  const res = sellItemFromMarket(state, itemId, qty);
+                }}
+                onSellFromBuilding={(buildingId, itemId, qty) => {
+                  const res = sellItemFromMarket(state, itemId, qty, buildingId);
                   if (res.sold > 0) {
                     soundEngine.playSell();
                     pushAlert(
                       state,
                       'success',
                       `Sold ${res.sold}× ${itemId} for $${res.revenue.toFixed(0)}`
+                    );
+                    forceHudRefresh();
+                    return;
+                  }
+                  const retailerNames = getStoreRetailerNames(itemId, settings.language);
+                  if (retailerNames) {
+                    soundEngine.playError();
+                    const msgKey =
+                      Math.floor(state.population.total) < 1
+                        ? 'storeNoCitizensAlert'
+                        : 'storeOnlySaleAlert';
+                    pushAlert(
+                      state,
+                      'warning',
+                      TRANSLATIONS[settings.language][msgKey].replace('{store}', retailerNames)
                     );
                     forceHudRefresh();
                   }

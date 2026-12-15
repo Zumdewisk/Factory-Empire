@@ -338,22 +338,47 @@ export function recomputeGlobalStock(state: GameState): void {
   state.globalStock = stock;
 }
 
+export function getSellableMarketStock(state: GameState, itemId: ItemId): number {
+  const allowedRetailers = STORE_RETAILER_ALLOWLIST[itemId];
+  if (!allowedRetailers) {
+    return state.globalStock[itemId] || 0;
+  }
+  if (Math.floor(state.population.total) < 1) {
+    return 0;
+  }
+  let total = 0;
+  for (const b of getLayoutCache(state).completedNonInfra) {
+    if (!allowedRetailers.includes(b.defId)) continue;
+    total += b.storageInventory[itemId] || 0;
+  }
+  return total;
+}
+
 export function sellItemFromMarket(
   state: GameState,
   itemId: ItemId,
-  qtyToSell: number
+  qtyToSell: number,
+  sourceBuildingId?: string
 ): { sold: number; revenue: number } {
-  if (STORE_RETAILER_ALLOWLIST[itemId] || qtyToSell <= 0) return { sold: 0, revenue: 0 };
+  if (qtyToSell <= 0) return { sold: 0, revenue: 0 };
+  const allowedRetailers = STORE_RETAILER_ALLOWLIST[itemId];
+  if (allowedRetailers && Math.floor(state.population.total) < 1) {
+    return { sold: 0, revenue: 0 };
+  }
+
   let remaining = qtyToSell;
   let sold = 0;
 
-  for (const b of getLayoutCache(state).all) {
-    if (remaining <= 0) break;
+  const pullFromBuilding = (b: BuildingInstance) => {
+    if (remaining <= 0 || b.constructionProgress < 1) return;
     const def = BUILDINGS[b.defId];
-    if (!def || def.isBelt) continue;
+    if (!def || def.isBelt) return;
+    if (allowedRetailers && !allowedRetailers.includes(b.defId)) return;
 
-    // Pull from storageInventory first, then outputInventory
-    for (const inv of [b.storageInventory, b.outputInventory]) {
+    const inventories = allowedRetailers
+      ? [b.storageInventory]
+      : [b.storageInventory, b.outputInventory];
+    for (const inv of inventories) {
       if (remaining <= 0) break;
       const avail = inv[itemId] || 0;
       if (avail > 0) {
@@ -363,6 +388,16 @@ export function sellItemFromMarket(
         sold += take;
         remaining -= take;
       }
+    }
+  };
+
+  if (sourceBuildingId) {
+    const target = state.buildings[sourceBuildingId];
+    if (target) pullFromBuilding(target);
+  } else {
+    for (const b of getLayoutCache(state).completedNonInfra) {
+      if (remaining <= 0) break;
+      pullFromBuilding(b);
     }
   }
 
@@ -683,14 +718,18 @@ function updatePopulationAndServices(
           centerY: b.y + (h - 1) * 0.5,
         });
       }
-      for (const g of nonFoodGoods) {
-        if (!def.commercialGoods?.includes(g)) continue;
-        const avail = b.storageInventory[g] || 0;
-        if (avail > 0 && Math.random() < goodsChance) {
-          b.storageInventory[g] = avail - 1;
-          if (b.storageInventory[g]! <= 0) delete b.storageInventory[g];
-          retailSales += (state.market[g]?.currentPrice || 45) * 1.15;
-          goodsDemandMet++;
+      if (Math.floor(pop.total) >= 1) {
+        for (const g of nonFoodGoods) {
+          if (!def.commercialGoods?.includes(g)) continue;
+          const allowedRetailers = STORE_RETAILER_ALLOWLIST[g];
+          if (allowedRetailers && !allowedRetailers.includes(b.defId)) continue;
+          const avail = b.storageInventory[g] || 0;
+          if (avail > 0 && Math.random() < goodsChance) {
+            b.storageInventory[g] = avail - 1;
+            if (b.storageInventory[g]! <= 0) delete b.storageInventory[g];
+            retailSales += (state.market[g]?.currentPrice || 45) * 1.15;
+            goodsDemandMet++;
+          }
         }
       }
     } else if (def.category === 'storage') {
@@ -791,7 +830,10 @@ function updatePopulationAndServices(
       const storeDef = BUILDINGS[store.defId];
       const food = FOOD_ITEMS.find(
         (itemId) =>
-          storeDef?.commercialGoods?.includes(itemId) && (store.storageInventory[itemId] || 0) > 0
+          storeDef?.commercialGoods?.includes(itemId) &&
+          (!STORE_RETAILER_ALLOWLIST[itemId] ||
+            STORE_RETAILER_ALLOWLIST[itemId]!.includes(store.defId)) &&
+          (store.storageInventory[itemId] || 0) > 0
       );
       if (!food) continue;
 
@@ -1530,8 +1572,8 @@ function stepEconomyAndProductionTick(
   for (const item of ITEM_LIST) {
     const m = state.market[item.id];
     if (!m) continue;
-    if (m.autoSell && !STORE_RETAILER_ALLOWLIST[item.id]) {
-      const stock = state.globalStock[item.id] || 0;
+    if (m.autoSell) {
+      const stock = getSellableMarketStock(state, item.id);
       if (stock > m.reserveQty) {
         const excess = Math.floor(stock - m.reserveQty);
         if (excess > 0) {

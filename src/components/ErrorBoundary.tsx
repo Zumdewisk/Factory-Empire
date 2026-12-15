@@ -28,7 +28,7 @@ export class ErrorBoundary extends React.Component<
               <h1 className="font-tech text-lg font-semibold">System Runtime Exception</h1>
             </div>
             <p className="text-xs text-[#9BA6AF]">
-              An unexpected error occurred while running Empire.io.
+              An unexpected error occurred while running Factory Empire.
             </p>
             <pre className="text-xs font-mono-num bg-[#101419] border border-[#35414B] rounded-sm p-3 overflow-x-auto text-[#E5E9EC]">
               {this.state.error.message}

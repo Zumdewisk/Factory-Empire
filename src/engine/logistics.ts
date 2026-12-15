@@ -1,10 +1,12 @@
 import { BUILDINGS } from '../data/buildings';
+import { STORE_RETAILER_ALLOWLIST } from '../data/items';
 import { RECIPE_MAP } from '../data/recipes';
 import {
   BuildingInstance,
   Direction,
   GameState,
   ItemId,
+  SplitterDirection,
 } from '../types/game';
 import { getRotatedFootprint, getTile } from './placement';
 import { BeltLayer, BeltTopology, getLayoutCache } from './stateCache';
@@ -214,7 +216,18 @@ function getLayerForwardCandidate(
   const groundFwd = getBuildingAt(state, nx, ny);
   if (!isNonBeltPass(groundFwd)) return null;
   if (BUILDINGS[groundFwd!.defId]?.isBelt && groundFwd!.rotation === opp) return null;
+  if (!acceptsFixedCurveInputFrom(groundFwd!, b.rotation)) return null;
   return groundFwd;
+}
+
+function acceptsFixedCurveInputFrom(target: BuildingInstance, travelDir: Direction): boolean {
+  if (target.defId === 'conveyor_belt_ltr') {
+    return travelDir === ((target.rotation + 1) % 4);
+  }
+  if (target.defId === 'conveyor_belt_rtl') {
+    return travelDir === ((target.rotation + 3) % 4);
+  }
+  return true;
 }
 
 export function getBeltTopology(state: GameState, b: BuildingInstance): BeltTopology {
@@ -230,6 +243,8 @@ export function getBeltTopology(state: GameState, b: BuildingInstance): BeltTopo
   const leftDir = ((b.rotation + 3) % 4) as Direction;
   const rightDir = ((b.rotation + 1) % 4) as Direction;
   const isBoxJunction = b.defId === 'splitter' || b.defId === 'filter_belt' || b.defId === 'merger';
+  const fixedCurveSide: -1 | 1 | 0 =
+    b.defId === 'conveyor_belt_ltr' ? -1 : b.defId === 'conveyor_belt_rtl' ? 1 : 0;
   const canCurve =
     b.defId === 'conveyor_belt' || b.defId === 'belt_bridge' || b.defId === 'underground_belt';
 
@@ -254,18 +269,28 @@ export function getBeltTopology(state: GameState, b: BuildingInstance): BeltTopo
   const leftFeed = doesLayerNeighborFeedInto(state, b, layer, leftDir);
   const rightFeed = doesLayerNeighborFeedInto(state, b, layer, rightDir);
 
-  const hasBackBeltFeed = backFeed.feedsBelt;
+  const hasBackBeltFeed = fixedCurveSide !== 0 ? false : backFeed.feedsBelt;
   const hasLeftBeltFeed = leftFeed.feedsBelt;
   const hasRightBeltFeed = rightFeed.feedsBelt;
 
-  const isCurve = canCurve && !hasBackBeltFeed && hasLeftBeltFeed !== hasRightBeltFeed;
-  const curveSide: -1 | 1 | 0 = isCurve ? (hasLeftBeltFeed ? -1 : 1) : 0;
+  const isCurve =
+    fixedCurveSide !== 0 ||
+    (canCurve && !hasBackBeltFeed && hasLeftBeltFeed !== hasRightBeltFeed);
+  const curveSide: -1 | 1 | 0 =
+    fixedCurveSide !== 0 ? fixedCurveSide : isCurve ? (hasLeftBeltFeed ? -1 : 1) : 0;
   const inputFromDir: Direction = isCurve
     ? curveSide === -1
       ? leftDir
       : rightDir
     : backDir;
-  const hasInputBeltFeed = isCurve ? true : hasBackBeltFeed;
+  const hasInputBeltFeed =
+    fixedCurveSide !== 0
+      ? fixedCurveSide === -1
+        ? hasLeftBeltFeed
+        : hasRightBeltFeed
+      : isCurve
+      ? true
+      : hasBackBeltFeed;
 
   const fwdCand = getLayerForwardCandidate(state, b, layer);
   const hasFwdConn =
@@ -273,6 +298,7 @@ export function getBeltTopology(state: GameState, b: BuildingInstance): BeltTopo
     (!(isBoxJunction) || !BUILDINGS[fwdCand.defId]?.isBelt || fwdCand.rotation !== backDir);
 
   const hasBackConn =
+    fixedCurveSide === 0 &&
     !!backFeed.connBuilding &&
     (!isBoxJunction || hasBackBeltFeed || !BUILDINGS[backFeed.connBuilding.defId]?.isBelt);
 
@@ -337,6 +363,7 @@ function computeBeltForwardTarget(state: GameState, b: BuildingInstance): Buildi
       if (groundFwd && isNonBeltPass(groundFwd)) {
         if (BUILDINGS[groundFwd.defId]?.isBelt && groundFwd.rotation === opp) return null;
         if (isStraightOnlyTarget(groundFwd.defId) && b.rotation !== groundFwd.rotation) return null;
+        if (!acceptsFixedCurveInputFrom(groundFwd, b.rotation)) return null;
         if (groundFwd.defId === 'bridge_ramp' && getBridgeRampDirection(state, groundFwd) === 'down') return null;
         if (groundFwd.defId === 'underground_ramp' && getUndergroundRampDirection(state, groundFwd) === 'up') return null;
         return groundFwd;
@@ -351,6 +378,7 @@ function computeBeltForwardTarget(state: GameState, b: BuildingInstance): Buildi
       if (groundFwd && isNonBeltPass(groundFwd)) {
         if (BUILDINGS[groundFwd.defId]?.isBelt && groundFwd.rotation === opp) return null;
         if (isStraightOnlyTarget(groundFwd.defId) && b.rotation !== groundFwd.rotation) return null;
+        if (!acceptsFixedCurveInputFrom(groundFwd, b.rotation)) return null;
         if (groundFwd.defId === 'bridge_ramp' && getBridgeRampDirection(state, groundFwd) === 'down') return null;
         if (groundFwd.defId === 'underground_ramp' && getUndergroundRampDirection(state, groundFwd) === 'up') return null;
         return groundFwd;
@@ -392,6 +420,9 @@ function computeBeltForwardTarget(state: GameState, b: BuildingInstance): Buildi
     if (gDef.isRoad || gDef.isRail || gDef.isPowerLine || gDef.isWaterPipe) return null;
     if (gDef.isBelt && groundFwd.rotation === opp) return null;
     if (isStraightOnlyTarget(groundFwd.defId) && b.rotation !== groundFwd.rotation) {
+      return null;
+    }
+    if (!acceptsFixedCurveInputFrom(groundFwd, b.rotation)) {
       return null;
     }
     if (groundFwd.defId === 'bridge_ramp' && getBridgeRampDirection(state, groundFwd) === 'down') {
@@ -444,7 +475,7 @@ export function getBeltOutputTargets(
     right: isValidSplitterOutput(outputs.right, right) ? outputs.right : null,
   };
 
-  if (cfg.mode === 'filter' || b.defId === 'filter_belt') {
+  if (cfg.mode === 'filter') {
     if (cfg.filterItem && itemId === cfg.filterItem) {
       const preferred =
         cfg.filterDirection === 'left'
@@ -464,6 +495,27 @@ export function getBeltOutputTargets(
     return alternatives.filter((target): target is BuildingInstance => target !== null);
   }
 
+  if (cfg.mode === 'batch') {
+    const dirOrder: SplitterDirection[] = ['left', 'straight', 'right'];
+    const targetMap: Record<SplitterDirection, BuildingInstance | null> = {
+      left: targets.left,
+      straight: targets.fwd,
+      right: targets.right,
+    };
+    const counts = cfg.batchCounts || { left: 10, straight: 10, right: 10 };
+    const activeDir = cfg.batchDirection && dirOrder.includes(cfg.batchDirection) ? cfg.batchDirection : 'left';
+    const startIdx = dirOrder.indexOf(activeDir);
+    const ordered: BuildingInstance[] = [];
+    for (let offset = 0; offset < dirOrder.length; offset++) {
+      const dir = dirOrder[(startIdx + offset) % dirOrder.length];
+      const tgt = targetMap[dir];
+      if (tgt && (counts[dir] ?? 0) > 0) {
+        ordered.push(tgt);
+      }
+    }
+    return ordered;
+  }
+
   const order =
     cfg.mode === 'left_priority'
       ? [targets.left, targets.fwd, targets.right]
@@ -471,6 +523,23 @@ export function getBeltOutputTargets(
         ? [targets.right, targets.fwd, targets.left]
         : [targets.left, targets.fwd, targets.right];
   return order.filter((target): target is BuildingInstance => target !== null);
+}
+
+export function getSplitterConnectedDirections(
+  state: GameState,
+  b: BuildingInstance
+): Record<SplitterDirection, boolean> {
+  const fwd = b.rotation;
+  const left = ((b.rotation + 3) % 4) as Direction;
+  const right = ((b.rotation + 1) % 4) as Direction;
+  const rawFwd = getBuildingAt(state, b.x + DIR_DX[fwd], b.y + DIR_DY[fwd]);
+  const rawLeft = getBuildingAt(state, b.x + DIR_DX[left], b.y + DIR_DY[left]);
+  const rawRight = getBuildingAt(state, b.x + DIR_DX[right], b.y + DIR_DY[right]);
+  return {
+    left: isValidSplitterOutput(rawLeft, left),
+    straight: isValidSplitterOutput(rawFwd, fwd),
+    right: isValidSplitterOutput(rawRight, right),
+  };
 }
 
 function getStorageTotal(inv: Partial<Record<ItemId, number>>): number {
@@ -499,11 +568,16 @@ export function canAcceptItem(
 
   if (def.category === 'commercial') {
     if (!def.commercialGoods?.includes(itemId)) return false;
+    const allowedRetailers = STORE_RETAILER_ALLOWLIST[itemId];
+    if (allowedRetailers && !allowedRetailers.includes(b.defId)) return false;
     const cap = b.storageLimit || def.storageCapacity;
     return getStorageTotal(b.storageInventory) < cap;
   }
 
   if (def.category === 'storage' || b.defId === 'train_station') {
+    if (def.category === 'storage' && b.storageFilter && b.storageFilter.length > 0) {
+      if (!b.storageFilter.includes(itemId)) return false;
+    }
     const cap = b.storageLimit || def.storageCapacity;
     return getStorageTotal(b.storageInventory) < cap;
   }
@@ -571,6 +645,7 @@ function isValidSplitterOutput(
     ) {
       return false;
     }
+    if (!acceptsFixedCurveInputFrom(target, outDir)) return false;
   }
   return true;
 }
@@ -601,7 +676,7 @@ function dispatchSplitterItem(
   const tLeft = isValidSplitterOutput(rawLeft, left) ? rawLeft : null;
   const tRight = isValidSplitterOutput(rawRight, right) ? rawRight : null;
 
-  if (cfg.mode === 'filter' || b.defId === 'filter_belt') {
+  if (cfg.mode === 'filter') {
     if (cfg.filterItem && itemId === cfg.filterItem) {
       const preferred =
         cfg.filterDirection === 'left'
@@ -631,6 +706,57 @@ function dispatchSplitterItem(
       if (canAcceptItem(others[idx], itemId, gap)) {
         insertItemIntoBuilding(others[idx], itemId, currentTick, gap);
         cfg.toggleIndex = (idx + 1) % others.length;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  if (cfg.mode === 'batch') {
+    if (!cfg.batchCounts) {
+      cfg.batchCounts = { left: 10, straight: 10, right: 10 };
+    }
+    const dirOrder: SplitterDirection[] = ['left', 'straight', 'right'];
+    const targetMap: Record<SplitterDirection, BuildingInstance | null> = {
+      left: tLeft,
+      straight: tFwd,
+      right: tRight,
+    };
+    const counts = cfg.batchCounts;
+    const eligibleDirs = dirOrder.filter(
+      (dir) => targetMap[dir] !== null && Math.max(0, Math.floor(counts[dir] || 0)) > 0
+    );
+    if (eligibleDirs.length === 0) return false;
+
+    let curDir: SplitterDirection =
+      cfg.batchDirection && eligibleDirs.includes(cfg.batchDirection)
+        ? cfg.batchDirection
+        : eligibleDirs[0];
+    let sent = cfg.batchDirection === curDir ? Math.max(0, Math.floor(cfg.batchSent || 0)) : 0;
+
+    if (sent >= Math.max(1, Math.floor(counts[curDir] || 0))) {
+      const nextIdx = (eligibleDirs.indexOf(curDir) + 1) % eligibleDirs.length;
+      curDir = eligibleDirs[nextIdx];
+      sent = 0;
+    }
+
+    const startIdx = eligibleDirs.indexOf(curDir);
+    for (let offset = 0; offset < eligibleDirs.length; offset++) {
+      const idx = (startIdx + offset) % eligibleDirs.length;
+      const dir = eligibleDirs[idx];
+      const target = targetMap[dir]!;
+      const gap = getBeltMinGap(state, target);
+      if (canAcceptItem(target, itemId, gap)) {
+        insertItemIntoBuilding(target, itemId, currentTick, gap);
+        const quota = Math.max(1, Math.floor(counts[dir] || 0));
+        const nextSent = dir === curDir ? sent + 1 : 1;
+        if (nextSent >= quota) {
+          cfg.batchDirection = eligibleDirs[(idx + 1) % eligibleDirs.length];
+          cfg.batchSent = 0;
+        } else {
+          cfg.batchDirection = dir;
+          cfg.batchSent = nextSent;
+        }
         return true;
       }
     }
