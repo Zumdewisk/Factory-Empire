@@ -1375,10 +1375,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             totalSoldRevenue: 0,
             totalSoldUnits: 0,
           };
-          const stationWait = Math.max(10, Math.min(20, cfg.stationWaitSec ?? 15));
-          const tunnelWait = Math.max(10, Math.min(20, cfg.tunnelWaitSec ?? 15));
-          const multiplier = Math.max(1.25, Math.min(2.0, cfg.tunnelMultiplier ?? 1.5));
-          const bonusPct = Math.round((multiplier - 1) * 100);
           const itemFilter = cfg.itemFilter || [];
 
           let statusText = t('trainStatusIdle');
@@ -1484,66 +1480,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 )}
               </div>
 
-              {/* Wait Timers & Tunnel Multiplier */}
-              <div className="bg-[#251b17] border border-[#6e574e]/70 rounded-sm p-2.5 space-y-2.5 text-[11px]">
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[#c6b092]">{t('stationWaitLabel')}</span>
-                    <span className="font-mono-num text-[#f6e7cb]">{stationWait}s</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={10}
-                    max={20}
-                    step={1}
-                    value={stationWait}
-                    onChange={(e) =>
-                      onUpdateStationConfig(b.id, { stationWaitSec: Number(e.target.value) })
-                    }
-                    className="w-full accent-[#f2b632] cursor-pointer"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[#c6b092]">{t('tunnelWaitLabel')}</span>
-                    <span className="font-mono-num text-[#f6e7cb]">{tunnelWait}s</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={10}
-                    max={20}
-                    step={1}
-                    value={tunnelWait}
-                    onChange={(e) =>
-                      onUpdateStationConfig(b.id, { tunnelWaitSec: Number(e.target.value) })
-                    }
-                    className="w-full accent-[#f2b632] cursor-pointer"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[#c6b092]">{t('tunnelBonusLabel')}</span>
-                    <span className="font-mono-num text-[#9ac96b] font-medium">
-                      +{bonusPct} % (×{multiplier.toFixed(2)})
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={1.25}
-                    max={2.0}
-                    step={0.05}
-                    value={multiplier}
-                    onChange={(e) =>
-                      onUpdateStationConfig(b.id, { tunnelMultiplier: Number(e.target.value) })
-                    }
-                    className="w-full accent-[#f2b632] cursor-pointer"
-                  />
-                </div>
-
-                {/* Wait for cargo toggle */}
-                <div className="flex items-center justify-between pt-1 border-t border-[#6e574e]/70">
+              {/* Wait for cargo toggle */}
+              <div className="bg-[#251b17] border border-[#6e574e]/70 rounded-sm p-2.5 text-[11px]">
+                <div className="flex items-center justify-between">
                   <span className="text-[#c6b092]">{t('waitForCargoLabel')}</span>
                   <button
                     type="button"
@@ -1652,8 +1591,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           const sellingTrain = Object.values(state.trains).find(
             (tr) => tr.targetTunnelId === b.id && tr.cyclePhase === 'at_depot'
           );
-          const mult = Math.max(1.25, Math.min(2.0, linkedStation?.stationConfig?.tunnelMultiplier ?? 1.5));
-          const bonusPct = Math.round((mult - 1) * 100);
+          const mult = 1.5;
+          const bonusPct = 50;
           return (
             <div className="space-y-2 border-t border-[#6e574e]/70 pt-3 text-[11px]">
               <div className="text-xs font-semibold text-[#f2b632] flex items-center gap-1.5">

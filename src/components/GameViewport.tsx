@@ -233,12 +233,15 @@ export const GameViewport: React.FC<GameViewportProps> = ({
 
   const findWarningHitboxAt = (sx: number, sy: number): WarningBadgeHitbox | null => {
     let best: WarningBadgeHitbox | null = null;
-    let bestDist = Infinity;
+    let bestDistSq = Infinity;
     for (const hb of warningHitboxesRef.current) {
-      const dist = Math.hypot(sx - hb.x, sy - hb.y);
-      if (dist <= hb.r + 3 && dist < bestDist) {
+      const dx = sx - hb.x;
+      const dy = sy - hb.y;
+      const distSq = dx * dx + dy * dy;
+      const maxR = hb.r + 3;
+      if (distSq <= maxR * maxR && distSq < bestDistSq) {
         best = hb;
-        bestDist = dist;
+        bestDistSq = distSq;
       }
     }
     return best;
@@ -246,12 +249,14 @@ export const GameViewport: React.FC<GameViewportProps> = ({
 
   const findTrainHitboxAt = (sx: number, sy: number): TrainHitbox | null => {
     let best: TrainHitbox | null = null;
-    let bestDist = Infinity;
+    let bestDistSq = Infinity;
     for (const hb of trainHitboxesRef.current) {
-      const dist = Math.hypot(sx - hb.x, sy - hb.y);
-      if (dist <= hb.r && dist < bestDist) {
+      const dx = sx - hb.x;
+      const dy = sy - hb.y;
+      const distSq = dx * dx + dy * dy;
+      if (distSq <= hb.r * hb.r && distSq < bestDistSq) {
         best = hb;
-        bestDist = dist;
+        bestDistSq = distSq;
       }
     }
     return best;

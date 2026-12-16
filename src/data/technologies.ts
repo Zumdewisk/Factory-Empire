@@ -88,8 +88,8 @@ export const TECHNOLOGIES: TechDef[] = [
     eraName: 'Early Industry',
     costRP: 70,
     prerequisites: ['basic_tools'],
-    description: 'Unlocks Sorter Filters, Loaders, Unloaders, Large Warehouses, and Grocery Stores.',
-    unlocksBuildings: ['filter_belt', 'loader', 'unloader', 'large_warehouse', 'grocery_store'],
+    description: 'Unlocks Sorter Filters, Large Warehouses, and Grocery Stores.',
+    unlocksBuildings: ['filter_belt', 'large_warehouse', 'grocery_store'],
     unlocksRecipes: [],
   },
   {
@@ -134,8 +134,8 @@ export const TECHNOLOGIES: TechDef[] = [
     eraName: 'Industrial Revolution',
     costRP: 140,
     prerequisites: ['steel_production'],
-    description: 'Unlocks Railway Tracks, Bridges, Tunnels, Train Stations, Sales Tunnels, and Freight Trains.',
-    unlocksBuildings: ['railway', 'bridge_rail', 'tunnel_rail', 'train_station', 'sales_tunnel'],
+    description: 'Unlocks Railway Tracks, Bridges, Train Stations, Sales Tunnels, and Freight Trains.',
+    unlocksBuildings: ['railway', 'bridge_rail', 'train_station', 'sales_tunnel'],
     unlocksRecipes: [],
   },
   {

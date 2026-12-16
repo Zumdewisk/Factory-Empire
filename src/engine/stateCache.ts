@@ -65,7 +65,6 @@ export interface LayoutCacheEntry {
   completedNonInfra: BuildingInstance[];
   hubs: BuildingInstance[];
   belts: BuildingInstance[];
-  mergers: BuildingInstance[];
   trainStations: BuildingInstance[];
   salesTunnels: BuildingInstance[];
   utilityRangeBuildings: BuildingInstance[];
@@ -101,7 +100,6 @@ export function getLayoutCache(state: GameState): LayoutCacheEntry {
   const completedNonInfra: BuildingInstance[] = [];
   const hubs: BuildingInstance[] = [];
   const belts: BuildingInstance[] = [];
-  const mergers: BuildingInstance[] = [];
   const trainStations: BuildingInstance[] = [];
   const salesTunnels: BuildingInstance[] = [];
   const utilityRangeBuildings: BuildingInstance[] = [];
@@ -122,7 +120,6 @@ export function getLayoutCache(state: GameState): LayoutCacheEntry {
 
     if (def.isBelt) {
       belts.push(b);
-      if (b.defId === 'merger') mergers.push(b);
       continue;
     }
 
@@ -155,7 +152,6 @@ export function getLayoutCache(state: GameState): LayoutCacheEntry {
     completedNonInfra,
     hubs,
     belts,
-    mergers,
     trainStations,
     salesTunnels,
     utilityRangeBuildings,

@@ -152,8 +152,8 @@ export function getBuildingDiagnostic(
       return {
         title: sv ? 'Transportband blockerat' : 'Belt Blocked',
         fixText: sv
-          ? 'Utmatningen framför är full eller frånkopplad. Koppla bandet till ett lager, en fabrik eller en avlastare.'
-          : 'The output ahead is full or disconnected. Connect the Conveyor Belt to a Warehouse, factory, or Belt Unloader.',
+          ? 'Utmatningen framför är full eller frånkopplad. Koppla bandet till ett lager eller en fabrik.'
+          : 'The output ahead is full or disconnected. Connect the Conveyor Belt to a Warehouse or factory.',
         severity: 'warning',
       };
 

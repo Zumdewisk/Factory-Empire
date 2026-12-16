@@ -1400,26 +1400,26 @@ export function drawCivicUtilityPower(d: BuildingDesignContext): number | null {
       ctx.lineTo(sl1.x, sl1.y);
       ctx.stroke();
 
-      // Gravel ballast + steel rails + wooden sleepers along full 5-tile front track corridor (lv in [0.14, 0.90])
-      const b0 = isoPt(-2.46, 0.14, 0.4);
-      const b1 = isoPt(2.46, 0.14, 0.4);
-      const b2 = isoPt(2.46, 0.90, 0.4);
-      const b3 = isoPt(-2.46, 0.90, 0.4);
+      // Gravel ballast + steel rails + wooden sleepers centered on corridor tile line (lv = 0.5814) across full 5-tile edge [-2.907, 2.907]
+      const b0 = isoPt(-2.907, 0.203, 0.4);
+      const b1 = isoPt(2.907, 0.203, 0.4);
+      const b2 = isoPt(2.907, 0.959, 0.4);
+      const b3 = isoPt(-2.907, 0.959, 0.4);
       drawLocalPoly([b0, b1, b2, b3], '#3C352E');
 
       ctx.strokeStyle = '#2B1F16';
       ctx.lineWidth = Math.max(1.4, 2.0 * z);
-      for (let luS = -2.34; luS <= 2.36; luS += 0.26) {
-        const sA = isoPt(luS, 0.24, 0.6);
-        const sB = isoPt(luS, 0.80, 0.6);
+      for (let luS = -2.78; luS <= 2.79; luS += 0.26) {
+        const sA = isoPt(luS, 0.302, 0.6);
+        const sB = isoPt(luS, 0.860, 0.6);
         ctx.beginPath();
         ctx.moveTo(sA.x, sA.y);
         ctx.lineTo(sB.x, sB.y);
         ctx.stroke();
       }
-      for (const vRail of [0.36, 0.66]) {
-        const rA = isoPt(-2.48, vRail, 0.9);
-        const rB = isoPt(2.48, vRail, 0.9);
+      for (const vRail of [0.431, 0.731]) {
+        const rA = isoPt(-2.907, vRail, 0.9);
+        const rB = isoPt(2.907, vRail, 0.9);
         ctx.strokeStyle = '#6E7882';
         ctx.lineWidth = Math.max(2.0, 2.6 * z);
         ctx.beginPath();
@@ -1622,38 +1622,38 @@ export function drawCivicUtilityPower(d: BuildingDesignContext): number | null {
       // trackside control cabin, semaphore signal, yard crates, and DEPOT signboard.
       drawPadBase('#3B3630', '#63594D');
 
-      // 1. Central gravel ballast bed & wooden sleepers along the middle rail corridor (lv in [-0.15, 1.98])
-      const bal0 = isoPt(-0.46, -0.15, 0.3);
-      const bal1 = isoPt(0.46, -0.15, 0.3);
-      const bal2 = isoPt(0.46, 1.98, 0.3);
-      const bal3 = isoPt(-0.46, 1.98, 0.3);
-      drawLocalPoly([bal0, bal1, bal2, bal3], '#3A332C');
+      // 1. Central gravel ballast bed & wooden sleepers along the middle rail corridor (lv in [-0.15, 2.326])
+      const bal0 = isoPt(-0.378, -0.15, 0.4);
+      const bal1 = isoPt(0.378, -0.15, 0.4);
+      const bal2 = isoPt(0.378, 2.326, 0.4);
+      const bal3 = isoPt(-0.378, 2.326, 0.4);
+      drawLocalPoly([bal0, bal1, bal2, bal3], '#3C352E');
 
       // Wooden railway sleepers (ties)
-      ctx.strokeStyle = '#2A1E15';
-      ctx.lineWidth = Math.max(1.4, 2.1 * z);
-      for (let lv = -0.02; lv <= 1.92; lv += 0.24) {
-        const sA = isoPt(-0.32, lv, 0.55);
-        const sB = isoPt(0.32, lv, 0.55);
+      ctx.strokeStyle = '#2B1F16';
+      ctx.lineWidth = Math.max(1.4, 2.0 * z);
+      for (let lv = -0.02; lv <= 2.22; lv += 0.25) {
+        const sA = isoPt(-0.279, lv, 0.6);
+        const sB = isoPt(0.279, lv, 0.6);
         ctx.beginPath();
         ctx.moveTo(sA.x, sA.y);
         ctx.lineTo(sB.x, sB.y);
         ctx.stroke();
       }
 
-      // Twin steel rails centered in the middle column (lu = -0.16, +0.16)
-      for (const uRail of [-0.16, 0.16]) {
-        const rA = isoPt(uRail, -0.12, 0.85);
-        const rB = isoPt(uRail, 1.98, 0.85);
+      // Twin steel rails centered in the middle column (lu = -0.15, +0.15)
+      for (const uRail of [-0.15, 0.15]) {
+        const rA = isoPt(uRail, -0.12, 0.9);
+        const rB = isoPt(uRail, 2.326, 0.9);
         ctx.strokeStyle = '#6E7882';
-        ctx.lineWidth = Math.max(2.0, 2.7 * z);
+        ctx.lineWidth = Math.max(2.0, 2.6 * z);
         ctx.beginPath();
-        ctx.moveTo(rA.x, rA.y + 0.5 * z);
-        ctx.lineTo(rB.x, rB.y + 0.5 * z);
+        ctx.moveTo(rA.x, rA.y + 0.4 * z);
+        ctx.lineTo(rB.x, rB.y + 0.4 * z);
         ctx.stroke();
 
-        ctx.strokeStyle = '#CFD7E0';
-        ctx.lineWidth = Math.max(1.2, 1.7 * z);
+        ctx.strokeStyle = '#C8D0D8';
+        ctx.lineWidth = Math.max(1.3, 1.8 * z);
         ctx.beginPath();
         ctx.moveTo(rA.x, rA.y);
         ctx.lineTo(rB.x, rB.y);

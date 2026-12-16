@@ -208,8 +208,8 @@ const BUILDINGS_SV: Record<string, LocalizedPair> = {
     description: 'Nav som automatiskt levererar lagrade varor till närliggande butiker.',
   },
   road: {
-    name: 'Grus- & Naturstig',
-    description: 'Upptrampad naturstig och grusväg. Personer får +50% gånghastighet och väljer automatiskt den snabbaste rutten.',
+    name: 'Grusstig',
+    description: 'Upptrampad grusstig. Personer får +50% gånghastighet och väljer automatiskt den snabbaste rutten.',
   },
   pile_supported_platform: {
     name: 'Pålad plattform',
@@ -247,21 +247,9 @@ const BUILDINGS_SV: Record<string, LocalizedPair> = {
     name: 'Bandfördelare',
     description: 'Fördelar varor i 90° åt sidorna eller rakt fram — varannat objekt åker olika håll.',
   },
-  merger: {
-    name: 'Bandsammanslagare',
-    description: 'Slår ihop varor från 90° vänster, bakåt och 90° höger till ett jämnt framåtgående flöde.',
-  },
   filter_belt: {
     name: 'Sorteringsfilter',
     description: 'Styr en vald varutyp till en särskild gren och släpper förbi övriga.',
-  },
-  loader: {
-    name: 'Bandlastare',
-    description: 'Drar snabbt ut varor från intilliggande lager eller fabrik upp på ett band.',
-  },
-  unloader: {
-    name: 'Bandavlastare',
-    description: 'Matar snabbt in varor från ett band direkt i intilliggande fabrik eller lager.',
   },
   railway: {
     name: 'Järnvägsspår',
@@ -270,10 +258,6 @@ const BUILDINGS_SV: Record<string, LocalizedPair> = {
   bridge_rail: {
     name: 'Järnvägsbro',
     description: 'Förstärkt järnvägsbro för övergångar över vägar och pålade plattformar.',
-  },
-  tunnel_rail: {
-    name: 'Järnvägstunnel',
-    description: 'Spränger godsspår rakt genom kullar och berg.',
   },
   train_station: {
     name: 'Tågstation',
@@ -752,7 +736,7 @@ const TECHS_SV: Record<string, LocalizedPair> = {
   },
   improved_transportation: {
     name: 'Avancerad bandlogistik',
-    description: 'Låser upp Sorteringsfilter, Lastare, Avlastare, Stora lager och Livsmedelsbutik.',
+    description: 'Låser upp Sorteringsfilter, Stora lager och Livsmedelsbutik.',
   },
   basic_machinery: {
     name: 'Maskinteknik',
@@ -768,7 +752,7 @@ const TECHS_SV: Record<string, LocalizedPair> = {
   },
   railways: {
     name: 'Godsjärnvägar',
-    description: 'Låser upp Järnvägsspår, Broar, Tunnlar, Stationer, Säljtunnlar och Godståg.',
+    description: 'Låser upp Järnvägsspår, Broar, Stationer, Säljtunnlar och Godståg.',
   },
   advanced_factories: {
     name: 'Urban stadsplanering',

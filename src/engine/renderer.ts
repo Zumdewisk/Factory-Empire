@@ -32,7 +32,9 @@ import {
   findConnectedSalesTunnel,
   findConnectedStationForTunnel,
   getSalesTunnelTrackTiles,
+  getStationTrackTiles,
   getStationTrain,
+  getTrainCargoTotal,
   getTunnelDoorDirection,
 } from './railway';
 import { getLayoutCache, getRenderEffectsConfig, setRenderEffectsConfig } from './stateCache';
@@ -1660,30 +1662,30 @@ const EDGE_MID_VEC: Record<Direction, [number, number]> = {
   3: [-TILE_W * 0.25, -TILE_H * 0.25],
 };
 
-function drawBeltItemVisual(
+interface CachedSpriteEntry {
+  canvas: HTMLCanvasElement;
+  anchorX: number;
+  anchorY: number;
+  cacheZ: number;
+}
+
+const MAX_ITEM_SPRITES = 256;
+const itemSpriteCache = new Map<string, CachedSpriteEntry>();
+
+function drawBeltItemRaw(
   ctx: CanvasRenderingContext2D,
   ix: number,
   iy: number,
   z: number,
-  itemId: keyof typeof ITEMS
+  itemId: keyof typeof ITEMS,
+  showShadows: boolean
 ): void {
   const def = ITEMS[itemId];
   if (!def) return;
   const r = 4.4 * z;
-  const fx = getRenderEffectsConfig();
-  if (!fx.showBuildingDetails || fx.quality === 'performance' || fx.quality === 'ultra_low' || z < 0.55) {
-    const halfW = r * 0.85;
-    ctx.fillStyle = def.color;
-    ctx.fillRect(ix - halfW, iy - halfW * 0.85, halfW * 2, halfW * 1.6);
-    if (z >= 0.48 && fx.quality !== 'ultra_low') {
-      ctx.fillStyle = def.accentColor;
-      ctx.fillRect(ix - halfW * 0.55, iy - halfW * 0.5, halfW * 1.1, halfW * 0.55);
-    }
-    return;
-  }
 
   // Contact shadow on rubber belt
-  if (fx.showShadows) {
+  if (showShadows) {
     ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
     ctx.beginPath();
     ctx.ellipse(ix + 0.8 * z, iy + 2.2 * z, r * 0.95, r * 0.48, 0, 0, Math.PI * 2);
@@ -1832,6 +1834,1197 @@ function drawBeltItemVisual(
   }
 }
 
+function drawBeltItemVisual(
+  ctx: CanvasRenderingContext2D,
+  ix: number,
+  iy: number,
+  z: number,
+  itemId: keyof typeof ITEMS
+): void {
+  const def = ITEMS[itemId];
+  if (!def) return;
+  const fx = getRenderEffectsConfig();
+  if (!fx.showBuildingDetails || fx.quality === 'performance' || fx.quality === 'ultra_low' || z < 0.55) {
+    const r = 4.4 * z;
+    const halfW = r * 0.85;
+    ctx.fillStyle = def.color;
+    ctx.fillRect(ix - halfW, iy - halfW * 0.85, halfW * 2, halfW * 1.6);
+    if (z >= 0.48 && fx.quality !== 'ultra_low') {
+      ctx.fillStyle = def.accentColor;
+      ctx.fillRect(ix - halfW * 0.55, iy - halfW * 0.5, halfW * 1.1, halfW * 0.55);
+    }
+    return;
+  }
+
+  if (typeof document !== 'undefined') {
+    const cacheZ = z > 1.55 ? 2.0 : 1.5;
+    const key = `${String(itemId)}|${fx.showShadows ? 1 : 0}|${cacheZ}`;
+    let entry = itemSpriteCache.get(key);
+    if (entry) {
+      itemSpriteCache.delete(key);
+      itemSpriteCache.set(key, entry);
+    } else {
+      const logicalW = 18;
+      const logicalH = 18;
+      const ax = 9 * cacheZ;
+      const ay = 10 * cacheZ;
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.ceil(logicalW * cacheZ);
+      canvas.height = Math.ceil(logicalH * cacheZ);
+      const sctx = canvas.getContext('2d');
+      if (sctx) {
+        drawBeltItemRaw(sctx, ax, ay, cacheZ, itemId, fx.showShadows);
+        entry = { canvas, anchorX: ax, anchorY: ay, cacheZ };
+        itemSpriteCache.set(key, entry);
+        if (itemSpriteCache.size > MAX_ITEM_SPRITES) {
+          const oldest = itemSpriteCache.keys().next().value;
+          if (oldest) itemSpriteCache.delete(oldest);
+        }
+      }
+    }
+    if (entry) {
+      const scale = z / entry.cacheZ;
+      ctx.drawImage(
+        entry.canvas,
+        ix - entry.anchorX * scale,
+        iy - entry.anchorY * scale,
+        entry.canvas.width * scale,
+        entry.canvas.height * scale
+      );
+      return;
+    }
+  }
+
+  drawBeltItemRaw(ctx, ix, iy, z, itemId, fx.showShadows);
+}
+
+const MAX_BELT_SPRITES = 280;
+const beltSpriteCache = new Map<string, CachedSpriteEntry>();
+
+const BELT_SPRITE_W = 128;
+const BELT_SPRITE_H = 96;
+const BELT_ANCHOR_X = 64;
+const BELT_ANCHOR_Y = 54;
+
+function blitCachedSprite(
+  ctx: CanvasRenderingContext2D,
+  entry: CachedSpriteEntry,
+  sx: number,
+  sy: number,
+  z: number
+): void {
+  const scale = z / entry.cacheZ;
+  ctx.drawImage(
+    entry.canvas,
+    sx - entry.anchorX * scale,
+    sy - entry.anchorY * scale,
+    entry.canvas.width * scale,
+    entry.canvas.height * scale
+  );
+}
+
+function getOrCreateBeltSprite(
+  key: string,
+  cacheZ: number,
+  drawFn: (sctx: CanvasRenderingContext2D, ax: number, ay: number, cz: number) => void
+): CachedSpriteEntry | null {
+  if (typeof document === 'undefined') return null;
+  let entry = beltSpriteCache.get(key);
+  if (entry) {
+    beltSpriteCache.delete(key);
+    beltSpriteCache.set(key, entry);
+    return entry;
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil(BELT_SPRITE_W * cacheZ);
+  canvas.height = Math.ceil(BELT_SPRITE_H * cacheZ);
+  const sctx = canvas.getContext('2d');
+  if (!sctx) return null;
+  const ax = BELT_ANCHOR_X * cacheZ;
+  const ay = BELT_ANCHOR_Y * cacheZ;
+  drawFn(sctx, ax, ay, cacheZ);
+  entry = { canvas, anchorX: ax, anchorY: ay, cacheZ };
+  beltSpriteCache.set(key, entry);
+  if (beltSpriteCache.size > MAX_BELT_SPRITES) {
+    const oldest = beltSpriteCache.keys().next().value;
+    if (oldest) beltSpriteCache.delete(oldest);
+  }
+  return entry;
+}
+
+function drawRampBaseRaw(
+  ctx: CanvasRenderingContext2D,
+  sx: number,
+  sy: number,
+  z: number,
+  dispDir: Direction,
+  isBridgeRamp: boolean,
+  rampDir: 'up' | 'down',
+  blocked: boolean,
+  showShadows: boolean
+): void {
+  const perpDir = ((dispDir + 1) % 4) as Direction;
+  const [fx0, fy0] = EDGE_MID_VEC[dispDir];
+  const [px0, py0] = EDGE_MID_VEC[perpDir];
+  const fx = fx0 * z;
+  const fy = fy0 * z;
+  const px = px0 * z;
+  const py = py0 * z;
+  const railHalfW = 0.56;
+  const trackHalfW = 0.40;
+  const lowLift = (isBridgeRamp ? 5.2 : -3.2) * z;
+  const highLift = (isBridgeRamp ? 13.5 : 5.2) * z;
+  const uStart = -0.96;
+  const uEnd = 0.96;
+  const liftAt = (u: number) => {
+    const t = (u - uStart) / (uEnd - uStart);
+    return rampDir === 'up' ? lowLift + (highLift - lowLift) * t : highLift + (lowLift - highLift) * t;
+  };
+  const ptRamp = (u: number, v: number, extraY = 0): [number, number] => [
+    sx + u * fx + v * px,
+    sy - liftAt(u) + u * fy + v * py + extraY,
+  ];
+
+  if (!isBridgeRamp) {
+    const subSide = rampDir === 'down' ? 1 : -1;
+    const [m0x, m0y] = [sx + subSide * 0.1 * fx - railHalfW * px, sy + 1 * z + subSide * 0.1 * fy - railHalfW * py];
+    const [m1x, m1y] = [sx + subSide * 1.0 * fx - railHalfW * px, sy + 1 * z + subSide * 1.0 * fy - railHalfW * py];
+    const [m2x, m2y] = [sx + subSide * 1.0 * fx + railHalfW * px, sy + 1 * z + subSide * 1.0 * fy + railHalfW * py];
+    const [m3x, m3y] = [sx + subSide * 0.1 * fx + railHalfW * px, sy + 1 * z + subSide * 0.1 * fy + railHalfW * py];
+    ctx.fillStyle = '#090C10';
+    ctx.beginPath();
+    ctx.moveTo(m0x, m0y);
+    ctx.lineTo(m1x, m1y);
+    ctx.lineTo(m2x, m2y);
+    ctx.lineTo(m3x, m3y);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    if (showShadows) {
+      ctx.fillStyle = 'rgba(8, 11, 15, 0.28)';
+      ctx.beginPath();
+      const [gs0x, gs0y] = [sx + uStart * fx - railHalfW * px, sy + 1.5 * z + uStart * fy - railHalfW * py];
+      const [gs1x, gs1y] = [sx + uEnd * fx - railHalfW * px, sy + 1.5 * z + uEnd * fy - railHalfW * py];
+      const [gs2x, gs2y] = [sx + uEnd * fx + railHalfW * px, sy + 1.5 * z + uEnd * fy + railHalfW * py];
+      const [gs3x, gs3y] = [sx + uStart * fx + railHalfW * px, sy + 1.5 * z + uStart * fy + railHalfW * py];
+      ctx.moveTo(gs0x, gs0y);
+      ctx.lineTo(gs1x, gs1y);
+      ctx.lineTo(gs2x, gs2y);
+      ctx.lineTo(gs3x, gs3y);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    const highU = rampDir === 'up' ? 0.72 : -0.72;
+    ctx.strokeStyle = '#2B333C';
+    ctx.lineWidth = Math.max(1.6, 2.3 * z);
+    ctx.beginPath();
+    for (const lv of [-railHalfW * 0.9, railHalfW * 0.9]) {
+      const [topX, topY] = ptRamp(highU, lv, 1.5 * z);
+      const botY = sy + highU * fy + lv * py + 1.5 * z;
+      ctx.moveTo(topX, topY);
+      ctx.lineTo(topX, botY);
+    }
+    ctx.stroke();
+  }
+
+  const skirtH = 3.0 * z;
+  for (const [vSide, col] of [
+    [railHalfW, '#2C343D'],
+    [-railHalfW, '#38424E'],
+  ] as const) {
+    const [ax, ay] = ptRamp(uStart, vSide);
+    const [bx, by] = ptRamp(uEnd, vSide);
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.moveTo(ax, ay);
+    ctx.lineTo(bx, by);
+    ctx.lineTo(bx, by + skirtH);
+    ctx.lineTo(ax, ay + skirtH);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  const drawSlopedRail = (vA: number, vB: number, topCol: string, edgeCol: string) => {
+    const [p0x, p0y] = ptRamp(uStart, vA);
+    const [p1x, p1y] = ptRamp(uEnd, vA);
+    const [p2x, p2y] = ptRamp(uEnd, vB);
+    const [p3x, p3y] = ptRamp(uStart, vB);
+    ctx.fillStyle = topCol;
+    ctx.beginPath();
+    ctx.moveTo(p0x, p0y);
+    ctx.lineTo(p1x, p1y);
+    ctx.lineTo(p2x, p2y);
+    ctx.lineTo(p3x, p3y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = edgeCol;
+    ctx.lineWidth = Math.max(0.8, 1 * z);
+    ctx.beginPath();
+    ctx.moveTo(p3x, p3y);
+    ctx.lineTo(p2x, p2y);
+    ctx.stroke();
+  };
+  drawSlopedRail(-trackHalfW, -railHalfW, '#5A6673', '#7E8C9A');
+  drawSlopedRail(trackHalfW, railHalfW, '#4B5662', '#262E37');
+
+  const [b0x, b0y] = ptRamp(uStart, -trackHalfW);
+  const [b1x, b1y] = ptRamp(uEnd, -trackHalfW);
+  const [b2x, b2y] = ptRamp(uEnd, trackHalfW);
+  const [b3x, b3y] = ptRamp(uStart, trackHalfW);
+  ctx.fillStyle = blocked ? '#5B2828' : '#1E232A';
+  ctx.beginPath();
+  ctx.moveTo(b0x, b0y);
+  ctx.lineTo(b1x, b1y);
+  ctx.lineTo(b2x, b2y);
+  ctx.lineTo(b3x, b3y);
+  ctx.closePath();
+  ctx.fill();
+
+  if (blocked) {
+    const [jlx, jly] = ptRamp(uEnd - 0.1, -trackHalfW * 0.9);
+    const [jrx, jry] = ptRamp(uEnd - 0.1, trackHalfW * 0.9);
+    ctx.strokeStyle = '#101419';
+    ctx.lineWidth = Math.max(3, 4.2 * z);
+    ctx.beginPath();
+    ctx.moveTo(jlx, jly);
+    ctx.lineTo(jrx, jry);
+    ctx.stroke();
+    ctx.strokeStyle = '#FF6B6B';
+    ctx.lineWidth = Math.max(1.6, 2.4 * z);
+    ctx.stroke();
+  }
+
+  if (isBridgeRamp) {
+    ctx.strokeStyle = '#86B88A';
+    ctx.lineWidth = Math.max(1.0, 1.4 * z);
+    ctx.beginPath();
+    for (const side of [-railHalfW, railHalfW]) {
+      const [g0x, g0y] = ptRamp(uStart, side, -3.5 * z);
+      const [g1x, g1y] = ptRamp(uEnd, side, -3.5 * z);
+      ctx.moveTo(g0x, g0y);
+      ctx.lineTo(g1x, g1y);
+    }
+    ctx.stroke();
+  }
+}
+
+function drawCurveBeltBaseRaw(
+  ctx: CanvasRenderingContext2D,
+  sx: number,
+  sy: number,
+  z: number,
+  dispDir: Direction,
+  cornerSide: -1 | 1,
+  endT: number,
+  steps: number,
+  isBridge: boolean,
+  isSubCutaway: boolean,
+  hasFwdConn: boolean,
+  blocked: boolean,
+  showShadows: boolean,
+  withLegs: boolean,
+  withRivets: boolean
+): void {
+  const perpDir = ((dispDir + 1) % 4) as Direction;
+  const [fx0, fy0] = EDGE_MID_VEC[dispDir];
+  const [px0, py0] = EDGE_MID_VEC[perpDir];
+  const fx = fx0 * z;
+  const fy = fy0 * z;
+  const px = px0 * z;
+  const py = py0 * z;
+  const railHalfW = 0.56;
+  const trackHalfW = 0.40;
+  const deckLift = isBridge ? 13.5 * z : isSubCutaway ? -2.0 * z : 5.2 * z;
+  const dyDeck = sy - deckLift;
+
+  const railLeftTop = isSubCutaway ? '#476882' : '#5A6673';
+  const railLeftEdge = isSubCutaway ? '#7DA4C4' : '#7E8C9A';
+  const railRightTop = isSubCutaway ? '#365066' : '#4B5662';
+  const railRightEdge = isSubCutaway ? '#5882A3' : '#262E37';
+
+  const arcPt = (t: number, r: number, extraY = 0): [number, number] => {
+    const ang = t * (Math.PI / 2);
+    const u = 1 - r * Math.cos(ang);
+    const v = cornerSide * (1 - r * Math.sin(ang));
+    return [sx + u * fx + v * px, dyDeck + u * fy + v * py + extraY];
+  };
+
+  const traceArcBand = (rA: number, rB: number, extraY = 0) => {
+    ctx.beginPath();
+    for (let s = 0; s <= steps; s++) {
+      const t = (s / steps) * endT;
+      const [x, y] = arcPt(t, rA, extraY);
+      if (s === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    for (let s = steps; s >= 0; s--) {
+      const t = (s / steps) * endT;
+      const [x, y] = arcPt(t, rB, extraY);
+      ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+  };
+
+  if (!isSubCutaway) {
+    if (showShadows) {
+      ctx.fillStyle = 'rgba(8, 11, 15, 0.28)';
+      traceArcBand(1 - railHalfW, 1 + railHalfW, deckLift + 1.5 * z);
+      ctx.fill();
+    }
+
+    if (withLegs) {
+      const legTs = [0.24, endT * 0.76];
+      for (const lt of legTs) {
+        const [inTopX, inTopY] = arcPt(lt, 1 - railHalfW * 0.92, 1.5 * z);
+        const [outTopX, outTopY] = arcPt(lt, 1 + railHalfW * 0.92, 1.5 * z);
+        const inBotY = inTopY + deckLift - 1 * z;
+        const outBotY = outTopY + deckLift - 1 * z;
+
+        for (const [topX, topY, botY] of [
+          [inTopX, inTopY, inBotY],
+          [outTopX, outTopY, outBotY],
+        ] as const) {
+          ctx.strokeStyle = isBridge ? '#2B333C' : '#252C34';
+          ctx.lineWidth = Math.max(1.4, (isBridge ? 2.4 : 2.2) * z);
+          ctx.beginPath();
+          ctx.moveTo(topX, topY);
+          ctx.lineTo(topX, botY);
+          ctx.stroke();
+          ctx.fillStyle = '#3C4652';
+          ctx.fillRect(topX - 1.4 * z, botY - 0.8 * z, 2.8 * z, 1.4 * z);
+        }
+
+        if (isBridge) {
+          ctx.strokeStyle = '#2B333C';
+          ctx.lineWidth = Math.max(1.1, 1.6 * z);
+          ctx.beginPath();
+          ctx.moveTo(inTopX, inTopY + 2 * z);
+          ctx.lineTo(outTopX, outBotY - 1 * z);
+          ctx.moveTo(outTopX, outTopY + 2 * z);
+          ctx.lineTo(inTopX, inBotY - 1 * z);
+          ctx.stroke();
+        }
+      }
+    }
+
+    const skirtH = 3.2 * z;
+    const skirtQuads: Array<{
+      midY: number;
+      ax: number;
+      ay: number;
+      bx: number;
+      by: number;
+      col: string;
+    }> = [];
+    for (const rEdge of [1 + railHalfW, 1 - railHalfW]) {
+      for (let s = 0; s < steps; s++) {
+        const t0 = (s / steps) * endT;
+        const t1 = ((s + 1) / steps) * endT;
+        const tMid = (t0 + t1) * 0.5;
+        const [ax, ay] = arcPt(t0, rEdge);
+        const [bx, by] = arcPt(t1, rEdge);
+        const [, edgeMidY] = arcPt(tMid, rEdge);
+        const [, centerMidY] = arcPt(tMid, 1.0);
+        if (edgeMidY >= centerMidY - 0.1 * z) {
+          skirtQuads.push({
+            midY: edgeMidY,
+            ax,
+            ay,
+            bx,
+            by,
+            col: (bx - ax) * (by - ay) >= 0 ? '#2C343D' : '#38424E',
+          });
+        }
+      }
+    }
+    skirtQuads.sort((q1, q2) => q1.midY - q2.midY);
+    for (const q of skirtQuads) {
+      ctx.fillStyle = q.col;
+      ctx.beginPath();
+      ctx.moveTo(q.ax, q.ay);
+      ctx.lineTo(q.bx, q.by);
+      ctx.lineTo(q.bx, q.by + skirtH);
+      ctx.lineTo(q.ax, q.ay + skirtH);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  const drawCurvedRail = (
+    rA: number,
+    rB: number,
+    rOuterEdge: number,
+    topCol: string,
+    edgeCol: string
+  ) => {
+    ctx.fillStyle = topCol;
+    traceArcBand(rA, rB);
+    ctx.fill();
+
+    ctx.strokeStyle = edgeCol;
+    ctx.lineWidth = Math.max(0.8, 1 * z);
+    ctx.beginPath();
+    for (let s = 0; s <= steps; s++) {
+      const [x, y] = arcPt((s / steps) * endT, rOuterEdge);
+      if (s === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+
+    if (withRivets && !isSubCutaway) {
+      ctx.fillStyle = '#9AA7B4';
+      const rMid = (rA + rB) * 0.5;
+      ctx.beginPath();
+      for (const rt of [0.22 * endT, 0.5 * endT, 0.78 * endT]) {
+        const [rx, ry] = arcPt(rt, rMid);
+        ctx.moveTo(rx + 0.8 * z, ry);
+        ctx.arc(rx, ry, 0.8 * z, 0, Math.PI * 2);
+      }
+      ctx.fill();
+    }
+  };
+  const vNegIsInner = cornerSide === -1;
+  drawCurvedRail(
+    1 + trackHalfW,
+    1 + railHalfW,
+    1 + railHalfW,
+    vNegIsInner ? railRightTop : railLeftTop,
+    vNegIsInner ? railRightEdge : railLeftEdge
+  );
+  drawCurvedRail(
+    1 - railHalfW,
+    1 - trackHalfW,
+    1 - railHalfW,
+    vNegIsInner ? railLeftTop : railRightTop,
+    vNegIsInner ? railLeftEdge : railRightEdge
+  );
+
+  ctx.fillStyle = blocked ? '#5B2828' : isSubCutaway ? '#131E29' : '#1E232A';
+  traceArcBand(1 - trackHalfW, 1 + trackHalfW);
+  ctx.fill();
+
+  ctx.strokeStyle = blocked
+    ? '#E85D5D'
+    : isSubCutaway
+    ? 'rgba(125, 164, 196, 0.55)'
+    : 'rgba(10, 14, 18, 0.65)';
+  ctx.lineWidth = Math.max(0.9, 1.1 * z);
+  for (const rEdge of [1 - trackHalfW, 1 + trackHalfW]) {
+    ctx.beginPath();
+    for (let s = 0; s <= steps; s++) {
+      const [x, y] = arcPt((s / steps) * endT, rEdge);
+      if (s === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+
+  if (blocked) {
+    const [jlx, jly] = arcPt(Math.max(0.1, endT - 0.06), 1 - trackHalfW * 0.92);
+    const [jrx, jry] = arcPt(Math.max(0.1, endT - 0.06), 1 + trackHalfW * 0.92);
+    ctx.strokeStyle = '#101419';
+    ctx.lineWidth = Math.max(3, 4.2 * z);
+    ctx.beginPath();
+    ctx.moveTo(jlx, jly);
+    ctx.lineTo(jrx, jry);
+    ctx.stroke();
+    ctx.strokeStyle = '#FF6B6B';
+    ctx.lineWidth = Math.max(1.6, 2.4 * z);
+    ctx.stroke();
+  }
+
+  if (!hasFwdConn) {
+    const [rlx, rly] = arcPt(endT, 1 - trackHalfW);
+    const [rrx, rry] = arcPt(endT, 1 + trackHalfW);
+    ctx.strokeStyle = '#6A7785';
+    ctx.lineWidth = Math.max(2, 3.2 * z);
+    ctx.beginPath();
+    ctx.moveTo(rlx, rly);
+    ctx.lineTo(rrx, rry);
+    ctx.stroke();
+    const [blx, bly] = arcPt(endT, 1 - railHalfW * 0.96);
+    const [brx, bry] = arcPt(endT, 1 + railHalfW * 0.96);
+    ctx.fillStyle = '#C49A57';
+    ctx.beginPath();
+    ctx.arc(blx, bly, 1.3 * z, 0, Math.PI * 2);
+    ctx.arc(brx, bry, 1.3 * z, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  if (isBridge) {
+    ctx.strokeStyle = '#86B88A';
+    ctx.lineWidth = Math.max(1.0, 1.4 * z);
+    for (const rRail of [1 - railHalfW, 1 + railHalfW]) {
+      ctx.beginPath();
+      for (let s = 0; s <= steps; s++) {
+        const [gx, gy] = arcPt((s / steps) * endT, rRail, -4 * z);
+        if (s === 0) ctx.moveTo(gx, gy);
+        else ctx.lineTo(gx, gy);
+      }
+      ctx.stroke();
+      ctx.beginPath();
+      for (const postT of [0.06, 0.5 * endT, Math.max(0.1, endT - 0.06)]) {
+        const [bx, by] = arcPt(postT, rRail, 0);
+        const [tx, ty] = arcPt(postT, rRail, -4 * z);
+        ctx.moveTo(bx, by);
+        ctx.lineTo(tx, ty);
+      }
+      ctx.stroke();
+    }
+  }
+}
+
+function drawStraightBeltBaseRaw(
+  ctx: CanvasRenderingContext2D,
+  sx: number,
+  sy: number,
+  z: number,
+  dispDir: Direction,
+  isBridge: boolean,
+  isSubCutaway: boolean,
+  isBoxJunction: boolean,
+  hasFwdConn: boolean,
+  hasBackConn: boolean,
+  leftSpan: number,
+  rightSpan: number,
+  blocked: boolean,
+  showShadows: boolean,
+  withSkirts: boolean,
+  withLegs: boolean,
+  withRivets: boolean
+): void {
+  const perpDir = ((dispDir + 1) % 4) as Direction;
+  const [fx0, fy0] = EDGE_MID_VEC[dispDir];
+  const [px0, py0] = EDGE_MID_VEC[perpDir];
+  const fx = fx0 * z;
+  const fy = fy0 * z;
+  const px = px0 * z;
+  const py = py0 * z;
+  const railHalfW = 0.56;
+  const trackHalfW = 0.40;
+  const deckLift = isBridge ? 13.5 * z : isSubCutaway ? -2.0 * z : 5.2 * z;
+  const dyDeck = sy - deckLift;
+  const startLen = hasBackConn ? -1.0 : isBoxJunction ? -0.76 : -0.84;
+  const endLen = hasFwdConn ? 1.0 : isBoxJunction ? 0.76 : 0.84;
+
+  const pt = (u: number, v: number, extraY = 0): [number, number] => [
+    sx + u * fx + v * px,
+    dyDeck + u * fy + v * py + extraY,
+  ];
+
+  const railLeftTop = isSubCutaway ? '#476882' : '#5A6673';
+  const railLeftEdge = isSubCutaway ? '#7DA4C4' : '#7E8C9A';
+  const railRightTop = isSubCutaway ? '#365066' : '#4B5662';
+  const railRightEdge = isSubCutaway ? '#5882A3' : '#262E37';
+
+  if (!isSubCutaway) {
+    if (showShadows) {
+      ctx.fillStyle = 'rgba(8, 11, 15, 0.28)';
+      ctx.beginPath();
+      const [gs0x, gs0y] = [sx + startLen * fx - railHalfW * px, sy + 1.5 * z + startLen * fy - railHalfW * py];
+      const [gs1x, gs1y] = [sx + endLen * fx - railHalfW * px, sy + 1.5 * z + endLen * fy - railHalfW * py];
+      const [gs2x, gs2y] = [sx + endLen * fx + railHalfW * px, sy + 1.5 * z + endLen * fy + railHalfW * py];
+      const [gs3x, gs3y] = [sx + startLen * fx + railHalfW * px, sy + 1.5 * z + startLen * fy + railHalfW * py];
+      ctx.moveTo(gs0x, gs0y);
+      ctx.lineTo(gs1x, gs1y);
+      ctx.lineTo(gs2x, gs2y);
+      ctx.lineTo(gs3x, gs3y);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    if (withLegs) {
+      const legAnchors: [number, number][] = [
+        [startLen * 0.72, -railHalfW * 0.92],
+        [startLen * 0.72, railHalfW * 0.92],
+        [endLen * 0.72, -railHalfW * 0.92],
+        [endLen * 0.72, railHalfW * 0.92],
+      ];
+      ctx.strokeStyle = '#252C34';
+      ctx.lineWidth = Math.max(1.4, 2.2 * z);
+      ctx.beginPath();
+      for (const [lu, lv] of legAnchors) {
+        const [topX, topY] = pt(lu, lv, 1.5 * z);
+        const botY = topY + deckLift - 1 * z;
+        ctx.moveTo(topX, topY);
+        ctx.lineTo(topX, botY);
+      }
+      ctx.stroke();
+
+      ctx.fillStyle = '#3C4652';
+      for (const [lu, lv] of legAnchors) {
+        const [topX, topY] = pt(lu, lv, 1.5 * z);
+        const botY = topY + deckLift - 1 * z;
+        ctx.fillRect(topX - 1.4 * z, botY - 0.8 * z, 2.8 * z, 1.4 * z);
+      }
+    }
+  }
+
+  const drawPerpBranchStatic = (sideSign: -1 | 1, span: number) => {
+    const u0 = -trackHalfW;
+    const u1 = trackHalfW;
+    const uR0 = -railHalfW;
+    const uR1 = railHalfW;
+    const vInner = sideSign * 0.25;
+    const vOuter = sideSign * span;
+
+    for (const [ra, rb, col] of [
+      [uR0, u0, isSubCutaway ? '#476882' : '#5A6673'],
+      [u1, uR1, isSubCutaway ? '#365066' : '#4B5662'],
+    ] as const) {
+      const [r0x, r0y] = pt(ra, vInner);
+      const [r1x, r1y] = pt(ra, vOuter);
+      const [r2x, r2y] = pt(rb, vOuter);
+      const [r3x, r3y] = pt(rb, vInner);
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.moveTo(r0x, r0y);
+      ctx.lineTo(r1x, r1y);
+      ctx.lineTo(r2x, r2y);
+      ctx.lineTo(r3x, r3y);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    const [b0x, b0y] = pt(u0, vOuter);
+    const [b1x, b1y] = pt(u1, vOuter);
+    const [b2x, b2y] = pt(u1, vInner);
+    const [b3x, b3y] = pt(u0, vInner);
+    ctx.fillStyle = blocked ? '#5B2828' : isSubCutaway ? '#131E29' : '#1E232A';
+    ctx.beginPath();
+    ctx.moveTo(b0x, b0y);
+    ctx.lineTo(b1x, b1y);
+    ctx.lineTo(b2x, b2y);
+    ctx.lineTo(b3x, b3y);
+    ctx.closePath();
+    ctx.fill();
+  };
+
+  if (leftSpan > 0) drawPerpBranchStatic(-1, leftSpan);
+  if (rightSpan > 0) drawPerpBranchStatic(1, rightSpan);
+
+  if (!isSubCutaway && withSkirts) {
+    const skirtH = 3.2 * z;
+    const drawSkirtQuad = (u0: number, v0: number, u1: number, v1: number, col: string) => {
+      const [ax, ay] = pt(u0, v0);
+      const [bx, by] = pt(u1, v1);
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
+      ctx.lineTo(bx, by + skirtH);
+      ctx.lineTo(ax, ay + skirtH);
+      ctx.closePath();
+      ctx.fill();
+    };
+    if (fy + py > 0 || py > 0) drawSkirtQuad(startLen, railHalfW, endLen, railHalfW, '#2C343D');
+    if (fy - py > 0 || -py > 0) drawSkirtQuad(startLen, -railHalfW, endLen, -railHalfW, '#38424E');
+    if (!hasFwdConn && fy > 0) drawSkirtQuad(endLen, -railHalfW, endLen, railHalfW, '#252C34');
+    if (!hasBackConn && fy < 0) drawSkirtQuad(startLen, -railHalfW, startLen, railHalfW, '#252C34');
+  }
+
+  const drawRail = (vInner: number, vOuter: number, topCol: string, edgeCol: string) => {
+    const [p0x, p0y] = pt(startLen, vInner);
+    const [p1x, p1y] = pt(endLen, vInner);
+    const [p2x, p2y] = pt(endLen, vOuter);
+    const [p3x, p3y] = pt(startLen, vOuter);
+    ctx.fillStyle = topCol;
+    ctx.beginPath();
+    ctx.moveTo(p0x, p0y);
+    ctx.lineTo(p1x, p1y);
+    ctx.lineTo(p2x, p2y);
+    ctx.lineTo(p3x, p3y);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = edgeCol;
+    ctx.lineWidth = Math.max(0.8, 1 * z);
+    ctx.beginPath();
+    ctx.moveTo(p3x, p3y);
+    ctx.lineTo(p2x, p2y);
+    ctx.stroke();
+
+    if (withRivets && !isSubCutaway) {
+      ctx.fillStyle = '#9AA7B4';
+      const vMid = (vInner + vOuter) * 0.5;
+      ctx.beginPath();
+      for (const ru of [-0.55, 0, 0.55]) {
+        if (ru < startLen + 0.1 || ru > endLen - 0.1) continue;
+        const [rx, ry] = pt(ru, vMid);
+        ctx.moveTo(rx + 0.8 * z, ry);
+        ctx.arc(rx, ry, 0.8 * z, 0, Math.PI * 2);
+      }
+      ctx.fill();
+    }
+  };
+  drawRail(-trackHalfW, -railHalfW, railLeftTop, railLeftEdge);
+  drawRail(trackHalfW, railHalfW, railRightTop, railRightEdge);
+
+  const [t0x, t0y] = pt(startLen, -trackHalfW);
+  const [t1x, t1y] = pt(endLen, -trackHalfW);
+  const [t2x, t2y] = pt(endLen, trackHalfW);
+  const [t3x, t3y] = pt(startLen, trackHalfW);
+  ctx.fillStyle = blocked ? '#5B2828' : isSubCutaway ? '#131E29' : '#1E232A';
+  ctx.beginPath();
+  ctx.moveTo(t0x, t0y);
+  ctx.lineTo(t1x, t1y);
+  ctx.lineTo(t2x, t2y);
+  ctx.lineTo(t3x, t3y);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = blocked
+    ? '#E85D5D'
+    : isSubCutaway
+    ? 'rgba(125, 164, 196, 0.55)'
+    : 'rgba(10, 14, 18, 0.65)';
+  ctx.lineWidth = Math.max(0.9, 1.1 * z);
+  ctx.beginPath();
+  ctx.moveTo(t0x, t0y);
+  ctx.lineTo(t1x, t1y);
+  ctx.moveTo(t3x, t3y);
+  ctx.lineTo(t2x, t2y);
+  ctx.stroke();
+
+  if (blocked) {
+    const [jlx, jly] = pt(endLen - 0.08, -trackHalfW * 0.9);
+    const [jrx, jry] = pt(endLen - 0.08, trackHalfW * 0.9);
+    ctx.strokeStyle = '#101419';
+    ctx.lineWidth = Math.max(3, 4.2 * z);
+    ctx.beginPath();
+    ctx.moveTo(jlx, jly);
+    ctx.lineTo(jrx, jry);
+    ctx.stroke();
+    ctx.strokeStyle = '#FF6B6B';
+    ctx.lineWidth = Math.max(1.6, 2.4 * z);
+    ctx.stroke();
+  }
+
+  const drawEndRoller = (uPos: number) => {
+    const [rlx, rly] = pt(uPos, -trackHalfW);
+    const [rrx, rry] = pt(uPos, trackHalfW);
+    ctx.strokeStyle = '#6A7785';
+    ctx.lineWidth = Math.max(2, 3.2 * z);
+    ctx.beginPath();
+    ctx.moveTo(rlx, rly);
+    ctx.lineTo(rrx, rry);
+    ctx.stroke();
+    const [blx, bly] = pt(uPos, -railHalfW * 0.96);
+    const [brx, bry] = pt(uPos, railHalfW * 0.96);
+    ctx.fillStyle = '#C49A57';
+    ctx.beginPath();
+    ctx.arc(blx, bly, 1.3 * z, 0, Math.PI * 2);
+    ctx.arc(brx, bry, 1.3 * z, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  if (!hasBackConn && !isBoxJunction) drawEndRoller(startLen);
+  if (!hasFwdConn && !isBoxJunction) drawEndRoller(endLen);
+
+  if (isBridge) {
+    ctx.strokeStyle = '#2B333C';
+    ctx.lineWidth = Math.max(1.8, 2.5 * z);
+    ctx.beginPath();
+    ctx.moveTo(sx - 13 * z, dyDeck + 2 * z);
+    ctx.lineTo(sx - 13 * z, sy);
+    ctx.moveTo(sx + 13 * z, dyDeck + 2 * z);
+    ctx.lineTo(sx + 13 * z, sy);
+    ctx.moveTo(sx - 13 * z, dyDeck + 4 * z);
+    ctx.lineTo(sx + 13 * z, sy - 1 * z);
+    ctx.moveTo(sx + 13 * z, dyDeck + 4 * z);
+    ctx.lineTo(sx - 13 * z, sy - 1 * z);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#86B88A';
+    ctx.lineWidth = Math.max(1.0, 1.4 * z);
+    ctx.beginPath();
+    const [p0x, p0y] = pt(-1.0, -railHalfW, -4 * z);
+    const [p1x, p1y] = pt(1.0, -railHalfW, -4 * z);
+    const [q0x, q0y] = pt(-1.0, railHalfW, -4 * z);
+    const [q1x, q1y] = pt(1.0, railHalfW, -4 * z);
+    ctx.moveTo(p0x, p0y);
+    ctx.lineTo(p1x, p1y);
+    ctx.moveTo(q0x, q0y);
+    ctx.lineTo(q1x, q1y);
+    ctx.stroke();
+  }
+}
+
+function drawBoxJunctionHousingRaw(
+  ctx: CanvasRenderingContext2D,
+  sx: number,
+  sy: number,
+  z: number,
+  dispDir: Direction,
+  isSplitterOrFilter: boolean,
+  hasFwdConn: boolean,
+  hasBackConn: boolean,
+  leftConn: boolean,
+  rightConn: boolean,
+  blocked: boolean,
+  filterItemColor: string | null,
+  withCornerBolts: boolean
+): void {
+  const perpDir = ((dispDir + 1) % 4) as Direction;
+  const [fx0, fy0] = EDGE_MID_VEC[dispDir];
+  const [px0, py0] = EDGE_MID_VEC[perpDir];
+  const fx = fx0 * z;
+  const fy = fy0 * z;
+  const px = px0 * z;
+  const py = py0 * z;
+  const railHalfW = 0.56;
+  const trackHalfW = 0.40;
+  const boxSize = 0.78;
+  const boxH = 14;
+  const boxBaseY = sy + 1.0 * z;
+  const S = 0.86 * boxSize;
+  const ptBox = (u: number, v: number, liftPx: number): [number, number] => [
+    sx + u * fx + v * px,
+    boxBaseY - liftPx * z + u * fy + v * py,
+  ];
+
+  type FaceSpec = { axis: 'u' | 'v'; sign: -1 | 1; screenX: number; screenY: number };
+  const faces: FaceSpec[] = [
+    { axis: 'u', sign: 1, screenX: fx, screenY: fy },
+    { axis: 'u', sign: -1, screenX: -fx, screenY: -fy },
+    { axis: 'v', sign: -1, screenX: -px, screenY: -py },
+    { axis: 'v', sign: 1, screenX: px, screenY: py },
+  ];
+
+  const facePt = (f: FaceSpec, depthOffset: number, tang: number, liftPx: number): [number, number] => {
+    const n = f.sign * (S + depthOffset);
+    return f.axis === 'u' ? ptBox(n, tang, liftPx) : ptBox(tang, n, liftPx);
+  };
+
+  const drawQuad = (pts: [number, number][], fill: string, stroke?: string) => {
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.closePath();
+    ctx.fill();
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = Math.max(0.7, 0.95 * z);
+      ctx.stroke();
+    }
+  };
+
+  const drawBackPortal = (f: FaceSpec) => {
+    const out = 0.11;
+    const tOuter = 0.56;
+    const tInner = 0.42;
+    const topH = 10.6;
+    const wallTopCol = '#8E9AA7';
+    const wallCol = f.screenX < 0 ? '#798593' : '#65717F';
+
+    drawQuad(
+      [
+        facePt(f, 0, -tOuter, topH),
+        facePt(f, out, -tOuter, topH),
+        facePt(f, out, tOuter, topH),
+        facePt(f, 0, tOuter, topH),
+      ],
+      wallTopCol,
+      '#141920'
+    );
+    drawQuad(
+      [
+        facePt(f, out, -tOuter, topH),
+        facePt(f, out, -tOuter, 0),
+        facePt(f, out, -tInner, 0),
+        facePt(f, out, -tInner, topH),
+      ],
+      wallCol,
+      '#141920'
+    );
+    drawQuad(
+      [
+        facePt(f, out, tInner, topH),
+        facePt(f, out, tInner, 0),
+        facePt(f, out, tOuter, 0),
+        facePt(f, out, tOuter, topH),
+      ],
+      wallCol,
+      '#141920'
+    );
+  };
+
+  const isPortConnected = (f: FaceSpec): boolean => {
+    if (f.axis === 'u') return f.sign === 1 ? hasFwdConn : hasBackConn;
+    return f.sign === -1 ? leftConn : rightConn;
+  };
+
+  const drawFrontPortal = (f: FaceSpec) => {
+    const out = 0.12;
+    const tOuter = 0.56;
+    const tInner = 0.41;
+    const holeH = 9.2;
+    const lintelH = 11.0;
+    const isLeftWall = f.screenX < 0;
+    const frameFace = isLeftWall ? '#8592A0' : '#6D7A88';
+    const frameSide = isLeftWall ? '#63707E' : '#4E5A68';
+    const frameTop = '#9AA6B3';
+
+    drawQuad(
+      [
+        facePt(f, 0.005, -tInner, holeH),
+        facePt(f, 0.005, tInner, holeH),
+        facePt(f, 0.005, tInner, 1.8),
+        facePt(f, 0.005, -tInner, 1.8),
+      ],
+      '#090C11'
+    );
+
+    const portExt = isPortConnected(f) ? 0.28 : 0.09;
+    const beltLift = 6.2;
+    drawQuad(
+      [
+        facePt(f, 0.0, -trackHalfW, beltLift),
+        facePt(f, portExt, -trackHalfW, beltLift),
+        facePt(f, portExt, trackHalfW, beltLift),
+        facePt(f, 0.0, trackHalfW, beltLift),
+      ],
+      blocked ? '#5B2828' : '#1E232A'
+    );
+    drawQuad(
+      [
+        facePt(f, 0.0, -railHalfW, beltLift),
+        facePt(f, portExt, -railHalfW, beltLift),
+        facePt(f, portExt, -trackHalfW, beltLift),
+        facePt(f, 0.0, -trackHalfW, beltLift),
+      ],
+      '#5A6673'
+    );
+    drawQuad(
+      [
+        facePt(f, 0.0, trackHalfW, beltLift),
+        facePt(f, portExt, trackHalfW, beltLift),
+        facePt(f, portExt, railHalfW, beltLift),
+        facePt(f, 0.0, railHalfW, beltLift),
+      ],
+      '#4B5662'
+    );
+
+    for (const sideSign of [-1, 1] as const) {
+      const tEdge = sideSign * tOuter;
+      drawQuad(
+        [
+          facePt(f, 0, tEdge, lintelH),
+          facePt(f, out, tEdge, lintelH),
+          facePt(f, out, tEdge, 0.2),
+          facePt(f, 0, tEdge, 0.2),
+        ],
+        frameSide,
+        '#141920'
+      );
+    }
+
+    drawQuad(
+      [
+        facePt(f, 0, -tOuter, lintelH),
+        facePt(f, out, -tOuter, lintelH),
+        facePt(f, out, tOuter, lintelH),
+        facePt(f, 0, tOuter, lintelH),
+      ],
+      frameTop,
+      '#141920'
+    );
+
+    ctx.fillStyle = frameFace;
+    ctx.beginPath();
+    const [p0x, p0y] = facePt(f, out, -tOuter, 0.2);
+    const [p1x, p1y] = facePt(f, out, -tOuter, lintelH);
+    const [p2x, p2y] = facePt(f, out, tOuter, lintelH);
+    const [p3x, p3y] = facePt(f, out, tOuter, 0.2);
+    const [p4x, p4y] = facePt(f, out, tInner, 0.2);
+    const [p5x, p5y] = facePt(f, out, tInner, holeH);
+    const [p6x, p6y] = facePt(f, out, -tInner, holeH);
+    const [p7x, p7y] = facePt(f, out, -tInner, 0.2);
+    ctx.moveTo(p0x, p0y);
+    ctx.lineTo(p1x, p1y);
+    ctx.lineTo(p2x, p2y);
+    ctx.lineTo(p3x, p3y);
+    ctx.lineTo(p4x, p4y);
+    ctx.lineTo(p5x, p5y);
+    ctx.lineTo(p6x, p6y);
+    ctx.lineTo(p7x, p7y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#141920';
+    ctx.lineWidth = Math.max(0.8, 1.0 * z);
+    ctx.stroke();
+  };
+
+  for (const f of faces) {
+    if (f.screenY <= 0) drawBackPortal(f);
+  }
+
+  drawIsoBoxTextured(ctx, {
+    cx: sx,
+    cy: boxBaseY,
+    wTiles: boxSize,
+    hTiles: boxSize,
+    heightPx: boxH,
+    z,
+    topCol: '#1E252F',
+    leftCol: '#293D54',
+    rightCol: '#1D2C3E',
+    texture: 'metal',
+    outline: '#11161D',
+    noShadow: false,
+  });
+
+  for (const f of faces) {
+    if (f.screenY > 0) {
+      drawQuad(
+        [
+          facePt(f, 0.01, -S, boxH),
+          facePt(f, 0.01, S, boxH),
+          facePt(f, 0.01, S, boxH - 2.3),
+          facePt(f, 0.01, -S, boxH - 2.3),
+        ],
+        f.screenX < 0 ? '#192029' : '#141A22'
+      );
+    }
+  }
+
+  for (const f of faces) {
+    if (f.screenY > 0) drawFrontPortal(f);
+  }
+
+  const cornerSigns: [-1 | 1, -1 | 1][] = [
+    [-1, -1],
+    [1, -1],
+    [1, 1],
+    [-1, 1],
+  ];
+  for (const [su, sv] of cornerSigns) {
+    const cIn = S - 0.14;
+    const cOut = S + 0.04;
+    drawQuad(
+      [
+        ptBox(su * cIn, sv * cIn, boxH + 0.6),
+        ptBox(su * cOut, sv * cIn, boxH + 0.6),
+        ptBox(su * cOut, sv * cOut, boxH + 0.6),
+        ptBox(su * cIn, sv * cOut, boxH + 0.6),
+      ],
+      '#28323E',
+      '#465566'
+    );
+    if (withCornerBolts) {
+      const [bx, by] = ptBox(su * (S - 0.05), sv * (S - 0.05), boxH + 0.7);
+      ctx.fillStyle = '#86B88A';
+      ctx.beginPath();
+      ctx.arc(bx, by, 0.9 * z, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  const frameS = 0.45;
+  drawQuad(
+    [
+      ptBox(-frameS, -frameS, boxH + 0.2),
+      ptBox(frameS, -frameS, boxH + 0.2),
+      ptBox(frameS, frameS, boxH + 0.2),
+      ptBox(-frameS, frameS, boxH + 0.2),
+    ],
+    '#151B22',
+    '#8D9AA8'
+  );
+
+  const arrowCol = '#DCE3EA';
+  const drawArrowPoly = (pts: [number, number][], fill = arrowCol) => {
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    const [x0, y0] = ptBox(pts[0][0], pts[0][1], boxH + 0.35);
+    ctx.moveTo(x0, y0);
+    for (let i = 1; i < pts.length; i++) {
+      const [xi, yi] = ptBox(pts[i][0], pts[i][1], boxH + 0.35);
+      ctx.lineTo(xi, yi);
+    }
+    ctx.closePath();
+    ctx.fill();
+  };
+
+  if (isSplitterOrFilter) {
+    drawArrowPoly([
+      [-0.36, -0.05],
+      [0.05, -0.05],
+      [0.05, 0.05],
+      [-0.36, 0.05],
+    ]);
+    drawArrowPoly([
+      [-0.05, -0.22],
+      [0.05, -0.22],
+      [0.05, 0.22],
+      [-0.05, 0.22],
+    ]);
+    drawArrowPoly([
+      [0.02, -0.05],
+      [0.17, -0.05],
+      [0.17, -0.14],
+      [0.37, 0],
+      [0.17, 0.14],
+      [0.17, 0.05],
+      [0.02, 0.05],
+    ]);
+    drawArrowPoly([
+      [-0.05, -0.17],
+      [-0.14, -0.17],
+      [0, -0.37],
+      [0.14, -0.17],
+      [0.05, -0.17],
+    ]);
+    drawArrowPoly([
+      [-0.05, 0.17],
+      [-0.14, 0.17],
+      [0, 0.37],
+      [0.14, 0.17],
+      [0.05, 0.17],
+    ]);
+
+    if (filterItemColor) {
+      const [fxCenter, fyCenter] = ptBox(0, 0, boxH + 0.5);
+      ctx.fillStyle = filterItemColor;
+      ctx.beginPath();
+      ctx.arc(fxCenter, fyCenter, 2.0 * z, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#151B22';
+      ctx.lineWidth = Math.max(0.7, 0.9 * z);
+      ctx.stroke();
+    }
+  } else {
+    drawArrowPoly([
+      [-0.37, -0.05],
+      [-0.02, -0.05],
+      [-0.02, 0.05],
+      [-0.37, 0.05],
+    ]);
+    drawArrowPoly([
+      [-0.18, -0.37],
+      [-0.09, -0.37],
+      [-0.09, 0.0],
+      [-0.18, 0.0],
+    ]);
+    drawArrowPoly([
+      [-0.18, 0.0],
+      [-0.09, 0.0],
+      [-0.09, 0.37],
+      [-0.18, 0.37],
+    ]);
+    drawArrowPoly([
+      [-0.12, -0.08],
+      [0.05, -0.08],
+      [0.05, -0.25],
+      [0.38, 0],
+      [0.05, 0.25],
+      [0.05, 0.08],
+      [-0.12, 0.08],
+    ]);
+  }
+}
+
 function drawConveyorTile(
   ctx: CanvasRenderingContext2D,
   sx: number,
@@ -1861,7 +3054,6 @@ function drawConveyorTile(
   const isBridgeRamp = b.defId === 'bridge_ramp';
   const isUndergroundRamp = b.defId === 'underground_ramp';
   const isSplitterOrFilter = b.defId === 'splitter' || b.defId === 'filter_belt';
-  const isMerger = b.defId === 'merger';
 
   const fixedCurveSide: -1 | 1 | 0 =
     b.defId === 'conveyor_belt_ltr'
@@ -1890,12 +3082,10 @@ function drawConveyorTile(
   const trackHalfW = 0.40;
   const blocked = b.status === 'blocked' && showBottlenecks;
   const beltSpeed = BUILDINGS[b.defId]?.beltSpeed || 2.3;
-  const scrollPhase = blocked || !fxCfg.showAnimatedMachinery ? 0 : (timeSec * beltSpeed * 0.85) % 1;
-  const cleatCount = z < 0.58 || fxCfg.quality === 'ultra_low' ? 2 : 4;
+  const scrollPhase = blocked || !fxCfg.showAnimatedMachinery ? 0 : (timeSec * beltSpeed * 0.85) % 2;
+  const cleatStep = z < 0.58 || fxCfg.quality === 'ultra_low' ? 2 : 1;
   const accentCol =
-    b.defId === 'loader'
-      ? '#86B88A'
-      : b.defId === 'unloader' || b.defId === 'underground_belt' || isUndergroundRamp
+    b.defId === 'underground_belt' || isUndergroundRamp
       ? '#7DA4C4'
       : isBridge || isBridgeRamp
       ? '#86B88A'
@@ -1903,178 +3093,101 @@ function drawConveyorTile(
       ? '#E07066'
       : '#C49A57';
 
+  const cacheZ = z > 1.55 ? 2.0 : z < 0.75 ? 1.0 : 1.5;
+  const withSkirts = z >= 0.5 && fxCfg.quality !== 'ultra_low';
+  const withLegs = z >= 0.55 && fxCfg.quality !== 'ultra_low';
+  const withCornerBolts = z >= 0.65;
+  const withRivets = z >= 0.8 && showDetails;
+
+  const pushClippedChevron = (
+    projFn: (u: number, v: number) => [number, number],
+    uCenter: number,
+    halfW: number,
+    uMin: number,
+    uMax: number,
+    tipOff = 0.08,
+    legOff = 0.13
+  ): boolean => {
+    const uLeg = uCenter - legOff;
+    const uTip = uCenter + tipOff;
+    if (uTip <= uMin || uLeg >= uMax) return false;
+    const du = uTip - uLeg;
+    const s0 = uLeg < uMin ? (uMin - uLeg) / du : 0;
+    const s1 = uTip > uMax ? (uMax - uLeg) / du : 1;
+    if (s0 >= s1) return false;
+    const cu0 = uLeg + du * s0;
+    const cu1 = uLeg + du * s1;
+    const cv0 = halfW * (1 - s0);
+    const cv1 = halfW * (1 - s1);
+    const [x0L, y0L] = projFn(cu0, -cv0);
+    const [x1L, y1L] = projFn(cu1, -cv1);
+    const [x0R, y0R] = projFn(cu0, cv0);
+    if (s1 >= 0.9999) {
+      ctx.moveTo(x0L, y0L);
+      ctx.lineTo(x1L, y1L);
+      ctx.lineTo(x0R, y0R);
+    } else {
+      const [x1R, y1R] = projFn(cu1, cv1);
+      ctx.moveTo(x0L, y0L);
+      ctx.lineTo(x1L, y1L);
+      ctx.moveTo(x1R, y1R);
+      ctx.lineTo(x0R, y0R);
+    }
+    return true;
+  };
+
   // --- DEDICATED SLOPED RAMP RENDERERS (Bridge Ramp & Underground Ramp) ---
   if (isBridgeRamp || isUndergroundRamp) {
-    const bridgeDir = isBridgeRamp ? getBridgeRampDirection(state, b) : 'up';
-    const ugDir = isUndergroundRamp ? getUndergroundRampDirection(state, b) : 'down';
+    const rampDir = isBridgeRamp ? getBridgeRampDirection(state, b) : getUndergroundRampDirection(state, b);
     const lowLift = (isBridgeRamp ? 5.2 : -3.2) * z;
     const highLift = (isBridgeRamp ? 13.5 : 5.2) * z;
-
     const uStart = -0.96;
     const uEnd = 0.96;
     const liftAt = (u: number) => {
       const t = (u - uStart) / (uEnd - uStart);
-      if (isBridgeRamp) {
-        return bridgeDir === 'up'
-          ? lowLift + (highLift - lowLift) * t
-          : highLift + (lowLift - highLift) * t;
-      }
-      return ugDir === 'up'
-        ? lowLift + (highLift - lowLift) * t
-        : highLift + (lowLift - highLift) * t;
+      return rampDir === 'up' ? lowLift + (highLift - lowLift) * t : highLift + (lowLift - highLift) * t;
     };
-
     const ptRamp = (u: number, v: number, extraY = 0): [number, number] => [
       sx + u * fx + v * px,
       sy - liftAt(u) + u * fy + v * py + extraY,
     ];
 
-    if (isUndergroundRamp) {
-      // Subterranean excavated trench recess on the underground half
-      const subSide = ugDir === 'down' ? 1 : -1;
-      const [m0x, m0y] = [sx + subSide * 0.1 * fx - railHalfW * px, sy + 1 * z + subSide * 0.1 * fy - railHalfW * py];
-      const [m1x, m1y] = [sx + subSide * 1.0 * fx - railHalfW * px, sy + 1 * z + subSide * 1.0 * fy - railHalfW * py];
-      const [m2x, m2y] = [sx + subSide * 1.0 * fx + railHalfW * px, sy + 1 * z + subSide * 1.0 * fy + railHalfW * py];
-      const [m3x, m3y] = [sx + subSide * 0.1 * fx + railHalfW * px, sy + 1 * z + subSide * 0.1 * fy + railHalfW * py];
-      ctx.fillStyle = '#090C10';
-      ctx.beginPath();
-      ctx.moveTo(m0x, m0y);
-      ctx.lineTo(m1x, m1y);
-      ctx.lineTo(m2x, m2y);
-      ctx.lineTo(m3x, m3y);
-      ctx.closePath();
-      ctx.fill();
+    const rampKey = `ramp|${isBridgeRamp ? 'br' : 'ug'}|d${dispDir}|rd${rampDir}|blk${blocked ? 1 : 0}|sh${fxCfg.showShadows ? 1 : 0}|z${cacheZ}`;
+    const rampSprite = getOrCreateBeltSprite(rampKey, cacheZ, (sctx, ax, ay, cz) => {
+      drawRampBaseRaw(sctx, ax, ay, cz, dispDir, isBridgeRamp, rampDir, blocked, fxCfg.showShadows);
+    });
+    if (rampSprite) {
+      blitCachedSprite(ctx, rampSprite, sx, sy, z);
     } else {
-      // Ground shadow under bridge ramp
-      if (fxCfg.showShadows) {
-        ctx.fillStyle = 'rgba(8, 11, 15, 0.28)';
-        ctx.beginPath();
-        const [gs0x, gs0y] = [sx + uStart * fx - railHalfW * px, sy + 1.5 * z + uStart * fy - railHalfW * py];
-        const [gs1x, gs1y] = [sx + uEnd * fx - railHalfW * px, sy + 1.5 * z + uEnd * fy - railHalfW * py];
-        const [gs2x, gs2y] = [sx + uEnd * fx + railHalfW * px, sy + 1.5 * z + uEnd * fy + railHalfW * py];
-        const [gs3x, gs3y] = [sx + uStart * fx + railHalfW * px, sy + 1.5 * z + uStart * fy + railHalfW * py];
-        ctx.moveTo(gs0x, gs0y);
-        ctx.lineTo(gs1x, gs1y);
-        ctx.lineTo(gs2x, gs2y);
-        ctx.lineTo(gs3x, gs3y);
-        ctx.closePath();
-        ctx.fill();
-      }
-
-      // Bridge trestle piers supporting the high side
-      const highU = bridgeDir === 'up' ? 0.72 : -0.72;
-      for (const lv of [-railHalfW * 0.9, railHalfW * 0.9]) {
-        const [topX, topY] = ptRamp(highU, lv, 1.5 * z);
-        const botY = sy + highU * fy + lv * py + 1.5 * z;
-        ctx.strokeStyle = '#2B333C';
-        ctx.lineWidth = Math.max(1.6, 2.3 * z);
-        ctx.beginPath();
-        ctx.moveTo(topX, topY);
-        ctx.lineTo(topX, botY);
-        ctx.stroke();
-      }
+      drawRampBaseRaw(ctx, sx, sy, z, dispDir, isBridgeRamp, rampDir, blocked, fxCfg.showShadows);
     }
 
-    // Sloped side skirts
-    const skirtH = 3.0 * z;
-    for (const [vSide, col] of [
-      [railHalfW, '#2C343D'],
-      [-railHalfW, '#38424E'],
-    ] as const) {
-      const [ax, ay] = ptRamp(uStart, vSide);
-      const [bx, by] = ptRamp(uEnd, vSide);
-      ctx.fillStyle = col;
-      ctx.beginPath();
-      ctx.moveTo(ax, ay);
-      ctx.lineTo(bx, by);
-      ctx.lineTo(bx, by + skirtH);
-      ctx.lineTo(ax, ay + skirtH);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    // Sloped side rails
-    const drawSlopedRail = (vA: number, vB: number, topCol: string, edgeCol: string) => {
-      const [p0x, p0y] = ptRamp(uStart, vA);
-      const [p1x, p1y] = ptRamp(uEnd, vA);
-      const [p2x, p2y] = ptRamp(uEnd, vB);
-      const [p3x, p3y] = ptRamp(uStart, vB);
-      ctx.fillStyle = topCol;
-      ctx.beginPath();
-      ctx.moveTo(p0x, p0y);
-      ctx.lineTo(p1x, p1y);
-      ctx.lineTo(p2x, p2y);
-      ctx.lineTo(p3x, p3y);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = edgeCol;
-      ctx.lineWidth = Math.max(0.8, 1 * z);
-      ctx.beginPath();
-      ctx.moveTo(p3x, p3y);
-      ctx.lineTo(p2x, p2y);
-      ctx.stroke();
-    };
-    drawSlopedRail(-trackHalfW, -railHalfW, '#5A6673', '#7E8C9A');
-    drawSlopedRail(trackHalfW, railHalfW, '#4B5662', '#262E37');
-
-    // Sloped belt bed
-    const [b0x, b0y] = ptRamp(uStart, -trackHalfW);
-    const [b1x, b1y] = ptRamp(uEnd, -trackHalfW);
-    const [b2x, b2y] = ptRamp(uEnd, trackHalfW);
-    const [b3x, b3y] = ptRamp(uStart, trackHalfW);
-    ctx.fillStyle = blocked ? '#5B2828' : '#1E232A';
+    // Batched scrolling slope chevrons continuous across connected ends
+    const uMinRamp = hasBackConn ? uStart : uStart + 0.14;
+    const uMaxRamp = hasFwdConn ? uEnd : uEnd - 0.12;
+    ctx.lineWidth = Math.max(1.2, 1.8 * z);
+    let hasDark = false;
+    ctx.strokeStyle = '#38414C';
     ctx.beginPath();
-    ctx.moveTo(b0x, b0y);
-    ctx.lineTo(b1x, b1y);
-    ctx.lineTo(b2x, b2y);
-    ctx.lineTo(b3x, b3y);
-    ctx.closePath();
-    ctx.fill();
-
-    // Scrolling slope chevrons
-    for (let k = 0; k < cleatCount; k++) {
-      const norm = ((k + scrollPhase) / cleatCount) % 1;
-      const uCenter = uStart + norm * (uEnd - uStart);
-      if (uCenter < uStart + 0.14 || uCenter > uEnd - 0.12) continue;
-      const [clx, cly] = ptRamp(uCenter - 0.11, -trackHalfW * 0.78);
-      const [cmx, cmy] = ptRamp(uCenter + 0.08, 0);
-      const [crx, cry] = ptRamp(uCenter - 0.11, trackHalfW * 0.78);
-      ctx.strokeStyle = k % 2 === 0 ? accentCol : '#38414C';
-      ctx.lineWidth = Math.max(1.2, 1.8 * z);
-      ctx.beginPath();
-      ctx.moveTo(clx, cly);
-      ctx.lineTo(cmx, cmy);
-      ctx.lineTo(crx, cry);
-      ctx.stroke();
-    }
-
-    if (blocked) {
-      const [jlx, jly] = ptRamp(uEnd - 0.1, -trackHalfW * 0.9);
-      const [jrx, jry] = ptRamp(uEnd - 0.1, trackHalfW * 0.9);
-      ctx.strokeStyle = '#101419';
-      ctx.lineWidth = Math.max(3, 4.2 * z);
-      ctx.beginPath();
-      ctx.moveTo(jlx, jly);
-      ctx.lineTo(jrx, jry);
-      ctx.stroke();
-      ctx.strokeStyle = '#FF6B6B';
-      ctx.lineWidth = Math.max(1.6, 2.4 * z);
-      ctx.stroke();
-    }
-
-    if (isBridgeRamp) {
-      // Sloped brass safety guardrails on bridge ramp
-      ctx.strokeStyle = '#86B88A';
-      ctx.lineWidth = Math.max(1.0, 1.4 * z);
-      for (const side of [-railHalfW, railHalfW]) {
-        const [g0x, g0y] = ptRamp(uStart, side, -3.5 * z);
-        const [g1x, g1y] = ptRamp(uEnd, side, -3.5 * z);
-        ctx.beginPath();
-        ctx.moveTo(g0x, g0y);
-        ctx.lineTo(g1x, g1y);
-        ctx.stroke();
+    for (let k = -1; k <= 4; k += cleatStep) {
+      if ((k & 1) === 0) continue;
+      const uCenter = -1.0 + ((k + scrollPhase) / 4) * 2.0;
+      if (pushClippedChevron(ptRamp, uCenter, trackHalfW * 0.78, uMinRamp, uMaxRamp)) {
+        hasDark = true;
       }
     }
+    if (hasDark) ctx.stroke();
+
+    let hasAcc = false;
+    ctx.strokeStyle = accentCol;
+    ctx.beginPath();
+    for (let k = -2; k <= 4; k += 2) {
+      const uCenter = -1.0 + ((k + scrollPhase) / 4) * 2.0;
+      if (pushClippedChevron(ptRamp, uCenter, trackHalfW * 0.78, uMinRamp, uMaxRamp)) {
+        hasAcc = true;
+      }
+    }
+    if (hasAcc) ctx.stroke();
 
     // Moving items along slope
     for (const item of b.beltItems) {
@@ -2084,12 +3197,10 @@ function drawConveyorTile(
     }
 
     if (isUndergroundRamp) {
-      // Concrete portal arch spanning across the subterranean transition
-      const portalU = ugDir === 'down' ? 0.16 : -0.16;
+      const portalU = rampDir === 'down' ? 0.16 : -0.16;
       const [plx, ply] = ptRamp(portalU, -railHalfW * 1.05, 1.5 * z);
       const [prx, pry] = ptRamp(portalU, railHalfW * 1.05, 1.5 * z);
       const archH = 10.5 * z;
-      // Portal concrete frame
       ctx.strokeStyle = '#5D6975';
       ctx.lineWidth = Math.max(2.6, 3.6 * z);
       ctx.beginPath();
@@ -2100,8 +3211,7 @@ function drawConveyorTile(
       ctx.lineTo(prx, pry);
       ctx.stroke();
 
-      // Hazard brass/cyan lintel beam on top of portal
-      ctx.strokeStyle = ugDir === 'down' ? '#C49A57' : '#7DA4C4';
+      ctx.strokeStyle = rampDir === 'down' ? '#C49A57' : '#7DA4C4';
       ctx.lineWidth = Math.max(1.4, 2.0 * z);
       ctx.beginPath();
       ctx.moveTo(plx, ply - archH * 0.65);
@@ -2112,29 +3222,23 @@ function drawConveyorTile(
     return;
   }
 
-  const deckLift = isBridge ? 13.5 * z : isUndergroundBelt && undergroundCutaway ? -2.0 * z : 5.2 * z;
+  const isSubCutaway = isUndergroundBelt && undergroundCutaway;
+  const deckLift = isBridge ? 13.5 * z : isSubCutaway ? -2.0 * z : 5.2 * z;
   const dyDeck = sy - deckLift;
 
-  const isBoxJunction = isSplitterOrFilter || isMerger;
+  const isBoxJunction = isSplitterOrFilter;
   const startLen = hasBackConn ? -1.0 : isBoxJunction ? -0.76 : -0.84;
   const endLen = hasFwdConn ? 1.0 : isBoxJunction ? 0.76 : 0.84;
 
-  // Helper to get point on belt surface (u = along fwd, v = along perp, extraY = vertical offset)
   const pt = (u: number, v: number, extraY = 0): [number, number] => [
     sx + u * fx + v * px,
     dyDeck + u * fy + v * py + extraY,
   ];
 
-  const isSubCutaway = isUndergroundBelt && undergroundCutaway;
-  const railLeftTop = isSubCutaway ? '#476882' : '#5A6673';
-  const railLeftEdge = isSubCutaway ? '#7DA4C4' : '#7E8C9A';
-  const railRightTop = isSubCutaway ? '#365066' : '#4B5662';
-  const railRightEdge = isSubCutaway ? '#5882A3' : '#262E37';
-
   if (isCorner) {
     const cornerSide: -1 | 1 = curveSide;
     const endT = hasFwdConn || (isGhost && fixedCurveSide !== 0) ? 1.0 : 0.88;
-    const STEPS = !showDetails ? 5 : z < 0.65 ? 6 : z < 1.1 ? 9 : 11;
+    const steps = !showDetails ? 5 : z < 0.65 ? 6 : z < 1.1 ? 9 : 11;
 
     const arcPt = (t: number, r: number, extraY = 0): [number, number] => {
       const ang = t * (Math.PI / 2);
@@ -2143,270 +3247,106 @@ function drawConveyorTile(
       return pt(u, v, extraY);
     };
 
-    const traceArcBand = (rA: number, rB: number, extraY = 0) => {
-      ctx.beginPath();
-      for (let s = 0; s <= STEPS; s++) {
-        const t = (s / STEPS) * endT;
-        const [x, y] = arcPt(t, rA, extraY);
-        if (s === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      for (let s = STEPS; s >= 0; s--) {
-        const t = (s / STEPS) * endT;
-        const [x, y] = arcPt(t, rB, extraY);
-        ctx.lineTo(x, y);
-      }
-      ctx.closePath();
-    };
-
-    if (!isSubCutaway) {
-      // Ground shadow under curved belt or bridge
-      if (fxCfg.showShadows) {
-        ctx.fillStyle = 'rgba(8, 11, 15, 0.28)';
-        traceArcBand(1 - railHalfW, 1 + railHalfW, deckLift + 1.5 * z);
-        ctx.fill();
-      }
-
-      // Support legs / tall bridge piers
-      if (z >= 0.55 && fxCfg.quality !== 'ultra_low') {
-        const legTs = [0.24, endT * 0.76];
-        for (const lt of legTs) {
-          const [inTopX, inTopY] = arcPt(lt, 1 - railHalfW * 0.92, 1.5 * z);
-          const [outTopX, outTopY] = arcPt(lt, 1 + railHalfW * 0.92, 1.5 * z);
-          const inBotY = inTopY + deckLift - 1 * z;
-          const outBotY = outTopY + deckLift - 1 * z;
-
-          for (const [topX, topY, botY] of [
-            [inTopX, inTopY, inBotY],
-            [outTopX, outTopY, outBotY],
-          ] as const) {
-            ctx.strokeStyle = isBridge ? '#2B333C' : '#252C34';
-            ctx.lineWidth = Math.max(1.4, (isBridge ? 2.4 : 2.2) * z);
-            ctx.beginPath();
-            ctx.moveTo(topX, topY);
-            ctx.lineTo(topX, botY);
-            ctx.stroke();
-            ctx.fillStyle = '#3C4652';
-            ctx.fillRect(topX - 1.4 * z, botY - 0.8 * z, 2.8 * z, 1.4 * z);
-          }
-
-          if (isBridge) {
-            ctx.strokeStyle = '#2B333C';
-            ctx.lineWidth = Math.max(1.1, 1.6 * z);
-            ctx.beginPath();
-            ctx.moveTo(inTopX, inTopY + 2 * z);
-            ctx.lineTo(outTopX, outBotY - 1 * z);
-            ctx.moveTo(outTopX, outTopY + 2 * z);
-            ctx.lineTo(inTopX, inBotY - 1 * z);
-            ctx.stroke();
-          }
-        }
-      }
-
-      // Camera-facing curved skirts sorted back-to-front by screen Y
-      const skirtH = 3.2 * z;
-      const skirtQuads: Array<{
-        midY: number;
-        ax: number;
-        ay: number;
-        bx: number;
-        by: number;
-        col: string;
-      }> = [];
-      for (const rEdge of [1 + railHalfW, 1 - railHalfW]) {
-        for (let s = 0; s < STEPS; s++) {
-          const t0 = (s / STEPS) * endT;
-          const t1 = ((s + 1) / STEPS) * endT;
-          const tMid = (t0 + t1) * 0.5;
-          const [ax, ay] = arcPt(t0, rEdge);
-          const [bx, by] = arcPt(t1, rEdge);
-          const [, edgeMidY] = arcPt(tMid, rEdge);
-          const [, centerMidY] = arcPt(tMid, 1.0);
-          if (edgeMidY >= centerMidY - 0.1 * z) {
-            skirtQuads.push({
-              midY: edgeMidY,
-              ax,
-              ay,
-              bx,
-              by,
-              col: (bx - ax) * (by - ay) >= 0 ? '#2C343D' : '#38424E',
-            });
-          }
-        }
-      }
-      skirtQuads.sort((q1, q2) => q1.midY - q2.midY);
-      for (const q of skirtQuads) {
-        ctx.fillStyle = q.col;
-        ctx.beginPath();
-        ctx.moveTo(q.ax, q.ay);
-        ctx.lineTo(q.bx, q.by);
-        ctx.lineTo(q.bx, q.by + skirtH);
-        ctx.lineTo(q.ax, q.ay + skirtH);
-        ctx.closePath();
-        ctx.fill();
-      }
+    const curveKey = `curve|${isBridge ? 'br' : isSubCutaway ? 'ug' : 'st'}|d${dispDir}|cs${cornerSide}|et${endT}|st${steps}|fc${hasFwdConn ? 1 : 0}|blk${blocked ? 1 : 0}|sh${fxCfg.showShadows ? 1 : 0}|lg${withLegs ? 1 : 0}|rv${withRivets ? 1 : 0}|z${cacheZ}`;
+    const curveSprite = getOrCreateBeltSprite(curveKey, cacheZ, (sctx, ax, ay, cz) => {
+      drawCurveBeltBaseRaw(
+        sctx,
+        ax,
+        ay,
+        cz,
+        dispDir,
+        cornerSide,
+        endT,
+        steps,
+        isBridge,
+        isSubCutaway,
+        hasFwdConn,
+        blocked,
+        fxCfg.showShadows,
+        withLegs,
+        withRivets
+      );
+    });
+    if (curveSprite) {
+      blitCachedSprite(ctx, curveSprite, sx, sy, z);
+    } else {
+      drawCurveBeltBaseRaw(
+        ctx,
+        sx,
+        sy,
+        z,
+        dispDir,
+        cornerSide,
+        endT,
+        steps,
+        isBridge,
+        isSubCutaway,
+        hasFwdConn,
+        blocked,
+        fxCfg.showShadows,
+        withLegs,
+        withRivets
+      );
     }
 
-    const drawCurvedRail = (
-      rA: number,
-      rB: number,
-      rOuterEdge: number,
-      topCol: string,
-      edgeCol: string
-    ) => {
-      ctx.fillStyle = topCol;
-      traceArcBand(rA, rB);
-      ctx.fill();
-
-      ctx.strokeStyle = edgeCol;
-      ctx.lineWidth = Math.max(0.8, 1 * z);
-      ctx.beginPath();
-      for (let s = 0; s <= STEPS; s++) {
-        const [x, y] = arcPt((s / STEPS) * endT, rOuterEdge);
-        if (s === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-
-      if (z >= 0.8 && !isSubCutaway && showDetails) {
-        ctx.fillStyle = '#9AA7B4';
-        const rMid = (rA + rB) * 0.5;
-        ctx.beginPath();
-        for (const rt of [0.22 * endT, 0.5 * endT, 0.78 * endT]) {
-          const [rx, ry] = arcPt(rt, rMid);
-          ctx.moveTo(rx + 0.8 * z, ry);
-          ctx.arc(rx, ry, 0.8 * z, 0, Math.PI * 2);
-        }
-        ctx.fill();
-      }
-    };
-    const vNegIsInner = cornerSide === -1;
-    drawCurvedRail(
-      1 + trackHalfW,
-      1 + railHalfW,
-      1 + railHalfW,
-      vNegIsInner ? railRightTop : railLeftTop,
-      vNegIsInner ? railRightEdge : railLeftEdge
-    );
-    drawCurvedRail(
-      1 - railHalfW,
-      1 - trackHalfW,
-      1 - railHalfW,
-      vNegIsInner ? railLeftTop : railRightTop,
-      vNegIsInner ? railLeftEdge : railRightEdge
-    );
-
-    ctx.fillStyle = blocked ? '#5B2828' : isSubCutaway ? '#131E29' : '#1E232A';
-    traceArcBand(1 - trackHalfW, 1 + trackHalfW);
-    ctx.fill();
-
-    ctx.strokeStyle = blocked
-      ? '#E85D5D'
-      : isSubCutaway
-      ? 'rgba(125, 164, 196, 0.55)'
-      : 'rgba(10, 14, 18, 0.65)';
-    ctx.lineWidth = Math.max(0.9, 1.1 * z);
-    for (const rEdge of [1 - trackHalfW, 1 + trackHalfW]) {
-      ctx.beginPath();
-      for (let s = 0; s <= STEPS; s++) {
-        const [x, y] = arcPt((s / STEPS) * endT, rEdge);
-        if (s === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-    }
-
-    // Symmetrically tangent-aligned scrolling directional chevrons along the curve
+    // Batched tangent-aligned scrolling directional chevrons seamlessly crossing entry/exit seams
     const rInCleat = 1 - trackHalfW * 0.84;
     const rOutCleat = 1 + trackHalfW * 0.84;
     const rInAcc = 1 - trackHalfW * 0.36;
     const rOutAcc = 1 + trackHalfW * 0.36;
+    const tMinClip = topo?.hasInputBeltFeed || (isGhost && fixedCurveSide !== 0) ? 0.0 : 0.05;
+    const tMaxClip = hasFwdConn ? endT : Math.max(0.12, endT - 0.05);
 
-    for (let k = 0; k < cleatCount; k++) {
-      const norm = ((k + scrollPhase) / cleatCount) % 1;
-      const tCenter = norm * endT;
-      if (tCenter < 0.05 || tCenter > endT - 0.04) continue;
+    const pushCurveClippedChevron = (tCenter: number, rIn: number, rOut: number, tTipOff: number, tLegOff: number): boolean => {
+      const tLeg = tCenter - tLegOff;
+      const tTip = tCenter + tTipOff;
+      if (tTip <= tMinClip || tLeg >= tMaxClip) return false;
+      const dt = tTip - tLeg;
+      const s0 = tLeg < tMinClip ? (tMinClip - tLeg) / dt : 0;
+      const s1 = tTip > tMaxClip ? (tMaxClip - tLeg) / dt : 1;
+      if (s0 >= s1) return false;
+      const ct0 = tLeg + dt * s0;
+      const ct1 = tLeg + dt * s1;
+      const [x0L, y0L] = arcPt(ct0, rIn + (1.0 - rIn) * s0);
+      const [x1L, y1L] = arcPt(ct1, rIn + (1.0 - rIn) * s1);
+      const [x0R, y0R] = arcPt(ct0, rOut + (1.0 - rOut) * s0);
+      if (s1 >= 0.9999) {
+        ctx.moveTo(x0L, y0L);
+        ctx.lineTo(x1L, y1L);
+        ctx.lineTo(x0R, y0R);
+      } else {
+        const [x1R, y1R] = arcPt(ct1, rOut + (1.0 - rOut) * s1);
+        ctx.moveTo(x0L, y0L);
+        ctx.lineTo(x1L, y1L);
+        ctx.moveTo(x1R, y1R);
+        ctx.lineTo(x0R, y0R);
+      }
+      return true;
+    };
 
-      const [clx, cly] = arcPt(Math.max(0.01, tCenter - 0.075 / rInCleat), rInCleat);
-      const [cmx, cmy] = arcPt(Math.min(endT, tCenter + 0.065), 1.0);
-      const [crx, cry] = arcPt(Math.max(0.01, tCenter - 0.075 / rOutCleat), rOutCleat);
-
-      ctx.strokeStyle = blocked ? '#8E4343' : '#38414C';
-      ctx.lineWidth = Math.max(1.2, 2.1 * z);
-      ctx.beginPath();
-      ctx.moveTo(clx, cly);
-      ctx.lineTo(cmx, cmy);
-      ctx.lineTo(crx, cry);
-      ctx.stroke();
-
-      if (k % 2 === 0) {
-        const [alx, aly] = arcPt(Math.max(0.01, tCenter - 0.055 / rInAcc), rInAcc);
-        const [amx, amy] = arcPt(Math.min(endT, tCenter + 0.05), 1.0);
-        const [arx, ary] = arcPt(Math.max(0.01, tCenter - 0.055 / rOutAcc), rOutAcc);
-        ctx.strokeStyle = accentCol;
-        ctx.lineWidth = Math.max(1.1, 1.5 * z);
-        ctx.beginPath();
-        ctx.moveTo(alx, aly);
-        ctx.lineTo(amx, amy);
-        ctx.lineTo(arx, ary);
-        ctx.stroke();
+    ctx.strokeStyle = blocked ? '#8E4343' : '#38414C';
+    ctx.lineWidth = Math.max(1.2, 2.1 * z);
+    ctx.beginPath();
+    let hasBaseCleat = false;
+    for (let k = -1; k <= 4; k += cleatStep) {
+      const tCenter = (k + scrollPhase) / 4;
+      if (pushCurveClippedChevron(tCenter, rInCleat, rOutCleat, 0.055, 0.085)) {
+        hasBaseCleat = true;
       }
     }
+    if (hasBaseCleat) ctx.stroke();
 
-    if (blocked) {
-      const [jlx, jly] = arcPt(Math.max(0.1, endT - 0.06), 1 - trackHalfW * 0.92);
-      const [jrx, jry] = arcPt(Math.max(0.1, endT - 0.06), 1 + trackHalfW * 0.92);
-      ctx.strokeStyle = '#101419';
-      ctx.lineWidth = Math.max(3, 4.2 * z);
-      ctx.beginPath();
-      ctx.moveTo(jlx, jly);
-      ctx.lineTo(jrx, jry);
-      ctx.stroke();
-      ctx.strokeStyle = '#FF6B6B';
-      ctx.lineWidth = Math.max(1.6, 2.4 * z);
-      ctx.stroke();
-    }
-
-    if (!hasFwdConn) {
-      const [rlx, rly] = arcPt(endT, 1 - trackHalfW);
-      const [rrx, rry] = arcPt(endT, 1 + trackHalfW);
-      ctx.strokeStyle = '#6A7785';
-      ctx.lineWidth = Math.max(2, 3.2 * z);
-      ctx.beginPath();
-      ctx.moveTo(rlx, rly);
-      ctx.lineTo(rrx, rry);
-      ctx.stroke();
-      const [blx, bly] = arcPt(endT, 1 - railHalfW * 0.96);
-      const [brx, bry] = arcPt(endT, 1 + railHalfW * 0.96);
-      ctx.fillStyle = '#C49A57';
-      ctx.beginPath();
-      ctx.arc(blx, bly, 1.3 * z, 0, Math.PI * 2);
-      ctx.arc(brx, bry, 1.3 * z, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Bridge safety guardrails along both curved edges
-    if (isBridge) {
-      ctx.strokeStyle = '#86B88A';
-      ctx.lineWidth = Math.max(1.0, 1.4 * z);
-      for (const rRail of [1 - railHalfW, 1 + railHalfW]) {
-        ctx.beginPath();
-        for (let s = 0; s <= STEPS; s++) {
-          const [gx, gy] = arcPt((s / STEPS) * endT, rRail, -4 * z);
-          if (s === 0) ctx.moveTo(gx, gy);
-          else ctx.lineTo(gx, gy);
-        }
-        ctx.stroke();
-        for (const postT of [0.06, 0.5 * endT, Math.max(0.1, endT - 0.06)]) {
-          const [bx, by] = arcPt(postT, rRail, 0);
-          const [tx, ty] = arcPt(postT, rRail, -4 * z);
-          ctx.beginPath();
-          ctx.moveTo(bx, by);
-          ctx.lineTo(tx, ty);
-          ctx.stroke();
-        }
+    ctx.strokeStyle = accentCol;
+    ctx.lineWidth = Math.max(1.1, 1.5 * z);
+    ctx.beginPath();
+    let hasAccCleat = false;
+    for (let k = -2; k <= 4; k += 2) {
+      const tCenter = (k + scrollPhase) / 4;
+      if (pushCurveClippedChevron(tCenter, rInAcc, rOutAcc, 0.045, 0.065)) {
+        hasAccCleat = true;
       }
     }
+    if (hasAccCleat) ctx.stroke();
 
     for (const item of b.beltItems) {
       const t = Math.max(0, Math.min(1, item.progress)) * endT;
@@ -2416,804 +3356,192 @@ function drawConveyorTile(
     return;
   }
 
-  // 1. Ground shadow underneath elevated belt frame (skip for subterranean cutaway)
-  if (!(isUndergroundBelt && undergroundCutaway)) {
-    if (fxCfg.showShadows) {
-      ctx.fillStyle = 'rgba(8, 11, 15, 0.28)';
-      ctx.beginPath();
-      const [gs0x, gs0y] = [sx + startLen * fx - railHalfW * px, sy + 1.5 * z + startLen * fy - railHalfW * py];
-      const [gs1x, gs1y] = [sx + endLen * fx - railHalfW * px, sy + 1.5 * z + endLen * fy - railHalfW * py];
-      const [gs2x, gs2y] = [sx + endLen * fx + railHalfW * px, sy + 1.5 * z + endLen * fy + railHalfW * py];
-      const [gs3x, gs3y] = [sx + startLen * fx + railHalfW * px, sy + 1.5 * z + startLen * fy + railHalfW * py];
-      ctx.moveTo(gs0x, gs0y);
-      ctx.lineTo(gs1x, gs1y);
-      ctx.lineTo(gs2x, gs2y);
-      ctx.lineTo(gs3x, gs3y);
-      ctx.closePath();
-      ctx.fill();
-    }
+  const leftSpan = isSplitterOrFilter
+    ? hasLeftOut
+      ? 1.0
+      : 0.74
+    : hasLeftFeed
+    ? 1.0
+    : 0;
+  const rightSpan = isSplitterOrFilter
+    ? hasRightOut
+      ? 1.0
+      : 0.74
+    : hasRightFeed
+    ? 1.0
+    : 0;
 
-    // 2. Steel support stanchions (legs) anchoring belt to ground
-    if (z >= 0.55 && fxCfg.quality !== 'ultra_low') {
-      const legAnchors: [number, number][] = [
-        [startLen * 0.72, -railHalfW * 0.92],
-        [startLen * 0.72, railHalfW * 0.92],
-        [endLen * 0.72, -railHalfW * 0.92],
-        [endLen * 0.72, railHalfW * 0.92],
-      ];
-      for (const [lu, lv] of legAnchors) {
-        const [topX, topY] = pt(lu, lv, 1.5 * z);
-        const botY = topY + deckLift - 1 * z;
-        ctx.strokeStyle = '#252C34';
-        ctx.lineWidth = Math.max(1.4, 2.2 * z);
-        ctx.beginPath();
-        ctx.moveTo(topX, topY);
-        ctx.lineTo(topX, botY);
-        ctx.stroke();
-        ctx.fillStyle = '#3C4652';
-        ctx.fillRect(topX - 1.4 * z, botY - 0.8 * z, 2.8 * z, 1.4 * z);
-      }
-    }
-  }
-
-  // Helper to draw a 90-degree side chute (used for side feeds, 90° splitter branches, and 90° merger inputs)
-  const drawPerpBranch = (sideSign: -1 | 1, outwardFlow: boolean, span = 1.0) => {
-    const u0 = -trackHalfW;
-    const u1 = trackHalfW;
-    const uR0 = -railHalfW;
-    const uR1 = railHalfW;
-    const vInner = sideSign * 0.25;
-    const vOuter = sideSign * span;
-
-    // Outer rail strips for side chute
-    for (const [ra, rb, col] of [
-      [uR0, u0, isSubCutaway ? '#476882' : '#5A6673'],
-      [u1, uR1, isSubCutaway ? '#365066' : '#4B5662'],
-    ] as const) {
-      const [r0x, r0y] = pt(ra, vInner);
-      const [r1x, r1y] = pt(ra, vOuter);
-      const [r2x, r2y] = pt(rb, vOuter);
-      const [r3x, r3y] = pt(rb, vInner);
-      ctx.fillStyle = col;
-      ctx.beginPath();
-      ctx.moveTo(r0x, r0y);
-      ctx.lineTo(r1x, r1y);
-      ctx.lineTo(r2x, r2y);
-      ctx.lineTo(r3x, r3y);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    // Rubber belt track bed on side chute
-    const [b0x, b0y] = pt(u0, vOuter);
-    const [b1x, b1y] = pt(u1, vOuter);
-    const [b2x, b2y] = pt(u1, vInner);
-    const [b3x, b3y] = pt(u0, vInner);
-    ctx.fillStyle = blocked ? '#5B2828' : isSubCutaway ? '#131E29' : '#1E232A';
-    ctx.beginPath();
-    ctx.moveTo(b0x, b0y);
-    ctx.lineTo(b1x, b1y);
-    ctx.lineTo(b2x, b2y);
-    ctx.lineTo(b3x, b3y);
-    ctx.closePath();
-    ctx.fill();
-
-    // Animated chevrons along side chute showing 90-degree flow
-    for (let k = 0; k < 2; k++) {
-      const ph = ((k + scrollPhase) / 2) % 1;
-      const vTip = outwardFlow
-        ? sideSign * (0.38 + ph * (span - 0.45))
-        : sideSign * (span - 0.08 - ph * (span - 0.45));
-      const vBase = vTip + (outwardFlow ? -sideSign * 0.14 : sideSign * 0.14);
-      const [alx, aly] = pt(-trackHalfW * 0.65, vBase);
-      const [amx, amy] = pt(0, vTip);
-      const [arx, ary] = pt(trackHalfW * 0.65, vBase);
-      ctx.strokeStyle = k === 0 ? accentCol : '#38414C';
-      ctx.lineWidth = Math.max(1.1, 1.5 * z);
-      ctx.beginPath();
-      ctx.moveTo(alx, aly);
-      ctx.lineTo(amx, amy);
-      ctx.lineTo(arx, ary);
-      ctx.stroke();
-    }
-  };
-
-  if (isSplitterOrFilter) {
-    drawPerpBranch(-1, true, hasLeftOut ? 1.0 : 0.74);
-    drawPerpBranch(1, true, hasRightOut ? 1.0 : 0.74);
-  } else if (isMerger) {
-    drawPerpBranch(-1, false, hasLeftFeed ? 1.0 : 0.74);
-    drawPerpBranch(1, false, hasRightFeed ? 1.0 : 0.74);
-  } else {
-    if (hasLeftFeed) drawPerpBranch(-1, false, 1.0);
-    if (hasRightFeed) drawPerpBranch(1, false, 1.0);
-  }
-
-  // 3. Structural Steel Under-Chassis Skirt
-  if (!(isUndergroundBelt && undergroundCutaway) && z >= 0.5 && fxCfg.quality !== 'ultra_low') {
-    const skirtH = 3.2 * z;
-    const drawSkirtQuad = (u0: number, v0: number, u1: number, v1: number, col: string) => {
-      const [ax, ay] = pt(u0, v0);
-      const [bx, by] = pt(u1, v1);
-      ctx.fillStyle = col;
-      ctx.beginPath();
-      ctx.moveTo(ax, ay);
-      ctx.lineTo(bx, by);
-      ctx.lineTo(bx, by + skirtH);
-      ctx.lineTo(ax, ay + skirtH);
-      ctx.closePath();
-      ctx.fill();
-    };
-    if (fy + py > 0 || py > 0) {
-      drawSkirtQuad(startLen, railHalfW, endLen, railHalfW, '#2C343D');
-    }
-    if (fy - py > 0 || -py > 0) {
-      drawSkirtQuad(startLen, -railHalfW, endLen, -railHalfW, '#38424E');
-    }
-    if (!hasFwdConn && fy > 0) {
-      drawSkirtQuad(endLen, -railHalfW, endLen, railHalfW, '#252C34');
-    }
-    if (!hasBackConn && fy < 0) {
-      drawSkirtQuad(startLen, -railHalfW, startLen, railHalfW, '#252C34');
-    }
-  }
-
-  // 4. Left & Right C-Channel Steel Side Rails
-  const drawRail = (vInner: number, vOuter: number, topCol: string, edgeCol: string) => {
-    const [p0x, p0y] = pt(startLen, vInner);
-    const [p1x, p1y] = pt(endLen, vInner);
-    const [p2x, p2y] = pt(endLen, vOuter);
-    const [p3x, p3y] = pt(startLen, vOuter);
-    ctx.fillStyle = topCol;
-    ctx.beginPath();
-    ctx.moveTo(p0x, p0y);
-    ctx.lineTo(p1x, p1y);
-    ctx.lineTo(p2x, p2y);
-    ctx.lineTo(p3x, p3y);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.strokeStyle = edgeCol;
-    ctx.lineWidth = Math.max(0.8, 1 * z);
-    ctx.beginPath();
-    ctx.moveTo(p3x, p3y);
-    ctx.lineTo(p2x, p2y);
-    ctx.stroke();
-
-    if (z >= 0.8 && !(isUndergroundBelt && undergroundCutaway) && showDetails) {
-      ctx.fillStyle = '#9AA7B4';
-      const vMid = (vInner + vOuter) * 0.5;
-      ctx.beginPath();
-      for (const ru of [-0.55, 0, 0.55]) {
-        if (ru < startLen + 0.1 || ru > endLen - 0.1) continue;
-        const [rx, ry] = pt(ru, vMid);
-        ctx.moveTo(rx + 0.8 * z, ry);
-        ctx.arc(rx, ry, 0.8 * z, 0, Math.PI * 2);
-      }
-      ctx.fill();
-    }
-  };
-  drawRail(-trackHalfW, -railHalfW, railLeftTop, railLeftEdge);
-  drawRail(trackHalfW, railHalfW, railRightTop, railRightEdge);
-
-  // 5. Recessed Dark Vulcanized Rubber Belt Bed
-  const [t0x, t0y] = pt(startLen, -trackHalfW);
-  const [t1x, t1y] = pt(endLen, -trackHalfW);
-  const [t2x, t2y] = pt(endLen, trackHalfW);
-  const [t3x, t3y] = pt(startLen, trackHalfW);
-  ctx.fillStyle = blocked
-    ? '#5B2828'
-    : isUndergroundBelt && undergroundCutaway
-    ? '#131E29'
-    : '#1E232A';
-  ctx.beginPath();
-  ctx.moveTo(t0x, t0y);
-  ctx.lineTo(t1x, t1y);
-  ctx.lineTo(t2x, t2y);
-  ctx.lineTo(t3x, t3y);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.strokeStyle = blocked
-    ? '#E85D5D'
-    : isUndergroundBelt && undergroundCutaway
-    ? 'rgba(125, 164, 196, 0.55)'
-    : 'rgba(10, 14, 18, 0.65)';
-  ctx.lineWidth = Math.max(0.9, 1.1 * z);
-  ctx.beginPath();
-  ctx.moveTo(t0x, t0y);
-  ctx.lineTo(t1x, t1y);
-  ctx.moveTo(t3x, t3y);
-  ctx.lineTo(t2x, t2y);
-  ctx.stroke();
-
-  // 6. Smoothly Scrolling Rubber Ribbed Treads & Directional Chevron Cleats
-  for (let k = 0; k < cleatCount; k++) {
-    const norm = ((k + scrollPhase) / cleatCount) % 1;
-    const uCenter = startLen + norm * (endLen - startLen);
-    if (uCenter < startLen + 0.14 || uCenter > endLen - 0.12) continue;
-
-    const [clx, cly] = pt(uCenter - 0.13, -trackHalfW * 0.84);
-    const [cmx, cmy] = pt(uCenter + 0.08, 0);
-    const [crx, cry] = pt(uCenter - 0.13, trackHalfW * 0.84);
-
-    ctx.strokeStyle = blocked ? '#8E4343' : '#38414C';
-    ctx.lineWidth = Math.max(1.2, 2.1 * z);
-    ctx.beginPath();
-    ctx.moveTo(clx, cly);
-    ctx.lineTo(cmx, cmy);
-    ctx.lineTo(crx, cry);
-    ctx.stroke();
-
-    if (k % 2 === 0) {
-      const [alx, aly] = pt(uCenter - 0.09, -trackHalfW * 0.36);
-      const [amx, amy] = pt(uCenter + 0.07, 0);
-      const [arx, ary] = pt(uCenter - 0.09, trackHalfW * 0.36);
-      ctx.strokeStyle = accentCol;
-      ctx.lineWidth = Math.max(1.1, 1.5 * z);
-      ctx.beginPath();
-      ctx.moveTo(alx, aly);
-      ctx.lineTo(amx, amy);
-      ctx.lineTo(arx, ary);
-      ctx.stroke();
-    }
-  }
-
-  if (blocked) {
-    const [jlx, jly] = pt(endLen - 0.08, -trackHalfW * 0.9);
-    const [jrx, jry] = pt(endLen - 0.08, trackHalfW * 0.9);
-    ctx.strokeStyle = '#101419';
-    ctx.lineWidth = Math.max(3, 4.2 * z);
-    ctx.beginPath();
-    ctx.moveTo(jlx, jly);
-    ctx.lineTo(jrx, jry);
-    ctx.stroke();
-    ctx.strokeStyle = '#FF6B6B';
-    ctx.lineWidth = Math.max(1.6, 2.4 * z);
-    ctx.stroke();
-  }
-
-  // 7. End Drive Rollers on open belt terminals
-  const drawEndRoller = (uPos: number) => {
-    const [rlx, rly] = pt(uPos, -trackHalfW);
-    const [rrx, rry] = pt(uPos, trackHalfW);
-    ctx.strokeStyle = '#6A7785';
-    ctx.lineWidth = Math.max(2, 3.2 * z);
-    ctx.beginPath();
-    ctx.moveTo(rlx, rly);
-    ctx.lineTo(rrx, rry);
-    ctx.stroke();
-    const [blx, bly] = pt(uPos, -railHalfW * 0.96);
-    const [brx, bry] = pt(uPos, railHalfW * 0.96);
-    ctx.fillStyle = '#C49A57';
-    ctx.beginPath();
-    ctx.arc(blx, bly, 1.3 * z, 0, Math.PI * 2);
-    ctx.arc(brx, bry, 1.3 * z, 0, Math.PI * 2);
-    ctx.fill();
-  };
-  if (!hasBackConn && !isBoxJunction) drawEndRoller(startLen);
-  if (!hasFwdConn && !isBoxJunction) drawEndRoller(endLen);
-
-  // 8. Specialized Belt Unit Housings (Bridge, Splitter/Filter 90°, Merger 90°, Loader, Unloader)
-  if (isBridge) {
-    ctx.strokeStyle = '#2B333C';
-    ctx.lineWidth = Math.max(1.8, 2.5 * z);
-    ctx.beginPath();
-    ctx.moveTo(sx - 13 * z, dyDeck + 2 * z);
-    ctx.lineTo(sx - 13 * z, sy);
-    ctx.moveTo(sx + 13 * z, dyDeck + 2 * z);
-    ctx.lineTo(sx + 13 * z, sy);
-    ctx.moveTo(sx - 13 * z, dyDeck + 4 * z);
-    ctx.lineTo(sx + 13 * z, sy - 1 * z);
-    ctx.moveTo(sx + 13 * z, dyDeck + 4 * z);
-    ctx.lineTo(sx - 13 * z, sy - 1 * z);
-    ctx.stroke();
-
-    ctx.strokeStyle = '#86B88A';
-    ctx.lineWidth = Math.max(1.0, 1.4 * z);
-    ctx.beginPath();
-    const [p0x, p0y] = pt(-1.0, -railHalfW, -4 * z);
-    const [p1x, p1y] = pt(1.0, -railHalfW, -4 * z);
-    const [q0x, q0y] = pt(-1.0, railHalfW, -4 * z);
-    const [q1x, q1y] = pt(1.0, railHalfW, -4 * z);
-    ctx.moveTo(p0x, p0y);
-    ctx.lineTo(p1x, p1y);
-    ctx.moveTo(q0x, q0y);
-    ctx.lineTo(q1x, q1y);
-    ctx.stroke();
-  } else if (isBoxJunction) {
-    // Identical industrial 3D steel housing for both Splitter and Merger (differentiated only by top arrow)
-    const boxSize = 0.78;
-    const boxH = 14;
-    const boxBaseY = sy + 1.0 * z;
-    const S = 0.86 * boxSize; // Exact wall half-extent in (u, v) coordinates
-    const ptBox = (u: number, v: number, liftPx: number): [number, number] => [
-      sx + u * fx + v * px,
-      boxBaseY - liftPx * z + u * fy + v * py,
-    ];
-
-    type FaceSpec = { axis: 'u' | 'v'; sign: -1 | 1; screenX: number; screenY: number };
-    const faces: FaceSpec[] = [
-      { axis: 'u', sign: 1, screenX: fx, screenY: fy },
-      { axis: 'u', sign: -1, screenX: -fx, screenY: -fy },
-      { axis: 'v', sign: -1, screenX: -px, screenY: -py },
-      { axis: 'v', sign: 1, screenX: px, screenY: py },
-    ];
-
-    const facePt = (f: FaceSpec, depthOffset: number, tang: number, liftPx: number): [number, number] => {
-      const n = f.sign * (S + depthOffset);
-      return f.axis === 'u' ? ptBox(n, tang, liftPx) : ptBox(tang, n, liftPx);
-    };
-
-    const drawQuad = (pts: [number, number][], fill: string, stroke?: string) => {
-      ctx.fillStyle = fill;
-      ctx.beginPath();
-      ctx.moveTo(pts[0][0], pts[0][1]);
-      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
-      ctx.closePath();
-      ctx.fill();
-      if (stroke) {
-        ctx.strokeStyle = stroke;
-        ctx.lineWidth = Math.max(0.7, 0.95 * z);
-        ctx.stroke();
-      }
-    };
-
-    const drawBackPortal = (f: FaceSpec) => {
-      const out = 0.11;
-      const tOuter = 0.56;
-      const tInner = 0.42;
-      const topH = 10.6;
-      const wallTopCol = '#8E9AA7';
-      const wallCol = f.screenX < 0 ? '#798593' : '#65717F';
-
-      // Protruding rear portal lintel & shoulders peeking behind the cube
-      drawQuad(
-        [
-          facePt(f, 0, -tOuter, topH),
-          facePt(f, out, -tOuter, topH),
-          facePt(f, out, tOuter, topH),
-          facePt(f, 0, tOuter, topH),
-        ],
-        wallTopCol,
-        '#141920'
-      );
-      drawQuad(
-        [
-          facePt(f, out, -tOuter, topH),
-          facePt(f, out, -tOuter, 0),
-          facePt(f, out, -tInner, 0),
-          facePt(f, out, -tInner, topH),
-        ],
-        wallCol,
-        '#141920'
-      );
-      drawQuad(
-        [
-          facePt(f, out, tInner, topH),
-          facePt(f, out, tInner, 0),
-          facePt(f, out, tOuter, 0),
-          facePt(f, out, tOuter, topH),
-        ],
-        wallCol,
-        '#141920'
-      );
-    };
-
-    const isPortConnected = (f: FaceSpec): boolean => {
-      if (f.axis === 'u') return f.sign === 1 ? hasFwdConn : hasBackConn;
-      if (isSplitterOrFilter) return f.sign === -1 ? hasLeftOut : hasRightOut;
-      return f.sign === -1 ? hasLeftFeed : hasRightFeed;
-    };
-
-    const drawFrontPortal = (f: FaceSpec) => {
-      const out = 0.12;
-      const tOuter = 0.56;
-      const tInner = 0.41;
-      const holeH = 9.2;
-      const lintelH = 11.0;
-      const isLeftWall = f.screenX < 0;
-      const frameFace = isLeftWall ? '#8592A0' : '#6D7A88';
-      const frameSide = isLeftWall ? '#63707E' : '#4E5A68';
-      const frameTop = '#9AA6B3';
-
-      // Dark recessed belt tunnel opening on wall
-      drawQuad(
-        [
-          facePt(f, 0.005, -tInner, holeH),
-          facePt(f, 0.005, tInner, holeH),
-          facePt(f, 0.005, tInner, 1.8),
-          facePt(f, 0.005, -tInner, 1.8),
-        ],
-        '#090C11'
-      );
-
-      // Re-draw emerging belt bed & rails from wall face outward so belt rides cleanly out of the tunnel mouth
-      const portExt = isPortConnected(f) ? 0.28 : 0.09;
-      const beltLift = 6.2;
-      drawQuad(
-        [
-          facePt(f, 0.0, -trackHalfW, beltLift),
-          facePt(f, portExt, -trackHalfW, beltLift),
-          facePt(f, portExt, trackHalfW, beltLift),
-          facePt(f, 0.0, trackHalfW, beltLift),
-        ],
-        blocked ? '#5B2828' : '#1E232A'
-      );
-      drawQuad(
-        [
-          facePt(f, 0.0, -railHalfW, beltLift),
-          facePt(f, portExt, -railHalfW, beltLift),
-          facePt(f, portExt, -trackHalfW, beltLift),
-          facePt(f, 0.0, -trackHalfW, beltLift),
-        ],
-        '#5A6673'
-      );
-      drawQuad(
-        [
-          facePt(f, 0.0, trackHalfW, beltLift),
-          facePt(f, portExt, trackHalfW, beltLift),
-          facePt(f, portExt, railHalfW, beltLift),
-          facePt(f, 0.0, railHalfW, beltLift),
-        ],
-        '#4B5662'
-      );
-
-      // Left/Right side depth cheeks of protruding U-frame
-      for (const sideSign of [-1, 1] as const) {
-        const tEdge = sideSign * tOuter;
-        drawQuad(
-          [
-            facePt(f, 0, tEdge, lintelH),
-            facePt(f, out, tEdge, lintelH),
-            facePt(f, out, tEdge, 0.2),
-            facePt(f, 0, tEdge, 0.2),
-          ],
-          frameSide,
-          '#141920'
-        );
-      }
-
-      // Top protruding hood cap
-      drawQuad(
-        [
-          facePt(f, 0, -tOuter, lintelH),
-          facePt(f, out, -tOuter, lintelH),
-          facePt(f, out, tOuter, lintelH),
-          facePt(f, 0, tOuter, lintelH),
-        ],
-        frameTop,
-        '#141920'
-      );
-
-      // Front inverted-U archway collar face
-      ctx.fillStyle = frameFace;
-      ctx.beginPath();
-      const [p0x, p0y] = facePt(f, out, -tOuter, 0.2);
-      const [p1x, p1y] = facePt(f, out, -tOuter, lintelH);
-      const [p2x, p2y] = facePt(f, out, tOuter, lintelH);
-      const [p3x, p3y] = facePt(f, out, tOuter, 0.2);
-      const [p4x, p4y] = facePt(f, out, tInner, 0.2);
-      const [p5x, p5y] = facePt(f, out, tInner, holeH);
-      const [p6x, p6y] = facePt(f, out, -tInner, holeH);
-      const [p7x, p7y] = facePt(f, out, -tInner, 0.2);
-      ctx.moveTo(p0x, p0y);
-      ctx.lineTo(p1x, p1y);
-      ctx.lineTo(p2x, p2y);
-      ctx.lineTo(p3x, p3y);
-      ctx.lineTo(p4x, p4y);
-      ctx.lineTo(p5x, p5y);
-      ctx.lineTo(p6x, p6y);
-      ctx.lineTo(p7x, p7y);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = '#141920';
-      ctx.lineWidth = Math.max(0.8, 1.0 * z);
-      ctx.stroke();
-    };
-
-    // 8a. Back-facing portals (drawn behind main cube)
-    for (const f of faces) {
-      if (f.screenY <= 0) drawBackPortal(f);
-    }
-
-    // 8b. Main shared cast-steel cube housing
-    drawIsoBoxTextured(ctx, {
-      cx: sx,
-      cy: boxBaseY,
-      wTiles: boxSize,
-      hTiles: boxSize,
-      heightPx: boxH,
-      z,
-      topCol: '#1E252F',
-      leftCol: '#293D54',
-      rightCol: '#1D2C3E',
-      texture: 'metal',
-      outline: '#11161D',
-      noShadow: false,
-    });
-
-    // Dark recessed roof collar band around upper walls
-    for (const f of faces) {
-      if (f.screenY > 0) {
-        drawQuad(
-          [
-            facePt(f, 0.01, -S, boxH),
-            facePt(f, 0.01, S, boxH),
-            facePt(f, 0.01, S, boxH - 2.3),
-            facePt(f, 0.01, -S, boxH - 2.3),
-          ],
-          f.screenX < 0 ? '#192029' : '#141A22'
-        );
-      }
-    }
-
-    // 8c. Front-facing 3D belt portal archways
-    for (const f of faces) {
-      if (f.screenY > 0) drawFrontPortal(f);
-    }
-
-    // 8d. Chamfered corner mounting caps on the 4 corners of the roof
-    const cornerSigns: [-1 | 1, -1 | 1][] = [
-      [-1, -1],
-      [1, -1],
-      [1, 1],
-      [-1, 1],
-    ];
-    for (const [su, sv] of cornerSigns) {
-      const cIn = S - 0.14;
-      const cOut = S + 0.04;
-      drawQuad(
-        [
-          ptBox(su * cIn, sv * cIn, boxH + 0.6),
-          ptBox(su * cOut, sv * cIn, boxH + 0.6),
-          ptBox(su * cOut, sv * cOut, boxH + 0.6),
-          ptBox(su * cIn, sv * cOut, boxH + 0.6),
-        ],
-        '#28323E',
-        '#465566'
-      );
-      if (z >= 0.65) {
-        const [bx, by] = ptBox(su * (S - 0.05), sv * (S - 0.05), boxH + 0.7);
-        ctx.fillStyle = '#86B88A';
-        ctx.beginPath();
-        ctx.arc(bx, by, 0.9 * z, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    // 8e. Shared recessed square top stencil plate
-    const frameS = 0.45;
-    drawQuad(
-      [
-        ptBox(-frameS, -frameS, boxH + 0.2),
-        ptBox(frameS, -frameS, boxH + 0.2),
-        ptBox(frameS, frameS, boxH + 0.2),
-        ptBox(-frameS, frameS, boxH + 0.2),
-      ],
-      '#151B22',
-      '#8D9AA8'
+  // 1-5 & 7-8a: Cached static straight chassis sprite
+  const strKey = `str|${isBridge ? 'br' : isSubCutaway ? 'ug' : 'st'}|d${dispDir}|f${hasFwdConn ? 1 : 0}|b${hasBackConn ? 1 : 0}|ls${leftSpan}|rs${rightSpan}|bx${isBoxJunction ? 1 : 0}|blk${blocked ? 1 : 0}|sh${fxCfg.showShadows ? 1 : 0}|sk${withSkirts ? 1 : 0}|lg${withLegs ? 1 : 0}|rv${withRivets ? 1 : 0}|z${cacheZ}`;
+  const strSprite = getOrCreateBeltSprite(strKey, cacheZ, (sctx, ax, ay, cz) => {
+    drawStraightBeltBaseRaw(
+      sctx,
+      ax,
+      ay,
+      cz,
+      dispDir,
+      isBridge,
+      isSubCutaway,
+      isBoxJunction,
+      hasFwdConn,
+      hasBackConn,
+      leftSpan,
+      rightSpan,
+      blocked,
+      fxCfg.showShadows,
+      withSkirts,
+      withLegs,
+      withRivets
     );
-
-    // 8f. THE ONLY VISUAL DIFFERENCE: Large directional arrow on top (Splitter 1->3 vs Merger 3->1)
-    const arrowCol = '#DCE3EA';
-    const drawArrowPoly = (pts: [number, number][], fill = arrowCol) => {
-      ctx.fillStyle = fill;
-      ctx.beginPath();
-      const [x0, y0] = ptBox(pts[0][0], pts[0][1], boxH + 0.35);
-      ctx.moveTo(x0, y0);
-      for (let i = 1; i < pts.length; i++) {
-        const [xi, yi] = ptBox(pts[i][0], pts[i][1], boxH + 0.35);
-        ctx.lineTo(xi, yi);
-      }
-      ctx.closePath();
-      ctx.fill();
-    };
-
-    if (isSplitterOrFilter) {
-      // 1-to-3 Splitter Arrow: rear stem splitting 90° left, straight forward, 90° right
-      drawArrowPoly([
-        [-0.36, -0.05],
-        [0.05, -0.05],
-        [0.05, 0.05],
-        [-0.36, 0.05],
-      ]);
-      // Crossbar
-      drawArrowPoly([
-        [-0.05, -0.22],
-        [0.05, -0.22],
-        [0.05, 0.22],
-        [-0.05, 0.22],
-      ]);
-      // Forward arrowhead
-      drawArrowPoly([
-        [0.02, -0.05],
-        [0.17, -0.05],
-        [0.17, -0.14],
-        [0.37, 0],
-        [0.17, 0.14],
-        [0.17, 0.05],
-        [0.02, 0.05],
-      ]);
-      // Left 90° arrowhead
-      drawArrowPoly([
-        [-0.05, -0.17],
-        [-0.14, -0.17],
-        [0, -0.37],
-        [0.14, -0.17],
-        [0.05, -0.17],
-      ]);
-      // Right 90° arrowhead
-      drawArrowPoly([
-        [-0.05, 0.17],
-        [-0.14, 0.17],
-        [0, 0.37],
-        [0.14, 0.17],
-        [0.05, 0.17],
-      ]);
-
-      // Optional tiny filter item swatch if filter_belt has a filter item configured
-      if (b.defId === 'filter_belt' && b.splitterConfig?.filterItem) {
-        const [fxCenter, fyCenter] = ptBox(0, 0, boxH + 0.5);
-        ctx.fillStyle = ITEMS[b.splitterConfig.filterItem]?.color || '#86B88A';
-        ctx.beginPath();
-        ctx.arc(fxCenter, fyCenter, 2.0 * z, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#151B22';
-        ctx.lineWidth = Math.max(0.7, 0.9 * z);
-        ctx.stroke();
-      }
-    } else {
-      // 3-to-1 Merger Arrow: 3 incoming stems (left, rear, right) converging into 1 huge forward arrow
-      // Rear incoming stem
-      drawArrowPoly([
-        [-0.37, -0.05],
-        [-0.02, -0.05],
-        [-0.02, 0.05],
-        [-0.37, 0.05],
-      ]);
-      // Left 90° incoming stem
-      drawArrowPoly([
-        [-0.18, -0.37],
-        [-0.09, -0.37],
-        [-0.09, 0.0],
-        [-0.18, 0.0],
-      ]);
-      // Right 90° incoming stem
-      drawArrowPoly([
-        [-0.18, 0.0],
-        [-0.09, 0.0],
-        [-0.09, 0.37],
-        [-0.18, 0.37],
-      ]);
-      // Dominant forward output arrow filling the front half of the stencil plate
-      drawArrowPoly([
-        [-0.12, -0.08],
-        [0.05, -0.08],
-        [0.05, -0.25],
-        [0.38, 0],
-        [0.05, 0.25],
-        [0.05, 0.08],
-        [-0.12, 0.08],
-      ]);
-    }
-  } else if (b.defId === 'loader' || b.defId === 'unloader') {
-    const isLoader = b.defId === 'loader';
-    const mainCol = isLoader ? '#344638' : '#4C3B2B';
-    const frameCol = '#252D36';
-    const accentCol = isLoader ? '#86B88A' : '#E5B756';
-    const gantryH = 15;
-
-    // 1. Heavy structural steel base mounting flanges along belt rails
-    for (const sideSign of [-1, 1] as const) {
-      const vEdge = sideSign * railHalfW * 1.05;
-      const [f0x, f0y] = pt(-0.55, vEdge);
-      const [f1x, f1y] = pt(0.55, vEdge);
-      ctx.strokeStyle = frameCol;
-      ctx.lineWidth = Math.max(1.8, 2.8 * z);
-      ctx.beginPath();
-      ctx.moveTo(f0x, f0y);
-      ctx.lineTo(f1x, f1y);
-      ctx.stroke();
-
-      // Bolt studs on mounting plates
-      if (z >= 0.7) {
-        ctx.fillStyle = '#A3B0BE';
-        for (const bu of [-0.4, 0.4]) {
-          const [bx, by] = pt(bu, vEdge);
-          ctx.beginPath();
-          ctx.arc(bx, by, 0.9 * z, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-    }
-
-    // 2. Twin vertical stanchions supporting overhead gantry
-    const pL_bot = pt(0, -railHalfW * 1.05, 0);
-    const pL_top = pt(0, -railHalfW * 1.05, -gantryH * z);
-    const pR_bot = pt(0, railHalfW * 1.05, 0);
-    const pR_top = pt(0, railHalfW * 1.05, -gantryH * z);
-
-    // Stanchion uprights
-    ctx.strokeStyle = '#394450';
-    ctx.lineWidth = Math.max(2.4, 3.4 * z);
-    ctx.beginPath();
-    ctx.moveTo(pL_bot[0], pL_bot[1]);
-    ctx.lineTo(pL_top[0], pL_top[1]);
-    ctx.moveTo(pR_bot[0], pR_bot[1]);
-    ctx.lineTo(pR_top[0], pR_top[1]);
-    ctx.stroke();
-
-    // Cross-lintel beam spanning over belt
-    ctx.strokeStyle = '#4B5868';
-    ctx.lineWidth = Math.max(2.8, 4.0 * z);
-    ctx.beginPath();
-    ctx.moveTo(pL_top[0], pL_top[1]);
-    ctx.lineTo(pR_top[0], pR_top[1]);
-    ctx.stroke();
-
-    // 3. Central Transfer Chute / Funnel Hopper
-    // For Loader: Funnel draws from rear (-u) container and slopes down onto forward belt (+u)
-    // For Unloader: Scoop draws from belt rear and ejects upward-forward into adjacent container (+u)
-    const chuteU_in = isLoader ? -0.7 : -0.25;
-    const chuteU_out = isLoader ? 0.35 : 0.8;
-    const chuteZ_in = isLoader ? -(gantryH + 4) * z : -3 * z;
-    const chuteZ_out = isLoader ? -3 * z : -(gantryH + 4) * z;
-    const halfChute = trackHalfW * 0.75;
-
-    const [c0x, c0y] = pt(chuteU_in, -halfChute, chuteZ_in);
-    const [c1x, c1y] = pt(chuteU_in, halfChute, chuteZ_in);
-    const [c2x, c2y] = pt(chuteU_out, halfChute * 0.7, chuteZ_out);
-    const [c3x, c3y] = pt(chuteU_out, -halfChute * 0.7, chuteZ_out);
-
-    ctx.fillStyle = mainCol;
-    ctx.beginPath();
-    ctx.moveTo(c0x, c0y);
-    ctx.lineTo(c1x, c1y);
-    ctx.lineTo(c2x, c2y);
-    ctx.lineTo(c3x, c3y);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.strokeStyle = accentCol;
-    ctx.lineWidth = Math.max(1.0, 1.4 * z);
-    ctx.stroke();
-
-    // 4. Directional chevron flow arrows inside/along the chute
-    for (let k = 0; k < 2; k++) {
-      const ph = ((k + (fxCfg.showAnimatedMachinery && !blocked ? timeSec * 3.5 : 0)) / 2) % 1;
-      const uMid = chuteU_in + ph * (chuteU_out - chuteU_in);
-      const zMid = chuteZ_in + ph * (chuteZ_out - chuteZ_in);
-      const [alx, aly] = pt(uMid - 0.12, -halfChute * 0.5, zMid);
-      const [amx, amy] = pt(uMid + 0.08, 0, zMid);
-      const [arx, ary] = pt(uMid - 0.12, halfChute * 0.5, zMid);
-      ctx.strokeStyle = k === 0 ? accentCol : '#DCE3EA';
-      ctx.lineWidth = Math.max(1.3, 1.8 * z);
-      ctx.beginPath();
-      ctx.moveTo(alx, aly);
-      ctx.lineTo(amx, amy);
-      ctx.lineTo(arx, ary);
-      ctx.stroke();
-    }
-
-    // 5. Overhead beacon / indicator lens on gantry top
-    const [beaconX, beaconY] = pt(0, 0, -(gantryH + 4.5) * z);
-    ctx.fillStyle = accentCol;
-    ctx.beginPath();
-    ctx.arc(beaconX, beaconY, 2.4 * z, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#151B22';
-    ctx.lineWidth = Math.max(0.8, 1.0 * z);
-    ctx.stroke();
+  });
+  if (strSprite) {
+    blitCachedSprite(ctx, strSprite, sx, sy, z);
+  } else {
+    drawStraightBeltBaseRaw(
+      ctx,
+      sx,
+      sy,
+      z,
+      dispDir,
+      isBridge,
+      isSubCutaway,
+      isBoxJunction,
+      hasFwdConn,
+      hasBackConn,
+      leftSpan,
+      rightSpan,
+      blocked,
+      fxCfg.showShadows,
+      withSkirts,
+      withLegs,
+      withRivets
+    );
   }
 
-  // 9. Moving Items Riding Atop the Belt Deck
+  // 6. Batched Scrolling Rubber Ribbed Treads & Directional Chevron Cleats continuous across connected seams
+  const uMinClip = hasBackConn ? -1.0 : isBoxJunction ? -0.70 : -0.76;
+  const uMaxClip = hasFwdConn ? 1.0 : isBoxJunction ? 0.70 : 0.76;
+
+  const pushSideBranchChevrons = (sideSign: -1 | 1, span: number, outward: boolean, evenOnly: boolean): boolean => {
+    let drew = false;
+    const minVMag = isBoxJunction ? 0.42 : 0.30;
+    const maxVMag = span;
+    const projSide = (s: number, lat: number): [number, number] =>
+      pt(lat, sideSign * (outward ? s : -s));
+    const sMin = outward ? minVMag : -maxVMag;
+    const sMax = outward ? maxVMag : -minVMag;
+    for (let k = -2; k <= 4; k += evenOnly ? 2 : cleatStep) {
+      if (evenOnly && (k & 1) !== 0) continue;
+      if (!evenOnly && (k & 1) === 0) continue;
+      const sCenter = outward
+        ? ((k + scrollPhase) / 4) * 2.0
+        : -1.0 + ((k + scrollPhase) / 4) * 2.0;
+      if (pushClippedChevron(projSide, sCenter, trackHalfW * 0.65, sMin, sMax, 0.08, 0.13)) {
+        drew = true;
+      }
+    }
+    return drew;
+  };
+
+  ctx.strokeStyle = blocked ? '#8E4343' : '#38414C';
+  ctx.lineWidth = Math.max(1.2, 2.1 * z);
+  ctx.beginPath();
+  let hasMainBase = false;
+  for (let k = -1; k <= 4; k += cleatStep) {
+    const uCenter = -1.0 + ((k + scrollPhase) / 4) * 2.0;
+    if (pushClippedChevron(pt, uCenter, trackHalfW * 0.84, uMinClip, uMaxClip, 0.08, 0.13)) {
+      hasMainBase = true;
+    }
+  }
+  if (leftSpan > 0 && pushSideBranchChevrons(-1, leftSpan, isSplitterOrFilter, false)) {
+    hasMainBase = true;
+  }
+  if (rightSpan > 0 && pushSideBranchChevrons(1, rightSpan, isSplitterOrFilter, false)) {
+    hasMainBase = true;
+  }
+  if (hasMainBase) ctx.stroke();
+
+  // Batch accent chevrons (main belt + side chutes) into a single stroke call
+  ctx.strokeStyle = accentCol;
+  ctx.lineWidth = Math.max(1.1, 1.5 * z);
+  ctx.beginPath();
+  let hasAccent = false;
+  for (let k = -2; k <= 4; k += 2) {
+    const uCenter = -1.0 + ((k + scrollPhase) / 4) * 2.0;
+    if (pushClippedChevron(pt, uCenter, trackHalfW * 0.36, uMinClip, uMaxClip, 0.07, 0.09)) {
+      hasAccent = true;
+    }
+  }
+  if (leftSpan > 0 && pushSideBranchChevrons(-1, leftSpan, isSplitterOrFilter, true)) {
+    hasAccent = true;
+  }
+  if (rightSpan > 0 && pushSideBranchChevrons(1, rightSpan, isSplitterOrFilter, true)) {
+    hasAccent = true;
+  }
+  if (hasAccent) ctx.stroke();
+
+  // 8. Specialized Belt Unit Housings (Splitter/Filter 90°)
+  if (isBoxJunction) {
+    const leftConn = isSplitterOrFilter ? hasLeftOut : hasLeftFeed;
+    const rightConn = isSplitterOrFilter ? hasRightOut : hasRightFeed;
+    const filterItemId = b.defId === 'filter_belt' ? b.splitterConfig?.filterItem || '' : '';
+    const filterItemColor = filterItemId ? ITEMS[filterItemId]?.color || '#86B88A' : null;
+    const boxKey = `box|${isSplitterOrFilter ? 'sp' : 'mg'}|d${dispDir}|f${hasFwdConn ? 1 : 0}|b${hasBackConn ? 1 : 0}|l${leftConn ? 1 : 0}|r${rightConn ? 1 : 0}|blk${blocked ? 1 : 0}|fi${filterItemId}|sh${fxCfg.showShadows ? 1 : 0}|dt${showDetails ? 1 : 0}|q${fxCfg.quality}|cb${withCornerBolts ? 1 : 0}|z${cacheZ}`;
+    const boxSprite = getOrCreateBeltSprite(boxKey, cacheZ, (sctx, ax, ay, cz) => {
+      drawBoxJunctionHousingRaw(
+        sctx,
+        ax,
+        ay,
+        cz,
+        dispDir,
+        isSplitterOrFilter,
+        hasFwdConn,
+        hasBackConn,
+        leftConn,
+        rightConn,
+        blocked,
+        filterItemColor,
+        withCornerBolts
+      );
+    });
+    if (boxSprite) {
+      blitCachedSprite(ctx, boxSprite, sx, sy, z);
+    } else {
+      drawBoxJunctionHousingRaw(
+        ctx,
+        sx,
+        sy,
+        z,
+        dispDir,
+        isSplitterOrFilter,
+        hasFwdConn,
+        hasBackConn,
+        leftConn,
+        rightConn,
+        blocked,
+        filterItemColor,
+        withCornerBolts
+      );
+    }
+  }
+
+  // 9. Moving Items Riding Atop the Belt Deck (curving smoothly from side inputs when applicable)
   for (const item of b.beltItems) {
     if (isBoxJunction && item.progress > 0.16 && item.progress < 0.84) {
-      continue; // Item passes hidden through the enclosed splitter/merger tunnel
+      continue; // Item passes hidden through the enclosed splitter tunnel
     }
-    const u = (item.progress - 0.5) * 2.0; // -1.0 -> +1.0 across full tile length
-    const [ix, iy] = pt(u, 0, -2.0 * z);
+    let ix: number;
+    let iy: number;
+    if (!isBoxJunction && (item.laneOffset === -1 || item.laneOffset === 1)) {
+      const p = Math.max(0, Math.min(1, item.progress));
+      const omt = 1 - p;
+      const u = p * p;
+      const v = omt * omt * item.laneOffset;
+      [ix, iy] = pt(u, v, -2.0 * z);
+    } else {
+      const u = (item.progress - 0.5) * 2.0; // -1.0 -> +1.0 across full tile length
+      [ix, iy] = pt(u, 0, -2.0 * z);
+    }
     drawBeltItemVisual(ctx, ix, iy, z, item.itemId);
   }
 }
@@ -3394,6 +3722,841 @@ function isRoadConnected(state: GameState, gx: number, gy: number): boolean {
   return def?.isRoad === true || b.defId === 'train_station';
 }
 
+const MAX_ROAD_SPRITES = 192;
+const roadSpriteCache = new Map<string, CachedSpriteEntry>();
+
+function drawRoadTileRaw(
+  ctx: CanvasRenderingContext2D,
+  sx: number,
+  sy: number,
+  z: number,
+  connDR: boolean,
+  connDL: boolean,
+  connUL: boolean,
+  connUR: boolean,
+  variant: number
+): void {
+  const hw = (TILE_W / 2) * z;
+  const hh = (TILE_H / 2) * z;
+  const connCount = (connDR ? 1 : 0) + (connDL ? 1 : 0) + (connUL ? 1 : 0) + (connUR ? 1 : 0);
+
+  // Tile-local (a, b) coordinates in [-1, 1]^2 where:
+  // +a = DR edge (+1, 0), -a = UL edge (-1, 0), +b = DL edge (0, +1), -b = UR edge (0, -1)
+  const tilePt = (a: number, b: number): [number, number] => [
+    sx + (a - b) * (hw * 0.5),
+    sy + (a + b) * (hh * 0.5),
+  ];
+
+  // Deterministic random generator for stable, organic trail details per tile variant
+  const vx = variant * 17 + 3;
+  const vy = variant * 29 + 7;
+  const pathRnd = (seed: number): number => {
+    let h = (vx * 374761393 + vy * 668265263 + seed * 1013904223) ^ 0x5bf03635;
+    h = Math.imul(h ^ (h >>> 16), 2246822519);
+    h = Math.imul(h ^ (h >>> 13), 3266489917);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  };
+
+  // If completely isolated tile, draw a charming rustic gravel clearing
+  if (connCount === 0) {
+    const rhw = hw * 1.01;
+    const rhh = hh * 1.01;
+    ctx.fillStyle = '#544231';
+    ctx.beginPath();
+    ctx.ellipse(sx, sy, rhw * 0.46, rhh * 0.46, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#7E6953';
+    ctx.beginPath();
+    ctx.ellipse(sx, sy, rhw * 0.36, rhh * 0.36, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#9B866E';
+    ctx.beginPath();
+    ctx.ellipse(sx, sy, rhw * 0.22, rhh * 0.22, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const stoneColors = ['#A89883', '#C0B19D', '#6E5E4E', '#8A7A68'];
+    for (let s = 0; s < 4; s++) {
+      const ang = s * Math.PI * 0.5 + pathRnd(s) * 0.4;
+      const radX = (4 + pathRnd(s + 5) * 5) * z * 0.5;
+      const radY = radX * 0.5;
+      const px = sx + Math.cos(ang) * radX;
+      const py = sy + Math.sin(ang) * radY;
+      const stoneR = (1.4 + pathRnd(s + 10) * 1.3) * z;
+
+      ctx.fillStyle = 'rgba(35, 25, 18, 0.45)';
+      ctx.beginPath();
+      ctx.ellipse(px, py + 0.6 * z, stoneR, stoneR * 0.55, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = stoneColors[s % stoneColors.length];
+      ctx.beginPath();
+      ctx.ellipse(px, py, stoneR, stoneR * 0.5, (pathRnd(s + 15) - 0.5) * 0.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    return;
+  }
+
+  // Half-widths in tile-local (a, b) units (edge midpoint is at 1.0)
+  const wEarth = 0.70;
+  const wTrail = 0.52;
+  const wTread = 0.28;
+  const edgeExt = 1.02; // 2% overlap strictly across connected tile edges to prevent subpixel seams
+
+  const isStraightDR_UL = connCount === 2 && connDR && connUL;
+  const isStraightDL_UR = connCount === 2 && connDL && connUR;
+  const isTurn = connCount === 2 && !isStraightDR_UL && !isStraightDL_UR;
+
+  const drawPolyAB = (pts: [number, number][], color: string) => {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    const [x0, y0] = tilePt(pts[0][0], pts[0][1]);
+    ctx.moveTo(x0, y0);
+    for (let i = 1; i < pts.length; i++) {
+      const [xi, yi] = tilePt(pts[i][0], pts[i][1]);
+      ctx.lineTo(xi, yi);
+    }
+    ctx.closePath();
+    ctx.fill();
+  };
+
+  const drawHubCircleAB = (r: number, color: string) => {
+    const segs = 12;
+    const pts: [number, number][] = [];
+    for (let i = 0; i < segs; i++) {
+      const ang = (i / segs) * Math.PI * 2;
+      pts.push([Math.cos(ang) * r, Math.sin(ang) * r]);
+    }
+    drawPolyAB(pts, color);
+  };
+
+  const drawSmoothTurnLayer = (sa: -1 | 1, sb: -1 | 1, w: number, color: string) => {
+    const rOut = 1 + w;
+    const rIn = 1 - w;
+    const steps = 8;
+    const pts: [number, number][] = [];
+    // Flat extension slightly past edge a = sa * edgeExt
+    pts.push([sa * edgeExt, sb * (1 - rOut)]);
+    for (let i = 0; i <= steps; i++) {
+      const th = (i / steps) * (Math.PI / 2);
+      pts.push([sa * (1 - rOut * Math.cos(th)), sb * (1 - rOut * Math.sin(th))]);
+    }
+    // Flat extension slightly past edge b = sb * edgeExt
+    pts.push([sa * (1 - rOut), sb * edgeExt]);
+    pts.push([sa * (1 - rIn), sb * edgeExt]);
+    for (let i = steps; i >= 0; i--) {
+      const th = (i / steps) * (Math.PI / 2);
+      pts.push([sa * (1 - rIn * Math.cos(th)), sb * (1 - rIn * Math.sin(th))]);
+    }
+    pts.push([sa * edgeExt, sb * (1 - rIn)]);
+    drawPolyAB(pts, color);
+  };
+
+  const drawCornerFilletAB = (sa: -1 | 1, sb: -1 | 1, w: number, color: string) => {
+    const rIn = 1 - w;
+    const steps = 6;
+    const pts: [number, number][] = [[sa * w, sb * w]];
+    for (let i = 0; i <= steps; i++) {
+      const th = (i / steps) * (Math.PI / 2);
+      pts.push([sa * (1 - rIn * Math.cos(th)), sb * (1 - rIn * Math.sin(th))]);
+    }
+    drawPolyAB(pts, color);
+  };
+
+  const drawLayer = (w: number, color: string) => {
+    if (isTurn) {
+      const sa: -1 | 1 = connDR ? 1 : -1;
+      const sb: -1 | 1 = connDL ? 1 : -1;
+      drawSmoothTurnLayer(sa, sb, w, color);
+      return;
+    }
+
+    if (isStraightDR_UL) {
+      drawPolyAB(
+        [
+          [-edgeExt, -w],
+          [edgeExt, -w],
+          [edgeExt, w],
+          [-edgeExt, w],
+        ],
+        color
+      );
+      return;
+    }
+
+    if (isStraightDL_UR) {
+      drawPolyAB(
+        [
+          [-w, -edgeExt],
+          [w, -edgeExt],
+          [w, edgeExt],
+          [-w, edgeExt],
+        ],
+        color
+      );
+      return;
+    }
+
+    // 1-way dead end or 3/4-way intersection: rounded center hub + bounded arms + inner corner fillets
+    drawHubCircleAB(w, color);
+    if (connDR) {
+      drawPolyAB(
+        [
+          [0, -w],
+          [edgeExt, -w],
+          [edgeExt, w],
+          [0, w],
+        ],
+        color
+      );
+    }
+    if (connUL) {
+      drawPolyAB(
+        [
+          [-edgeExt, -w],
+          [0, -w],
+          [0, w],
+          [-edgeExt, w],
+        ],
+        color
+      );
+    }
+    if (connDL) {
+      drawPolyAB(
+        [
+          [-w, 0],
+          [w, 0],
+          [w, edgeExt],
+          [-w, edgeExt],
+        ],
+        color
+      );
+    }
+    if (connUR) {
+      drawPolyAB(
+        [
+          [-w, -edgeExt],
+          [w, -edgeExt],
+          [w, 0],
+          [-w, 0],
+        ],
+        color
+      );
+    }
+
+    if (connCount >= 3) {
+      if (connDR && connUR) drawCornerFilletAB(1, -1, w, color);
+      if (connUR && connUL) drawCornerFilletAB(-1, -1, w, color);
+      if (connUL && connDL) drawCornerFilletAB(-1, 1, w, color);
+      if (connDL && connDR) drawCornerFilletAB(1, 1, w, color);
+    }
+  };
+
+  // --- LAYER 1: BASE TRODDEN EARTH VERGE ---
+  drawLayer(wEarth, '#544231');
+  // --- LAYER 2: PACKED GRAVEL & COMPACTED DIRT TRAIL ---
+  drawLayer(wTrail, '#7E6953');
+  // --- LAYER 3: SUNLIT CENTER FOOT-TRACK & RUNNER STRIP ---
+  drawLayer(wTread, '#9B866E');
+
+  // --- LAYER 4: NATURAL EMBEDDED GRAVEL STONES ---
+  const stonePalette = ['#A89883', '#C0B19D', '#6E5E4E', '#8A7A68', '#B3A490'];
+  const drawStoneAtAB = (a: number, b: number, sSize: number, colorIdx: number, angle = 0) => {
+    const [px, py] = tilePt(a, b);
+    const stoneR = sSize * z;
+    ctx.fillStyle = 'rgba(32, 23, 16, 0.4)';
+    ctx.beginPath();
+    ctx.ellipse(px, py + 0.6 * z, stoneR, stoneR * 0.55, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = stonePalette[colorIdx % stonePalette.length];
+    ctx.beginPath();
+    ctx.ellipse(px, py, stoneR, stoneR * 0.5, angle, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(235, 225, 210, 0.35)';
+    ctx.beginPath();
+    ctx.arc(px - stoneR * 0.25, py - stoneR * 0.15, Math.max(0.5, stoneR * 0.25), 0, Math.PI * 2);
+    ctx.fill();
+  };
+
+  if (isTurn) {
+    const sa: -1 | 1 = connDR ? 1 : -1;
+    const sb: -1 | 1 = connDL ? 1 : -1;
+    for (let s = 0; s < 3; s++) {
+      const th = (0.18 + s * 0.32 + (pathRnd(s + 12) - 0.5) * 0.08) * (Math.PI / 2);
+      const rad = 1 + (pathRnd(s + 22) - 0.5) * 0.42;
+      const a = sa * (1 - rad * Math.cos(th));
+      const b = sb * (1 - rad * Math.sin(th));
+      const stoneSize = 1.3 + pathRnd(s + 32) * 1.1;
+      const colIdx = Math.floor(pathRnd(s + 42) * stonePalette.length);
+      drawStoneAtAB(a, b, stoneSize, colIdx, (pathRnd(s + 52) - 0.5) * 0.6);
+    }
+  } else {
+    const addArmStonesAB = (da: number, db: number, seedOffset: number) => {
+      for (let s = 0; s < 2; s++) {
+        const dist = 0.45 + s * 0.34 + (pathRnd(seedOffset + s) - 0.5) * 0.12;
+        const lat = (pathRnd(seedOffset + s + 10) - 0.5) * (wTrail * 0.65);
+        const a = da * dist - db * lat;
+        const b = db * dist + da * lat;
+        const stoneSize = 1.2 + pathRnd(seedOffset + s + 20) * 1.1;
+        const colIdx = Math.floor(pathRnd(seedOffset + s + 30) * stonePalette.length);
+        drawStoneAtAB(a, b, stoneSize, colIdx, (pathRnd(seedOffset + s + 40) - 0.5) * 0.6);
+      }
+    };
+    if (connDR) addArmStonesAB(1, 0, 10);
+    if (connDL) addArmStonesAB(0, 1, 40);
+    if (connUL) addArmStonesAB(-1, 0, 70);
+    if (connUR) addArmStonesAB(0, -1, 100);
+
+    if (connCount >= 2) {
+      drawStoneAtAB(0, 0, 2.0 + pathRnd(5) * 0.7, 1, 0.15);
+      drawStoneAtAB((pathRnd(6) - 0.5) * 0.25, (pathRnd(7) - 0.5) * 0.25, 1.3, 3, -0.2);
+    } else if (connCount === 1) {
+      drawStoneAtAB(0, 0, 1.9, 0, 0);
+      drawStoneAtAB((pathRnd(8) - 0.5) * 0.22, (pathRnd(9) - 0.5) * 0.22, 1.2, 2, 0.3);
+    }
+  }
+
+  // --- LAYER 5: SUBTLE DIRT WHEEL RUTS (straight & curved) ---
+  ctx.strokeStyle = 'rgba(74, 58, 42, 0.36)';
+  ctx.lineWidth = Math.max(1.0, 1.35 * z);
+  const rutOff = 0.22;
+  if (isStraightDR_UL) {
+    ctx.beginPath();
+    const [a0, b0] = tilePt(-1.01, -rutOff);
+    const [a1, b1] = tilePt(1.01, -rutOff);
+    const [c0, d0] = tilePt(-1.01, rutOff);
+    const [c1, d1] = tilePt(1.01, rutOff);
+    ctx.moveTo(a0, b0);
+    ctx.lineTo(a1, b1);
+    ctx.moveTo(c0, d0);
+    ctx.lineTo(c1, d1);
+    ctx.stroke();
+  } else if (isStraightDL_UR) {
+    ctx.beginPath();
+    const [a0, b0] = tilePt(-rutOff, -1.01);
+    const [a1, b1] = tilePt(-rutOff, 1.01);
+    const [c0, d0] = tilePt(rutOff, -1.01);
+    const [c1, d1] = tilePt(rutOff, 1.01);
+    ctx.moveTo(a0, b0);
+    ctx.lineTo(a1, b1);
+    ctx.moveTo(c0, d0);
+    ctx.lineTo(c1, d1);
+    ctx.stroke();
+  } else if (isTurn) {
+    const sa: -1 | 1 = connDR ? 1 : -1;
+    const sb: -1 | 1 = connDL ? 1 : -1;
+    const steps = 8;
+    ctx.beginPath();
+    for (const rRut of [1 - rutOff, 1 + rutOff]) {
+      for (let i = 0; i <= steps; i++) {
+        const th = (i / steps) * (Math.PI / 2);
+        const [rx, ry] = tilePt(sa * (1 - rRut * Math.cos(th)), sb * (1 - rRut * Math.sin(th)));
+        if (i === 0) ctx.moveTo(rx, ry);
+        else ctx.lineTo(rx, ry);
+      }
+    }
+    ctx.stroke();
+  }
+}
+
+function isRailConnected(
+  state: GameState,
+  gx: number,
+  gy: number,
+  fromGx: number,
+  fromGy: number
+): boolean {
+  if (gx < 0 || gx >= state.width || gy < 0 || gy >= state.height) return false;
+  const tile = getTile(state, gx, gy);
+  if (!tile || !tile.buildingId) return false;
+  const b = state.buildings[tile.buildingId];
+  if (!b) return false;
+  if (b.defId === 'railway' || b.defId === 'bridge_rail') return true;
+  if (b.defId === 'train_station') {
+    const { corridor } = getStationTrackTiles(b);
+    const first = corridor[0];
+    const last = corridor[corridor.length - 1];
+    const stepX = Math.sign(corridor[1].x - first.x);
+    const stepY = Math.sign(corridor[1].y - first.y);
+    if (gx === first.x && gy === first.y && fromGx === first.x - stepX && fromGy === first.y - stepY) {
+      return true;
+    }
+    if (gx === last.x && gy === last.y && fromGx === last.x + stepX && fromGy === last.y + stepY) {
+      return true;
+    }
+    return false;
+  }
+  if (b.defId === 'sales_tunnel') {
+    const { entryTile, doorDir } = getSalesTunnelTrackTiles(b);
+    const doorVecs: Record<Direction, [number, number]> = {
+      0: [0, -1],
+      1: [1, 0],
+      2: [0, 1],
+      3: [-1, 0],
+    };
+    const [dx, dy] = doorVecs[doorDir];
+    return gx === entryTile.x && gy === entryTile.y && fromGx === entryTile.x + dx && fromGy === entryTile.y + dy;
+  }
+  return false;
+}
+
+function drawRailTileRaw(
+  ctx: CanvasRenderingContext2D,
+  sx: number,
+  sy: number,
+  z: number,
+  isBridge: boolean,
+  connDR: boolean,
+  connDL: boolean,
+  connUL: boolean,
+  connUR: boolean
+): void {
+  const hw = (TILE_W / 2) * z;
+  const hh = (TILE_H / 2) * z;
+  const connCount = (connDR ? 1 : 0) + (connDL ? 1 : 0) + (connUL ? 1 : 0) + (connUR ? 1 : 0);
+
+  // Tile-local (a, b) in [-1, 1]^2 matching exact isometric grid & train_station scale (1 isoPt = 1.72 tilePt)
+  const tilePt = (a: number, b: number, elevPx = 0): [number, number] => [
+    sx + (a - b) * (hw * 0.5),
+    sy + (a + b) * (hh * 0.5) - elevPx * z,
+  ];
+
+  // Unified track geometry matching train_station & sales_tunnel:
+  const wBallast = 0.65;
+  const wTie = 0.48;
+  const wRail = 0.258;
+  const edgeExt = 1.015;
+
+  const isStraightDR_UL = connCount === 2 && connDR && connUL;
+  const isStraightDL_UR = connCount === 2 && connDL && connUR;
+  const isTurn = connCount === 2 && !isStraightDR_UL && !isStraightDL_UR;
+
+  const drawPolyAB = (pts: [number, number][], color: string, elevPx = 0, stroke?: string) => {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    const [x0, y0] = tilePt(pts[0][0], pts[0][1], elevPx);
+    ctx.moveTo(x0, y0);
+    for (let i = 1; i < pts.length; i++) {
+      const [xi, yi] = tilePt(pts[i][0], pts[i][1], elevPx);
+      ctx.lineTo(xi, yi);
+    }
+    ctx.closePath();
+    ctx.fill();
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = Math.max(0.7, 0.9 * z);
+      ctx.stroke();
+    }
+  };
+
+  const drawSmoothTurnBand = (
+    sa: -1 | 1,
+    sb: -1 | 1,
+    rInOffset: number,
+    rOutOffset: number,
+    color: string,
+    elevPx = 0
+  ) => {
+    const rOut = 1 + rOutOffset;
+    const rIn = 1 - rInOffset;
+    const steps = 10;
+    const pts: [number, number][] = [];
+    pts.push([sa * edgeExt, sb * (1 - rOut)]);
+    for (let i = 0; i <= steps; i++) {
+      const th = (i / steps) * (Math.PI / 2);
+      pts.push([sa * (1 - rOut * Math.cos(th)), sb * (1 - rOut * Math.sin(th))]);
+    }
+    pts.push([sa * (1 - rOut), sb * edgeExt]);
+    pts.push([sa * (1 - rIn), sb * edgeExt]);
+    for (let i = steps; i >= 0; i--) {
+      const th = (i / steps) * (Math.PI / 2);
+      pts.push([sa * (1 - rIn * Math.cos(th)), sb * (1 - rIn * Math.sin(th))]);
+    }
+    pts.push([sa * edgeExt, sb * (1 - rIn)]);
+    drawPolyAB(pts, color, elevPx);
+  };
+
+  const drawArmBand = (w: number, color: string, elevPx = 0) => {
+    if (isTurn) {
+      const sa: -1 | 1 = connDR ? 1 : -1;
+      const sb: -1 | 1 = connDL ? 1 : -1;
+      drawSmoothTurnBand(sa, sb, w, w, color, elevPx);
+      return;
+    }
+
+    if (isStraightDR_UL) {
+      drawPolyAB(
+        [
+          [-edgeExt, -w],
+          [edgeExt, -w],
+          [edgeExt, w],
+          [-edgeExt, w],
+        ],
+        color,
+        elevPx
+      );
+      return;
+    }
+
+    if (isStraightDL_UR) {
+      drawPolyAB(
+        [
+          [-w, -edgeExt],
+          [w, -edgeExt],
+          [w, edgeExt],
+          [-w, edgeExt],
+        ],
+        color,
+        elevPx
+      );
+      return;
+    }
+
+    // 1-way dead end or 3/4-way junction
+    const hubLimit = connCount === 1 ? 0.65 : w;
+    if (connCount === 1) {
+      if (connDR) {
+        drawPolyAB(
+          [
+            [-hubLimit, -w],
+            [edgeExt, -w],
+            [edgeExt, w],
+            [-hubLimit, w],
+          ],
+          color,
+          elevPx
+        );
+      } else if (connUL) {
+        drawPolyAB(
+          [
+            [-edgeExt, -w],
+            [hubLimit, -w],
+            [hubLimit, w],
+            [-edgeExt, w],
+          ],
+          color,
+          elevPx
+        );
+      } else if (connDL) {
+        drawPolyAB(
+          [
+            [-w, -hubLimit],
+            [w, -hubLimit],
+            [w, edgeExt],
+            [-w, edgeExt],
+          ],
+          color,
+          elevPx
+        );
+      } else if (connUR) {
+        drawPolyAB(
+          [
+            [-w, -edgeExt],
+            [w, -edgeExt],
+            [w, hubLimit],
+            [-w, hubLimit],
+          ],
+          color,
+          elevPx
+        );
+      }
+      return;
+    }
+
+    drawPolyAB(
+      [
+        [-w, -w],
+        [w, -w],
+        [w, w],
+        [-w, w],
+      ],
+      color,
+      elevPx
+    );
+    if (connDR) {
+      drawPolyAB([[0, -w], [edgeExt, -w], [edgeExt, w], [0, w]], color, elevPx);
+    }
+    if (connUL) {
+      drawPolyAB([[-edgeExt, -w], [0, -w], [0, w], [-edgeExt, w]], color, elevPx);
+    }
+    if (connDL) {
+      drawPolyAB([[-w, 0], [w, 0], [w, edgeExt], [-w, edgeExt]], color, elevPx);
+    }
+    if (connUR) {
+      drawPolyAB([[-w, -edgeExt], [w, -edgeExt], [w, 0], [-w, 0]], color, elevPx);
+    }
+    // Rounded junction corner fillets
+    const drawFillet = (sa: -1 | 1, sb: -1 | 1) => {
+      const rIn = 1 - w;
+      const steps = 6;
+      const pts: [number, number][] = [[sa * w, sb * w]];
+      for (let i = 0; i <= steps; i++) {
+        const th = (i / steps) * (Math.PI / 2);
+        pts.push([sa * (1 - rIn * Math.cos(th)), sb * (1 - rIn * Math.sin(th))]);
+      }
+      drawPolyAB(pts, color, elevPx);
+    };
+    if (connDR && connUR) drawFillet(1, -1);
+    if (connUR && connUL) drawFillet(-1, -1);
+    if (connUL && connDL) drawFillet(-1, 1);
+    if (connDL && connDR) drawFillet(1, 1);
+  };
+
+  // --- BRIDGE DECK & STEEL TRUSS GIRDERS (Railway Bridge only) ---
+  if (isBridge) {
+    const wDeck = 0.90;
+    const wCurbIn = 0.74;
+    const wCurbOut = 0.89;
+    const girderDrop = 5.0 * z;
+
+    // Helper for front-facing vertical deck girder wall between (a0, b0) and (a1, b1)
+    const drawGirderWall = (a0: number, b0: number, a1: number, b1: number, col: string) => {
+      const [x0, y0] = tilePt(a0, b0, 0.2);
+      const [x1, y1] = tilePt(a1, b1, 0.2);
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.lineTo(x1, y1 + girderDrop);
+      ctx.lineTo(x0, y0 + girderDrop);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#252A30';
+      ctx.lineWidth = Math.max(0.7, 0.9 * z);
+      ctx.stroke();
+    };
+
+    // Subtle stone/steel bridge deck apron & vertical side girders
+    if (isStraightDR_UL) {
+      drawGirderWall(-edgeExt, wDeck, edgeExt, wDeck, '#4A525C');
+    } else if (isStraightDL_UR) {
+      drawGirderWall(wDeck, -edgeExt, wDeck, edgeExt, '#363D45');
+    } else if (isTurn) {
+      const sa: -1 | 1 = connDR ? 1 : -1;
+      const sb: -1 | 1 = connDL ? 1 : -1;
+      const rOut = 1 + wDeck;
+      const steps = 8;
+      // Draw subtle front-facing girder edge under outer/inner curve facing camera (+a / +b)
+      if (sa === 1 || sb === 1) {
+        const pts: [number, number][] = [];
+        for (let i = 0; i <= steps; i++) {
+          const th = (i / steps) * (Math.PI / 2);
+          pts.push([sa * (1 - rOut * Math.cos(th)), sb * (1 - rOut * Math.sin(th))]);
+        }
+        ctx.fillStyle = '#3F464F';
+        ctx.beginPath();
+        for (let i = 0; i < pts.length; i++) {
+          const [px, py] = tilePt(pts[i][0], pts[i][1], 0.2);
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        for (let i = pts.length - 1; i >= 0; i--) {
+          const [px, py] = tilePt(pts[i][0], pts[i][1], 0.2);
+          ctx.lineTo(px, py + girderDrop);
+        }
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else {
+      if (!connDL) drawGirderWall(connUL ? -edgeExt : -wDeck, wDeck, connDR ? edgeExt : wDeck, wDeck, '#4A525C');
+      if (!connDR) drawGirderWall(wDeck, connUR ? -edgeExt : -wDeck, wDeck, connDL ? edgeExt : wDeck, '#363D45');
+    }
+
+    // Reinforced bridge deck slab
+    drawArmBand(wDeck, '#676F78', 0.2);
+
+    // Side steel girder parapet curbs flanking ballast
+    if (isTurn) {
+      const sa: -1 | 1 = connDR ? 1 : -1;
+      const sb: -1 | 1 = connDL ? 1 : -1;
+      drawSmoothTurnBand(sa, sb, -wCurbIn, wCurbOut, '#8C959E', 1.2);
+      drawSmoothTurnBand(sa, sb, wCurbOut, -wCurbIn, '#8C959E', 1.2);
+    } else if (isStraightDR_UL) {
+      drawPolyAB([[-edgeExt, -wCurbOut], [edgeExt, -wCurbOut], [edgeExt, -wCurbIn], [-edgeExt, -wCurbIn]], '#8C959E', 1.2);
+      drawPolyAB([[-edgeExt, wCurbIn], [edgeExt, wCurbIn], [edgeExt, wCurbOut], [-edgeExt, wCurbOut]], '#7B848E', 1.2);
+    } else if (isStraightDL_UR) {
+      drawPolyAB([[-wCurbOut, -edgeExt], [-wCurbIn, -edgeExt], [-wCurbIn, edgeExt], [-wCurbOut, edgeExt]], '#8C959E', 1.2);
+      drawPolyAB([[wCurbIn, -edgeExt], [wCurbOut, -edgeExt], [wCurbOut, edgeExt], [wCurbIn, edgeExt]], '#7B848E', 1.2);
+    } else if (connCount === 1) {
+      if (connDR || connUL) {
+        const s0 = connUL ? -edgeExt : -0.65;
+        const s1 = connDR ? edgeExt : 0.65;
+        drawPolyAB([[s0, -wCurbOut], [s1, -wCurbOut], [s1, -wCurbIn], [s0, -wCurbIn]], '#8C959E', 1.2);
+        drawPolyAB([[s0, wCurbIn], [s1, wCurbIn], [s1, wCurbOut], [s0, wCurbOut]], '#7B848E', 1.2);
+      } else {
+        const s0 = connUR ? -edgeExt : -0.65;
+        const s1 = connDL ? edgeExt : 0.65;
+        drawPolyAB([[-wCurbOut, s0], [-wCurbIn, s0], [-wCurbIn, s1], [-wCurbOut, s1]], '#8C959E', 1.2);
+        drawPolyAB([[wCurbIn, s0], [wCurbOut, s0], [wCurbOut, s1], [wCurbIn, s1]], '#7B848E', 1.2);
+      }
+    }
+  }
+
+  // --- LAYER 1: GRAVEL BALLAST (exact #3C352E match to train_station) ---
+  drawArmBand(wBallast, '#3C352E', 0.4);
+
+  // --- LAYER 2: WOODEN RAILWAY SLEEPERS / TIES (exact #2B1F16 match to train_station) ---
+  ctx.strokeStyle = '#2B1F16';
+  ctx.lineWidth = Math.max(1.4, 2.0 * z);
+  const drawTieLine = (a0: number, b0: number, a1: number, b1: number) => {
+    const [x0, y0] = tilePt(a0, b0, 0.6);
+    const [x1, y1] = tilePt(a1, b1, 0.6);
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+  };
+
+  if (isTurn) {
+    const sa: -1 | 1 = connDR ? 1 : -1;
+    const sb: -1 | 1 = connDL ? 1 : -1;
+    for (let i = 0; i < 5; i++) {
+      const th = ((i + 0.5) / 5) * (Math.PI / 2);
+      const c = Math.cos(th);
+      const s = Math.sin(th);
+      const r0 = 1 - wTie;
+      const r1 = 1 + wTie;
+      drawTieLine(sa * (1 - r0 * c), sb * (1 - r0 * s), sa * (1 - r1 * c), sb * (1 - r1 * s));
+    }
+  } else if (isStraightDR_UL) {
+    for (const pos of [-0.80, -0.40, 0, 0.40, 0.80]) {
+      drawTieLine(pos, -wTie, pos, wTie);
+    }
+  } else if (isStraightDL_UR) {
+    for (const pos of [-0.80, -0.40, 0, 0.40, 0.80]) {
+      drawTieLine(-wTie, pos, wTie, pos);
+    }
+  } else if (connCount === 1) {
+    const armOffsets = [0.80, 0.40, 0, -0.40];
+    if (connDR) for (const o of armOffsets) drawTieLine(o, -wTie, o, wTie);
+    if (connUL) for (const o of armOffsets) drawTieLine(-o, -wTie, -o, wTie);
+    if (connDL) for (const o of armOffsets) drawTieLine(-wTie, o, wTie, o);
+    if (connUR) for (const o of armOffsets) drawTieLine(-wTie, -o, wTie, -o);
+  } else {
+    // 3-way / 4-way junction ties
+    if (connDR) for (const o of [0.80, 0.44]) drawTieLine(o, -wTie, o, wTie);
+    if (connUL) for (const o of [-0.80, -0.44]) drawTieLine(o, -wTie, o, wTie);
+    if (connDL) for (const o of [0.80, 0.44]) drawTieLine(-wTie, o, wTie, o);
+    if (connUR) for (const o of [-0.80, -0.44]) drawTieLine(-wTie, o, wTie, o);
+    drawTieLine(-wTie * 0.8, -wTie * 0.8, wTie * 0.8, wTie * 0.8);
+    drawTieLine(-wTie * 0.8, wTie * 0.8, wTie * 0.8, -wTie * 0.8);
+  }
+
+  // --- LAYER 3: TWIN 2-PASS STEEL RAILS (exact #6E7882 web + #C8D0D8 crown match to train_station) ---
+  const railPaths: [number, number][][] = [];
+
+  const pushStraightAxisRails = (axis: 'a' | 'b', start: number, end: number) => {
+    if (axis === 'a') {
+      railPaths.push([[start, -wRail], [end, -wRail]]);
+      railPaths.push([[start, wRail], [end, wRail]]);
+    } else {
+      railPaths.push([[-wRail, start], [-wRail, end]]);
+      railPaths.push([[wRail, start], [wRail, end]]);
+    }
+  };
+
+  const pushTurnRails = (sa: -1 | 1, sb: -1 | 1) => {
+    const steps = 10;
+    for (const r of [1 - wRail, 1 + wRail]) {
+      const pts: [number, number][] = [];
+      pts.push([sa * edgeExt, sb * (1 - r)]);
+      for (let i = 0; i <= steps; i++) {
+        const th = (i / steps) * (Math.PI / 2);
+        pts.push([sa * (1 - r * Math.cos(th)), sb * (1 - r * Math.sin(th))]);
+      }
+      pts.push([sa * (1 - r), sb * edgeExt]);
+      railPaths.push(pts);
+    }
+  };
+
+  if (isTurn) {
+    const sa: -1 | 1 = connDR ? 1 : -1;
+    const sb: -1 | 1 = connDL ? 1 : -1;
+    pushTurnRails(sa, sb);
+  } else if (isStraightDR_UL) {
+    pushStraightAxisRails('a', -edgeExt, edgeExt);
+  } else if (isStraightDL_UR) {
+    pushStraightAxisRails('b', -edgeExt, edgeExt);
+  } else if (connCount === 1) {
+    if (connDR) pushStraightAxisRails('a', -0.48, edgeExt);
+    if (connUL) pushStraightAxisRails('a', -edgeExt, 0.48);
+    if (connDL) pushStraightAxisRails('b', -0.48, edgeExt);
+    if (connUR) pushStraightAxisRails('b', -edgeExt, 0.48);
+  } else {
+    // 3/4-way rail switch: draw connected straights + turning switch arcs
+    if (connDR && connUL) pushStraightAxisRails('a', -edgeExt, edgeExt);
+    else if (connDR) pushStraightAxisRails('a', -wRail, edgeExt);
+    else if (connUL) pushStraightAxisRails('a', -edgeExt, wRail);
+
+    if (connDL && connUR) pushStraightAxisRails('b', -edgeExt, edgeExt);
+    else if (connDL) pushStraightAxisRails('b', -wRail, edgeExt);
+    else if (connUR) pushStraightAxisRails('b', -edgeExt, wRail);
+
+    if (connDR && connDL) pushTurnRails(1, 1);
+    if (connDR && connUR) pushTurnRails(1, -1);
+    if (connUL && connDL) pushTurnRails(-1, 1);
+    if (connUL && connUR) pushTurnRails(-1, -1);
+  }
+
+  // Pass 3a: Steel rail web (#6E7882 shifted +0.4*z in Y)
+  ctx.strokeStyle = '#6E7882';
+  ctx.lineWidth = Math.max(2.0, 2.6 * z);
+  ctx.lineCap = 'butt';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  for (const path of railPaths) {
+    for (let i = 0; i < path.length; i++) {
+      const [px, py] = tilePt(path[i][0], path[i][1], 0.9);
+      if (i === 0) ctx.moveTo(px, py + 0.4 * z);
+      else ctx.lineTo(px, py + 0.4 * z);
+    }
+  }
+  ctx.stroke();
+
+  // Pass 3b: Bright steel rail running crown (#C8D0D8)
+  ctx.strokeStyle = '#C8D0D8';
+  ctx.lineWidth = Math.max(1.3, 1.8 * z);
+  ctx.beginPath();
+  for (const path of railPaths) {
+    for (let i = 0; i < path.length; i++) {
+      const [px, py] = tilePt(path[i][0], path[i][1], 0.9);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+  }
+  ctx.stroke();
+
+  // Heavy timber/amber buffer stop at dead-end track terminus (connCount === 1)
+  if (connCount === 1) {
+    ctx.strokeStyle = '#C49A57';
+    ctx.lineWidth = Math.max(2.0, 2.8 * z);
+    ctx.beginPath();
+    if (connDR) {
+      const [x0, y0] = tilePt(-0.48, -wRail * 1.35, 1.8);
+      const [x1, y1] = tilePt(-0.48, wRail * 1.35, 1.8);
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+    } else if (connUL) {
+      const [x0, y0] = tilePt(0.48, -wRail * 1.35, 1.8);
+      const [x1, y1] = tilePt(0.48, wRail * 1.35, 1.8);
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+    } else if (connDL) {
+      const [x0, y0] = tilePt(-wRail * 1.35, -0.48, 1.8);
+      const [x1, y1] = tilePt(wRail * 1.35, -0.48, 1.8);
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+    } else if (connUR) {
+      const [x0, y0] = tilePt(-wRail * 1.35, 0.48, 1.8);
+      const [x1, y1] = tilePt(wRail * 1.35, 0.48, 1.8);
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+    }
+    ctx.stroke();
+  }
+}
+
 function drawRoadOrRail(
   ctx: CanvasRenderingContext2D,
   sx: number,
@@ -3403,14 +4566,7 @@ function drawRoadOrRail(
   camRot: Direction,
   state: GameState
 ): void {
-  const hw = (TILE_W / 2) * z * 0.9;
-  const hh = (TILE_H / 2) * z * 0.9;
-
   if (b.defId === 'road') {
-    // Full tile boundary dimensions with 1% overlap to guarantee seamless connections across tiles
-    const rhw = (TILE_W / 2) * z * 1.01;
-    const rhh = (TILE_H / 2) * z * 1.01;
-
     const { rx, ry } = rotateGrid(b.x, b.y, state.width, state.height, camRot);
     const checkConn = (drx: number, dry: number): boolean => {
       const { gx, gy } = unrotateGrid(rx + drx, ry + dry, state.width, state.height, camRot);
@@ -3421,442 +4577,76 @@ function drawRoadOrRail(
     const connDL = checkConn(0, 1);
     const connUL = checkConn(-1, 0);
     const connUR = checkConn(0, -1);
-    const connCount = (connDR ? 1 : 0) + (connDL ? 1 : 0) + (connUL ? 1 : 0) + (connUR ? 1 : 0);
+    const variant = Math.abs((b.x * 73856093) ^ (b.y * 19349663)) & 7;
 
-    // Deterministic random generator for stable, organic trail details per tile
-    const pathRnd = (seed: number): number => {
-      let h = (b.x * 374761393 + b.y * 668265263 + seed * 1013904223) ^ 0x5bf03635;
-      h = Math.imul(h ^ (h >>> 16), 2246822519);
-      h = Math.imul(h ^ (h >>> 13), 3266489917);
-      return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-    };
-
-    // If completely isolated tile, draw a charming rustic gravel & stepping-stone trail clearing
-    if (connCount === 0) {
-      // 1. Earth verge mound
-      ctx.fillStyle = '#544231';
-      ctx.beginPath();
-      ctx.ellipse(sx, sy, rhw * 0.46, rhh * 0.46, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // 2. Packed dirt & gravel bed
-      ctx.fillStyle = '#7E6953';
-      ctx.beginPath();
-      ctx.ellipse(sx, sy, rhw * 0.36, rhh * 0.36, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // 3. Inner sunlit tread
-      ctx.fillStyle = '#9B866E';
-      ctx.beginPath();
-      ctx.ellipse(sx, sy, rhw * 0.22, rhh * 0.22, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // 4. Cluster of rustic stepping stones
-      const stoneColors = ['#A89883', '#C0B19D', '#6E5E4E', '#8A7A68'];
-      for (let s = 0; s < 4; s++) {
-        const ang = (s * Math.PI * 0.5) + pathRnd(s) * 0.4;
-        const radX = (4 + pathRnd(s + 5) * 5) * z * 0.5;
-        const radY = radX * 0.5;
-        const px = sx + Math.cos(ang) * radX;
-        const py = sy + Math.sin(ang) * radY;
-        const stoneR = (1.4 + pathRnd(s + 10) * 1.3) * z;
-
-        // Shadow
-        ctx.fillStyle = 'rgba(35, 25, 18, 0.45)';
-        ctx.beginPath();
-        ctx.ellipse(px, py + 0.6 * z, stoneR, stoneR * 0.55, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Stone body
-        ctx.fillStyle = stoneColors[s % stoneColors.length];
-        ctx.beginPath();
-        ctx.ellipse(px, py, stoneR, stoneR * 0.5, (pathRnd(s + 15) - 0.5) * 0.4, 0, Math.PI * 2);
-        ctx.fill();
+    if (typeof document !== 'undefined') {
+      const mask = (connDR ? 1 : 0) | (connDL ? 2 : 0) | (connUL ? 4 : 0) | (connUR ? 8 : 0);
+      const cacheZ = z > 1.55 ? 2.0 : z < 0.75 ? 1.0 : 1.5;
+      const key = `m${mask}|v${variant}|z${cacheZ}`;
+      let entry = roadSpriteCache.get(key);
+      if (entry) {
+        roadSpriteCache.delete(key);
+        roadSpriteCache.set(key, entry);
+      } else {
+        const logicalW = 96;
+        const logicalH = 52;
+        const ax = 48 * cacheZ;
+        const ay = 26 * cacheZ;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.ceil(logicalW * cacheZ);
+        canvas.height = Math.ceil(logicalH * cacheZ);
+        const sctx = canvas.getContext('2d');
+        if (sctx) {
+          drawRoadTileRaw(sctx, ax, ay, cacheZ, connDR, connDL, connUL, connUR, variant);
+          entry = { canvas, anchorX: ax, anchorY: ay, cacheZ };
+          roadSpriteCache.set(key, entry);
+          if (roadSpriteCache.size > MAX_ROAD_SPRITES) {
+            const oldest = roadSpriteCache.keys().next().value;
+            if (oldest) roadSpriteCache.delete(oldest);
+          }
+        }
       }
-      return;
-    }
-
-    const armEarthW = 0.36; // outer earth verge half-width factor
-    const armTrailW = 0.27; // main packed gravel path half-width factor
-    const armTreadW = 0.15; // inner foot-track half-width factor
-
-    // Corridor drawing helper
-    const drawTrailArm = (
-      dx: number,
-      dy: number,
-      nxBase: number,
-      nyBase: number,
-      wFactor: number,
-      color: string
-    ) => {
-      const nx = nxBase * (wFactor / armEarthW);
-      const ny = nyBase * (wFactor / armEarthW);
-      const p0 = { x: sx - nx, y: sy - ny };
-      const p1 = { x: sx + dx - nx, y: sy + dy - ny };
-      const p2 = { x: sx + dx + nx, y: sy + dy + ny };
-      const p3 = { x: sx + nx, y: sy + ny };
-
-      ctx.fillStyle = color;
-      ctx.beginPath();
-      ctx.moveTo(p0.x, p0.y);
-      ctx.lineTo(p1.x, p1.y);
-      ctx.lineTo(p2.x, p2.y);
-      ctx.lineTo(p3.x, p3.y);
-      ctx.closePath();
-      ctx.fill();
-    };
-
-    // --- LAYER 1: BASE TRODDEN EARTH VERGE (soft border against grass) ---
-    const hubEarthH = connUR || connUL ? 0.44 : 0.28;
-    const hubEarthW = connUR || connDR ? 0.44 : 0.28;
-    ctx.fillStyle = '#544231';
-    ctx.beginPath();
-    ctx.moveTo(sx, sy - rhh * hubEarthH);
-    ctx.lineTo(sx + rhw * hubEarthW, sy);
-    ctx.lineTo(sx, sy + rhh * (connDL || connDR ? 0.44 : 0.28));
-    ctx.lineTo(sx - rhw * (connDL || connUL ? 0.44 : 0.28), sy);
-    ctx.closePath();
-    ctx.fill();
-
-    if (connDR) drawTrailArm(rhw, rhh, -rhw * armEarthW, rhh * armEarthW, armEarthW, '#544231');
-    if (connDL) drawTrailArm(-rhw, rhh, rhw * armEarthW, rhh * armEarthW, armEarthW, '#544231');
-    if (connUL) drawTrailArm(-rhw, -rhh, rhw * armEarthW, -rhh * armEarthW, armEarthW, '#544231');
-    if (connUR) drawTrailArm(rhw, -rhh, -rhw * armEarthW, -rhh * armEarthW, armEarthW, '#544231');
-
-    // Smooth corner fill patches when two adjacent orthogonal arms meet (e.g. L-shaped road corners)
-    if (connDR && connUR) {
-      ctx.fillStyle = '#544231';
-      ctx.beginPath();
-      ctx.moveTo(sx, sy);
-      ctx.lineTo(sx + rhw * 0.5, sy - rhh * 0.25);
-      ctx.lineTo(sx + rhw, sy);
-      ctx.lineTo(sx + rhw * 0.5, sy + rhh * 0.25);
-      ctx.closePath();
-      ctx.fill();
-    }
-    if (connUR && connUL) {
-      ctx.fillStyle = '#544231';
-      ctx.beginPath();
-      ctx.moveTo(sx, sy);
-      ctx.lineTo(sx, sy - rhh * 0.5);
-      ctx.lineTo(sx - rhw * 0.5, sy - rhh * 0.25);
-      ctx.lineTo(sx + rhw * 0.5, sy - rhh * 0.25);
-      ctx.closePath();
-      ctx.fill();
-    }
-    if (connUL && connDL) {
-      ctx.fillStyle = '#544231';
-      ctx.beginPath();
-      ctx.moveTo(sx, sy);
-      ctx.lineTo(sx - rhw * 0.5, sy - rhh * 0.25);
-      ctx.lineTo(sx - rhw, sy);
-      ctx.lineTo(sx - rhw * 0.5, sy + rhh * 0.25);
-      ctx.closePath();
-      ctx.fill();
-    }
-    if (connDL && connDR) {
-      ctx.fillStyle = '#544231';
-      ctx.beginPath();
-      ctx.moveTo(sx, sy);
-      ctx.lineTo(sx - rhw * 0.5, sy + rhh * 0.25);
-      ctx.lineTo(sx, sy + rhh * 0.5);
-      ctx.lineTo(sx + rhw * 0.5, sy + rhh * 0.25);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    // --- LAYER 2: PACKED GRAVEL & COMPACTED DIRT TRAIL ---
-    const hubTrailH = connUR || connUL ? 0.35 : 0.22;
-    const hubTrailW = connUR || connDR ? 0.35 : 0.22;
-    ctx.fillStyle = '#7E6953';
-    ctx.beginPath();
-    ctx.moveTo(sx, sy - rhh * hubTrailH);
-    ctx.lineTo(sx + rhw * hubTrailW, sy);
-    ctx.lineTo(sx, sy + rhh * (connDL || connDR ? 0.35 : 0.22));
-    ctx.lineTo(sx - rhw * (connDL || connUL ? 0.35 : 0.22), sy);
-    ctx.closePath();
-    ctx.fill();
-
-    if (connDR) drawTrailArm(rhw, rhh, -rhw * armEarthW, rhh * armEarthW, armTrailW, '#7E6953');
-    if (connDL) drawTrailArm(-rhw, rhh, rhw * armEarthW, rhh * armEarthW, armTrailW, '#7E6953');
-    if (connUL) drawTrailArm(-rhw, -rhh, rhw * armEarthW, -rhh * armEarthW, armTrailW, '#7E6953');
-    if (connUR) drawTrailArm(rhw, -rhh, -rhw * armEarthW, -rhh * armEarthW, armTrailW, '#7E6953');
-
-    // Smooth gravel corner fills
-    if (connDR && connUR) {
-      ctx.fillStyle = '#7E6953';
-      ctx.beginPath();
-      ctx.moveTo(sx, sy);
-      ctx.lineTo(sx + rhw * 0.4, sy - rhh * 0.2);
-      ctx.lineTo(sx + rhw * 0.85, sy);
-      ctx.lineTo(sx + rhw * 0.4, sy + rhh * 0.2);
-      ctx.closePath();
-      ctx.fill();
-    }
-    if (connUR && connUL) {
-      ctx.fillStyle = '#7E6953';
-      ctx.beginPath();
-      ctx.moveTo(sx, sy);
-      ctx.lineTo(sx, sy - rhh * 0.4);
-      ctx.lineTo(sx - rhw * 0.4, sy - rhh * 0.2);
-      ctx.lineTo(sx + rhw * 0.4, sy - rhh * 0.2);
-      ctx.closePath();
-      ctx.fill();
-    }
-    if (connUL && connDL) {
-      ctx.fillStyle = '#7E6953';
-      ctx.beginPath();
-      ctx.moveTo(sx, sy);
-      ctx.lineTo(sx - rhw * 0.4, sy - rhh * 0.2);
-      ctx.lineTo(sx - rhw * 0.85, sy);
-      ctx.lineTo(sx - rhw * 0.4, sy + rhh * 0.2);
-      ctx.closePath();
-      ctx.fill();
-    }
-    if (connDL && connDR) {
-      ctx.fillStyle = '#7E6953';
-      ctx.beginPath();
-      ctx.moveTo(sx, sy);
-      ctx.lineTo(sx - rhw * 0.4, sy + rhh * 0.2);
-      ctx.lineTo(sx, sy + rhh * 0.4);
-      ctx.lineTo(sx + rhw * 0.4, sy + rhh * 0.2);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    // --- LAYER 3: SUNLIT CENTER FOOT-TRACK & RUNNER STRIP ---
-    if (connDR) drawTrailArm(rhw, rhh, -rhw * armEarthW, rhh * armEarthW, armTreadW, '#9B866E');
-    if (connDL) drawTrailArm(-rhw, rhh, rhw * armEarthW, rhh * armEarthW, armTreadW, '#9B866E');
-    if (connUL) drawTrailArm(-rhw, -rhh, rhw * armEarthW, -rhh * armEarthW, armTreadW, '#9B866E');
-    if (connUR) drawTrailArm(rhw, -rhh, -rhw * armEarthW, -rhh * armEarthW, armTreadW, '#9B866E');
-
-    // Subtle center tread hub
-    ctx.fillStyle = '#9B866E';
-    ctx.beginPath();
-    ctx.ellipse(sx, sy, rhw * 0.22, rhh * 0.22, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // --- LAYER 4: NATURAL EMBEDDED COBBLESTONES & STEPPING STONES ---
-    const stonePalette = ['#A89883', '#C0B19D', '#6E5E4E', '#8A7A68', '#B3A490'];
-    const drawStoneAt = (px: number, py: number, sSize: number, colorIdx: number, angle = 0) => {
-      const stoneR = sSize * z;
-      // Soft shadow
-      ctx.fillStyle = 'rgba(32, 23, 16, 0.4)';
-      ctx.beginPath();
-      ctx.ellipse(px, py + 0.6 * z, stoneR, stoneR * 0.55, 0, 0, Math.PI * 2);
-      ctx.fill();
-      // Stone surface
-      ctx.fillStyle = stonePalette[colorIdx % stonePalette.length];
-      ctx.beginPath();
-      ctx.ellipse(px, py, stoneR, stoneR * 0.5, angle, 0, Math.PI * 2);
-      ctx.fill();
-      // Highlight dot
-      ctx.fillStyle = 'rgba(235, 225, 210, 0.35)';
-      ctx.beginPath();
-      ctx.arc(px - stoneR * 0.25, py - stoneR * 0.15, Math.max(0.5, stoneR * 0.25), 0, Math.PI * 2);
-      ctx.fill();
-    };
-
-    // Scatter stones along each connected arm
-    const addArmStones = (dx: number, dy: number, seedOffset: number) => {
-      for (let s = 1; s <= 2; s++) {
-        const tDist = 0.28 + s * 0.28 + (pathRnd(seedOffset + s) - 0.5) * 0.12;
-        const lateral = (pathRnd(seedOffset + s + 10) - 0.5) * 0.25;
-        const perpX = -dy * 0.35 * lateral;
-        const perpY = dx * 0.35 * lateral;
-        const px = sx + dx * tDist + perpX;
-        const py = sy + dy * tDist + perpY;
-        const stoneSize = 1.3 + pathRnd(seedOffset + s + 20) * 1.3;
-        const colIdx = Math.floor(pathRnd(seedOffset + s + 30) * stonePalette.length);
-        drawStoneAt(px, py, stoneSize, colIdx, (pathRnd(seedOffset + s + 40) - 0.5) * 0.6);
+      if (entry) {
+        const scale = z / entry.cacheZ;
+        ctx.drawImage(
+          entry.canvas,
+          sx - entry.anchorX * scale,
+          sy - entry.anchorY * scale,
+          entry.canvas.width * scale,
+          entry.canvas.height * scale
+        );
+        return;
       }
-    };
-
-    if (connDR) addArmStones(rhw, rhh, 10);
-    if (connDL) addArmStones(-rhw, rhh, 40);
-    if (connUL) addArmStones(-rhw, -rhh, 70);
-    if (connUR) addArmStones(rhw, -rhh, 100);
-
-    // Center stepping stones at junctions
-    if (connCount >= 2) {
-      drawStoneAt(sx, sy, 2.2 + pathRnd(5) * 0.8, 1, 0.15);
-      drawStoneAt(sx + (pathRnd(6) - 0.5) * 5 * z, sy + (pathRnd(7) - 0.5) * 3 * z, 1.4, 3, -0.2);
-    } else if (connCount === 1) {
-      // Gentle rounded dead-end terminus
-      drawStoneAt(sx, sy, 2.0, 0, 0);
-      drawStoneAt(sx + (pathRnd(8) - 0.5) * 4 * z, sy + (pathRnd(9) - 0.5) * 2 * z, 1.3, 2, 0.3);
     }
 
-    // --- LAYER 5: NATURAL DIRT RUTS FOR STRAIGHT PATHWAYS ---
-    if ((connDR && connUL && !connDL && !connUR) || (connDL && connUR && !connDR && !connUL)) {
-      const isDR_UL = connDR && connUL;
-      const ax = isDR_UL ? rhw : -rhw;
-      const ay = isDR_UL ? rhh : rhh;
-      const nx = isDR_UL ? -rhw * armTrailW * 0.45 : rhw * armTrailW * 0.45;
-      const ny = isDR_UL ? rhh * armTrailW * 0.45 : rhh * armTrailW * 0.45;
-
-      ctx.strokeStyle = 'rgba(74, 58, 42, 0.38)';
-      ctx.lineWidth = Math.max(1.0, 1.4 * z);
-      // Left walking track
-      ctx.beginPath();
-      ctx.moveTo(sx - ax - nx, sy - ay - ny);
-      ctx.lineTo(sx + ax - nx, sy + ay - ny);
-      ctx.stroke();
-      // Right walking track
-      ctx.beginPath();
-      ctx.moveTo(sx - ax + nx, sy - ay + ny);
-      ctx.lineTo(sx + ax + nx, sy + ay + ny);
-      ctx.stroke();
-    }
-
+    drawRoadTileRaw(ctx, sx, sy, z, connDR, connDL, connUL, connUR, variant);
     return;
   }
 
-  // Railway / Bridge / Tunnel
-  ctx.fillStyle = b.defId === 'bridge_rail' ? '#6D6256' : '#4C433B';
-  ctx.beginPath();
-  ctx.moveTo(sx, sy - hh * 0.72);
-  ctx.lineTo(sx + hw * 0.72, sy);
-  ctx.lineTo(sx, sy + hh * 0.72);
-  ctx.lineTo(sx - hw * 0.72, sy);
-  ctx.closePath();
-  ctx.fill();
+  // Railway Track & Railway Bridge matching Train Station track design
+  const { rx, ry } = rotateGrid(b.x, b.y, state.width, state.height, camRot);
+  const checkRailConn = (drx: number, dry: number): boolean => {
+    const { gx, gy } = unrotateGrid(rx + drx, ry + dry, state.width, state.height, camRot);
+    return isRailConnected(state, gx, gy, b.x, b.y);
+  };
 
-  const dispDir =
-    b.defId === 'sales_tunnel'
-      ? (((getTunnelDoorDirection(state, b) + camRot) % 4) as Direction)
-      : (((b.rotation + camRot) % 4) as Direction);
-  const horizontal = dispDir === 1 || dispDir === 3;
+  let connDR = checkRailConn(1, 0);
+  let connDL = checkRailConn(0, 1);
+  let connUL = checkRailConn(-1, 0);
+  let connUR = checkRailConn(0, -1);
 
-  // Wooden railway sleepers (ties)
-  ctx.strokeStyle = '#36271C';
-  ctx.lineWidth = Math.max(1.5, 2.2 * z);
-  for (let i = -2; i <= 2; i++) {
-    const off = i * 0.22;
-    ctx.beginPath();
-    if (horizontal) {
-      const cx = sx + hw * off;
-      const cy = sy + hh * off;
-      ctx.moveTo(cx - hw * 0.16, cy + hh * 0.16);
-      ctx.lineTo(cx + hw * 0.16, cy - hh * 0.16);
+  if (!connDR && !connDL && !connUL && !connUR) {
+    const dispDir = ((b.rotation + camRot) % 4) as Direction;
+    if (dispDir === 1 || dispDir === 3) {
+      connDR = true;
+      connUL = true;
     } else {
-      const cx = sx + hw * off;
-      const cy = sy - hh * off;
-      ctx.moveTo(cx - hw * 0.16, cy - hh * 0.16);
-      ctx.lineTo(cx + hw * 0.16, cy + hh * 0.16);
-    }
-    ctx.stroke();
-  }
-
-  ctx.strokeStyle = '#CBD3DC';
-  ctx.lineWidth = Math.max(1.4, 1.8 * z);
-  ctx.beginPath();
-  if (horizontal) {
-    ctx.moveTo(sx - hw * 0.55, sy - hh * 0.45);
-    ctx.lineTo(sx + hw * 0.55, sy + hh * 0.45);
-    ctx.moveTo(sx - hw * 0.45, sy - hh * 0.55);
-    ctx.lineTo(sx + hw * 0.45, sy + hh * 0.55);
-  } else {
-    ctx.moveTo(sx - hw * 0.55, sy + hh * 0.45);
-    ctx.lineTo(sx + hw * 0.55, sy - hh * 0.45);
-    ctx.moveTo(sx - hw * 0.45, sy + hh * 0.55);
-    ctx.lineTo(sx + hw * 0.45, sy - hh * 0.55);
-  }
-  ctx.stroke();
-
-  if (b.defId === 'tunnel_rail' || b.defId === 'sales_tunnel') {
-    const portalH = 22 * z;
-    const archHalfW = hw * 0.46;
-    const archTopY = sy - portalH;
-
-    // 1. Back earth/rock berm embankment cutting across tile
-    ctx.fillStyle = b.defId === 'sales_tunnel' ? '#363C44' : '#3E444C';
-    ctx.beginPath();
-    ctx.moveTo(sx - hw * 0.85, sy - hh * 0.2);
-    ctx.lineTo(sx - hw * 0.65, archTopY - 6 * z);
-    ctx.lineTo(sx + hw * 0.65, archTopY - 6 * z);
-    ctx.lineTo(sx + hw * 0.85, sy - hh * 0.2);
-    ctx.lineTo(sx + hw * 0.85, sy + hh * 0.3);
-    ctx.lineTo(sx - hw * 0.85, sy + hh * 0.3);
-    ctx.closePath();
-    ctx.fill();
-
-    // 2. Heavy ashlar masonry portal face
-    ctx.fillStyle = '#5A636E';
-    ctx.beginPath();
-    ctx.moveTo(sx - archHalfW * 1.5, sy + 3 * z);
-    ctx.lineTo(sx - archHalfW * 1.5, archTopY);
-    ctx.lineTo(sx + archHalfW * 1.5, archTopY);
-    ctx.lineTo(sx + archHalfW * 1.5, sy + 3 * z);
-    ctx.closePath();
-    ctx.fill();
-
-    // 3. Heavy stone cornice & parapet capping portal top
-    ctx.fillStyle = '#737D8A';
-    ctx.fillRect(sx - archHalfW * 1.6, archTopY - 2.5 * z, archHalfW * 3.2, 4.5 * z);
-    ctx.strokeStyle = '#282D33';
-    ctx.lineWidth = Math.max(0.8, 1.0 * z);
-    ctx.strokeRect(sx - archHalfW * 1.6, archTopY - 2.5 * z, archHalfW * 3.2, 4.5 * z);
-
-    // 4. Stepped stone retaining wing walls flanking portal
-    for (const sign of [-1, 1] as const) {
-      const wx0 = sx + sign * archHalfW * 1.45;
-      const wx1 = sx + sign * hw * 0.82;
-      ctx.fillStyle = sign === -1 ? '#68737F' : '#474F58';
-      ctx.beginPath();
-      ctx.moveTo(wx0, archTopY + 2 * z);
-      ctx.lineTo(wx1, sy - 2 * z);
-      ctx.lineTo(wx1, sy + 6 * z);
-      ctx.lineTo(wx0, sy + 3 * z);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = '#282D33';
-      ctx.stroke();
-    }
-
-    // 5. Pitch-black arched tunnel mouth opening
-    ctx.fillStyle = '#0B0E13';
-    ctx.beginPath();
-    ctx.arc(sx, sy - 5 * z, archHalfW * 0.88, Math.PI, 0);
-    ctx.lineTo(sx + archHalfW * 0.88, sy + 2 * z);
-    ctx.lineTo(sx - archHalfW * 0.88, sy + 2 * z);
-    ctx.closePath();
-    ctx.fill();
-
-    // 6. Radial voussoir arch stones framing opening
-    ctx.strokeStyle = '#8E9AA8';
-    ctx.lineWidth = Math.max(1.8, 2.5 * z);
-    ctx.beginPath();
-    ctx.arc(sx, sy - 5 * z, archHalfW * 0.94, Math.PI, 0);
-    ctx.stroke();
-
-    // Prominent Keystone at top apex
-    ctx.fillStyle = '#C49A57';
-    ctx.beginPath();
-    const ksY = sy - 5 * z - archHalfW * 0.94;
-    ctx.moveTo(sx - 3 * z, ksY + 2 * z);
-    ctx.lineTo(sx - 4.5 * z, ksY - 4 * z);
-    ctx.lineTo(sx + 4.5 * z, ksY - 4 * z);
-    ctx.lineTo(sx + 3 * z, ksY + 2 * z);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = '#222831';
-    ctx.lineWidth = Math.max(0.8, 1.0 * z);
-    ctx.stroke();
-
-    if (b.defId === 'sales_tunnel' && z >= 0.55) {
-      ctx.fillStyle = '#171D24';
-      ctx.fillRect(sx - 13 * z, archTopY - 9 * z, 26 * z, 5.5 * z);
-      ctx.strokeStyle = '#C49A57';
-      ctx.lineWidth = Math.max(0.7, 0.9 * z);
-      ctx.strokeRect(sx - 13 * z, archTopY - 9 * z, 26 * z, 5.5 * z);
-      ctx.fillStyle = '#E5E9EC';
-      ctx.font = `700 ${Math.max(4, Math.round(4.2 * z))}px "IBM Plex Mono", monospace`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('DEPOT', sx, archTopY - 6.1 * z);
+      connDL = true;
+      connUR = true;
     }
   }
+
+  drawRailTileRaw(ctx, sx, sy, z, b.defId === 'bridge_rail', connDR, connDL, connUL, connUR);
 }
 
 function computeWaterWheelScreenCoords(
@@ -4348,8 +5138,17 @@ interface BuildingSpriteEntry {
   topLabelOffset: number;
 }
 
-const MAX_BUILDING_SPRITES = 160;
+const MAX_BUILDING_SPRITES = 200;
 const buildingSpriteCache = new Map<string, BuildingSpriteEntry>();
+
+let topoStatePool = new Uint8Array(512);
+function acquireTopoState(size: number): Uint8Array {
+  if (topoStatePool.length < size) {
+    topoStatePool = new Uint8Array(Math.max(size, topoStatePool.length * 2));
+  }
+  topoStatePool.fill(0, 0, size);
+  return topoStatePool;
+}
 
 const STATIC_BUILDING_DEFS = new Set<string>([
   'grain_silo',
@@ -4378,6 +5177,18 @@ const STATIC_BUILDING_DEFS = new Set<string>([
   'market',
   'solar_panel',
   'water_tower',
+]);
+
+// Buildings whose only running animation is tiny 3-4px rooftop vent fans (<2.8px at z < 0.68)
+const VENT_FAN_ONLY_DEFS = new Set<string>([
+  'large_warehouse',
+  'refrigerated_storage',
+  'grocery_store',
+  'shopping_center',
+  'hospital',
+  'butcher',
+  'food_processing_facility',
+  'chemical_refinery',
 ]);
 
 const IDLE_CACHEABLE_EXCLUDED_DEFS = new Set<string>([
@@ -4451,43 +5262,6 @@ function drawBuildingVisual(
     }
   }
 
-  // Enhanced bottleneck footprint perimeter highlight underneath struggling facilities
-  if (showBottlenecks && b.id !== '__ghost__' && hasCanvasWarningBadge(b.status)) {
-    const isCritical =
-      b.status === 'no_power' || b.status === 'no_water' || b.status === 'no_deposit';
-    const isOutput = b.status === 'output_full';
-    const strokeCol = isCritical ? '#E05B5B' : isOutput ? '#E07D54' : '#E5B756';
-    const fillCol = isCritical
-      ? 'rgba(224, 91, 91, 0.14)'
-      : isOutput
-      ? 'rgba(224, 125, 84, 0.14)'
-      : 'rgba(229, 183, 86, 0.12)';
-    const { w, h } = getRotatedFootprint(def, b.rotation);
-    const dispW = camRot === 1 || camRot === 3 ? h : w;
-    const dispH = camRot === 1 || camRot === 3 ? w : h;
-    const fxX = b.defId === 'water_wheel' && waterWheelPos ? waterWheelPos.hx : sx;
-    const fxY = b.defId === 'water_wheel' && waterWheelPos ? waterWheelPos.hy : sy;
-    const fw = b.defId === 'water_wheel' ? 1 : dispW;
-    const fh = b.defId === 'water_wheel' ? 1 : dispH;
-    const hw = (TILE_W / 2) * z * 0.96;
-    const hh = (TILE_H / 2) * z * 0.96;
-    const pTop = { x: fxX - hw * (fw - fh) * 0.5, y: fxY - hh * (fw + fh) * 0.5 };
-    const pRight = { x: fxX + hw * (fw + fh) * 0.5, y: fxY + hh * (fw - fh) * 0.5 };
-    const pBot = { x: fxX + hw * (fw - fh) * 0.5, y: fxY + hh * (fw + fh) * 0.5 };
-    const pLeft = { x: fxX - hw * (fw + fh) * 0.5, y: fxY - hh * (fw - fh) * 0.5 };
-    ctx.fillStyle = fillCol;
-    ctx.beginPath();
-    ctx.moveTo(pTop.x, pTop.y);
-    ctx.lineTo(pRight.x, pRight.y);
-    ctx.lineTo(pBot.x, pBot.y);
-    ctx.lineTo(pLeft.x, pLeft.y);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = strokeCol;
-    ctx.lineWidth = Math.max(1.4, 1.9 * z);
-    ctx.stroke();
-  }
-
   let topLabelY = sy - 20 * z;
   const fx = getRenderEffectsConfig();
   const isRunning = b.status === 'running';
@@ -4500,6 +5274,7 @@ function drawBuildingVisual(
     b.defId !== 'water_pump' &&
     b.defId !== 'sales_tunnel' &&
     (STATIC_BUILDING_DEFS.has(b.defId) ||
+      (z < 0.68 && VENT_FAN_ONLY_DEFS.has(b.defId)) ||
       (!fx.showAnimatedMachinery &&
         !fx.showParticlesAndSmoke &&
         (!fx.showAmbientAnimations || b.defId !== 'livestock_farm')) ||
@@ -4507,8 +5282,9 @@ function drawBuildingVisual(
 
   let cachedDrawn = false;
   if (isCacheEligible && typeof document !== 'undefined') {
-    const cacheZ = z > 1.55 ? 2.0 : 1.5;
-    const key = `${b.defId}|br${b.rotation}|cr${camRot}|r${isRunning ? 1 : 0}|q${fx.quality}|sh${fx.showShadows ? 1 : 0}|dt${fx.showBuildingDetails ? 1 : 0}|z${cacheZ}`;
+    const cacheZ = z > 1.55 ? 2.0 : z < 0.75 ? 1.0 : 1.5;
+    const recipeKey = b.defId === 'crystal_processor' ? `|rec:${b.recipeId || ''}` : '';
+    const key = `${b.defId}|br${b.rotation}|cr${camRot}|r${isRunning ? 1 : 0}|q${fx.quality}|sh${fx.showShadows ? 1 : 0}|dt${fx.showBuildingDetails ? 1 : 0}|z${cacheZ}${recipeKey}`;
     let entry = buildingSpriteCache.get(key);
     if (entry) {
       buildingSpriteCache.delete(key);
@@ -4522,6 +5298,8 @@ function drawBuildingVisual(
       const padTop =
         b.defId === 'advanced_residential_complex'
           ? 168
+          : b.defId === 'coal_power_plant'
+          ? 136
           : (dispW + dispH) * (TILE_H * 0.25) + 86;
       const spriteCanvas = document.createElement('canvas');
       spriteCanvas.width = Math.max(1, Math.ceil(halfSpanX * 2 * cacheZ));
@@ -4901,63 +5679,65 @@ export function renderWorld(
     input.activeBuildDefId === 'underground_belt' ||
     input.activeBuildDefId === 'underground_ramp';
 
-  for (const entry of visibleEntries) {
-    const { tile, sx, sy } = entry;
-    if (input.overlayMode === 'water' && tile.waterPipeId) {
-      const pPos = gridToScreen(tile.x, tile.y, getEffectiveTileElevation(state, tile.x, tile.y), camera, state, viewW, viewH);
-      ctx.strokeStyle = '#4B7D9E';
-      ctx.lineWidth = Math.max(2.2, 4 * z);
-      ctx.beginPath();
-      ctx.arc(pPos.sx, pPos.sy - 2 * z, 4 * z, 0, Math.PI * 2);
-      ctx.fillStyle = '#6999BF';
-      ctx.fill();
-      ctx.stroke();
-      for (const [dx, dy] of [
-        [1, 0],
-        [0, 1],
-      ]) {
-        const nb = getTile(state, tile.x + dx, tile.y + dy);
-        if (nb && nb.waterPipeId) {
-          const npos = gridToScreen(nb.x, nb.y, getEffectiveTileElevation(state, nb.x, nb.y), camera, state, viewW, viewH);
-          ctx.beginPath();
-          ctx.moveTo(pPos.sx, pPos.sy - 2 * z);
-          ctx.lineTo(npos.sx, npos.sy - 2 * z);
-          ctx.strokeStyle = '#5CA4D6';
-          ctx.lineWidth = Math.max(2, 3.2 * z);
-          ctx.stroke();
-        }
-      }
-    }
-
-    if (!showSubterraneanXray && tile.undergroundBeltId && !tile.buildingId) {
-      const ug = state.buildings[tile.undergroundBeltId];
-      if (ug && input.selectedBuildingId !== ug.id) {
-        ctx.fillStyle = 'rgba(22, 32, 43, 0.72)';
-        ctx.strokeStyle = '#587894';
-        ctx.lineWidth = Math.max(1.0, 1.3 * z);
+  if (input.overlayMode === 'water' || !showSubterraneanXray) {
+    for (const entry of visibleEntries) {
+      const { tile, sx, sy } = entry;
+      if (input.overlayMode === 'water' && tile.waterPipeId) {
+        const pPos = gridToScreen(tile.x, tile.y, getEffectiveTileElevation(state, tile.x, tile.y), camera, state, viewW, viewH);
+        ctx.strokeStyle = '#4B7D9E';
+        ctx.lineWidth = Math.max(2.2, 4 * z);
         ctx.beginPath();
-        ctx.moveTo(sx, sy - 4 * z);
-        ctx.lineTo(sx + 8 * z, sy);
-        ctx.lineTo(sx, sy + 4 * z);
-        ctx.lineTo(sx - 8 * z, sy);
-        ctx.closePath();
+        ctx.arc(pPos.sx, pPos.sy - 2 * z, 4 * z, 0, Math.PI * 2);
+        ctx.fillStyle = '#6999BF';
         ctx.fill();
         ctx.stroke();
+        for (const [dx, dy] of [
+          [1, 0],
+          [0, 1],
+        ]) {
+          const nb = getTile(state, tile.x + dx, tile.y + dy);
+          if (nb && nb.waterPipeId) {
+            const npos = gridToScreen(nb.x, nb.y, getEffectiveTileElevation(state, nb.x, nb.y), camera, state, viewW, viewH);
+            ctx.beginPath();
+            ctx.moveTo(pPos.sx, pPos.sy - 2 * z);
+            ctx.lineTo(npos.sx, npos.sy - 2 * z);
+            ctx.strokeStyle = '#5CA4D6';
+            ctx.lineWidth = Math.max(2, 3.2 * z);
+            ctx.stroke();
+          }
+        }
+      }
 
-        // Subtle subterranean flow path cue (handles curved turns too)
-        if (z >= 0.65) {
-          const ugTopo = getBeltTopology(state, ug);
-          const outDisp = ((ug.rotation + camera.rotation) % 4) as Direction;
-          const inDisp = ((ugTopo.inputFromDir + camera.rotation) % 4) as Direction;
-          const [ox, oy] = EDGE_MID_VEC[outDisp];
-          const [ix, iy] = EDGE_MID_VEC[inDisp];
-          ctx.strokeStyle = '#7DA4C4';
-          ctx.lineWidth = Math.max(1.0, 1.4 * z);
+      if (!showSubterraneanXray && tile.undergroundBeltId && !tile.buildingId) {
+        const ug = state.buildings[tile.undergroundBeltId];
+        if (ug && input.selectedBuildingId !== ug.id) {
+          ctx.fillStyle = 'rgba(22, 32, 43, 0.72)';
+          ctx.strokeStyle = '#587894';
+          ctx.lineWidth = Math.max(1.0, 1.3 * z);
           ctx.beginPath();
-          ctx.moveTo(sx + ix * z * 0.22, sy + iy * z * 0.22);
-          ctx.lineTo(sx, sy);
-          ctx.lineTo(sx + ox * z * 0.28, sy + oy * z * 0.28);
+          ctx.moveTo(sx, sy - 4 * z);
+          ctx.lineTo(sx + 8 * z, sy);
+          ctx.lineTo(sx, sy + 4 * z);
+          ctx.lineTo(sx - 8 * z, sy);
+          ctx.closePath();
+          ctx.fill();
           ctx.stroke();
+
+          // Subtle subterranean flow path cue (handles curved turns too)
+          if (z >= 0.65) {
+            const ugTopo = getBeltTopology(state, ug);
+            const outDisp = ((ug.rotation + camera.rotation) % 4) as Direction;
+            const inDisp = ((ugTopo.inputFromDir + camera.rotation) % 4) as Direction;
+            const [ox, oy] = EDGE_MID_VEC[outDisp];
+            const [ix, iy] = EDGE_MID_VEC[inDisp];
+            ctx.strokeStyle = '#7DA4C4';
+            ctx.lineWidth = Math.max(1.0, 1.4 * z);
+            ctx.beginPath();
+            ctx.moveTo(sx + ix * z * 0.22, sy + iy * z * 0.22);
+            ctx.lineTo(sx, sy);
+            ctx.lineTo(sx + ox * z * 0.28, sy + oy * z * 0.28);
+            ctx.stroke();
+          }
         }
       }
     }
@@ -5160,7 +5940,7 @@ export function renderWorld(
 
   const itemCount = sceneItems.length;
   const DEPTH_EPS = 1e-4;
-  const topoState = new Uint8Array(itemCount);
+  const topoState = acquireTopoState(itemCount);
   const drawOrder: number[] = [];
   const multiTileIndices: number[] = [];
   for (let i = 0; i < itemCount; i++) {
@@ -5180,6 +5960,7 @@ export function renderWorld(
   };
 
   let scanMinIdx = 0;
+  let multiStartPtr = 0;
   const visitItem = (idx: number) => {
     if (topoState[idx] !== 0) return;
     topoState[idx] = 1;
@@ -5197,7 +5978,7 @@ export function renderWorld(
     }
     if (!isTargetMulti && multiTileIndices.length > 0) {
       const multiMaxDepth = target.centerDepth + 8.0;
-      for (let m = 0; m < multiTileIndices.length; m++) {
+      for (let m = multiStartPtr; m < multiTileIndices.length; m++) {
         const j = multiTileIndices[m];
         if (j < scanMinIdx || j === idx || topoState[j] !== 0) continue;
         const cand = sceneItems[j];
@@ -5215,6 +5996,9 @@ export function renderWorld(
 
   for (let i = 0; i < itemCount; i++) {
     scanMinIdx = i;
+    while (multiStartPtr < multiTileIndices.length && multiTileIndices[multiStartPtr] < i) {
+      multiStartPtr++;
+    }
     if (topoState[i] === 0) visitItem(i);
   }
 
@@ -5415,7 +6199,7 @@ export function renderWorld(
     ctx.restore();
   }
 
-  // Pass 3: Freight Trains (Locomotive + Coupled Wagons)
+  // Pass 3: 5x1 Freight Trains (1 Heavy Steam Locomotive + 4 Detailed Cargo Wagons)
   for (const train of Object.values(state.trains)) {
     if (train.cyclePhase === 'at_depot') continue;
 
@@ -5487,7 +6271,20 @@ export function renderWorld(
           dirY: dy,
         };
       }
-      const seg = Math.min(train.path.length - 2, Math.floor(totalProg));
+      if (totalProg >= train.path.length - 1) {
+        const pPrev = train.path[train.path.length - 2];
+        const pLast = train.path[train.path.length - 1];
+        const dx = pLast.x - pPrev.x;
+        const dy = pLast.y - pPrev.y;
+        const extra = totalProg - (train.path.length - 1);
+        return {
+          gx: pLast.x + dx * extra,
+          gy: pLast.y + dy * extra,
+          dirX: dx,
+          dirY: dy,
+        };
+      }
+      const seg = Math.floor(totalProg);
       const frac = totalProg - seg;
       const pA = train.path[seg];
       const pB = train.path[seg + 1];
@@ -5499,21 +6296,10 @@ export function renderWorld(
       };
     };
 
-    const getScreenHeading = (s: { gx: number; gy: number; dirX: number; dirY: number }, elev: number) => {
-      const p0 = gridToScreen(s.gx, s.gy, elev, camera, state, viewW, viewH);
-      const p1 = gridToScreen(s.gx + s.dirX * 0.5, s.gy + s.dirY * 0.5, elev, camera, state, viewW, viewH);
-      const hx = p1.sx - p0.sx;
-      const hy = p1.sy - p0.sy;
-      const len = Math.hypot(hx, hy) || 1;
-      const ux = hx / len;
-      const uy = hy / len;
-      return { p0, ux, uy, px: -uy, py: ux };
-    };
-
     const getTunnelUnitAlpha = (unitOffsetTiles: number): number => {
       if (!activeTunnel) return 1;
       const prog = train.tunnelProgress ?? 0;
-      const depthIntoPortal = prog * 2.1 - unitOffsetTiles * 0.72;
+      const depthIntoPortal = prog * 3.8 - unitOffsetTiles * 0.72;
       if (depthIntoPortal <= 0.15) return 1;
       return Math.max(0, Math.min(1, 1 - (depthIntoPortal - 0.15) * 1.1));
     };
@@ -5524,7 +6310,7 @@ export function renderWorld(
         const [fx, fy] = dirVecs[dDir];
         const { portalTile } = getSalesTunnelTrackTiles(activeTunnel);
         const prog = train.tunnelProgress ?? 0;
-        const travel = (prog - 0.15) * 1.6 - offsetTiles;
+        const travel = (prog - 0.15) * 2.2 - offsetTiles;
         const sign = train.cyclePhase === 'entering_tunnel' ? 1 : -1;
         return {
           gx: portalTile.x - fx * travel * sign,
@@ -5536,82 +6322,186 @@ export function renderWorld(
       return sampleTrainPath(offsetTiles);
     };
 
-    // Helper to draw a 3D extruded isometric box aligned with train heading (ux, uy) and perpendicular (px, py)
-    const drawTrainBox = (
-      cx: number,
-      cy: number,
-      ux: number,
-      uy: number,
-      px: number,
-      py: number,
+    interface TrainUnitBasis {
+      unitIdx: number;
+      offset: number;
+      alpha: number;
+      sx: number;
+      sy: number;
+      fx: number;
+      fy: number;
+      rx: number;
+      ry: number;
+      depth: number;
+    }
+
+    const computeUnitBasis = (unitIdx: number, offset: number): TrainUnitBasis | null => {
+      const alpha = getTunnelUnitAlpha(offset);
+      if (alpha <= 0.02) return null;
+
+      // Two-bogie sampling gives smooth pivoting around 90-degree track curves
+      const frontS = sampleTrainWithTunnel(offset - 0.30);
+      const rearS = sampleTrainWithTunnel(offset + 0.30);
+      const cx = (frontS.gx + rearS.gx) * 0.5;
+      const cy = (frontS.gy + rearS.gy) * 0.5;
+      let dx = frontS.gx - rearS.gx;
+      let dy = frontS.gy - rearS.gy;
+      const dLen = Math.hypot(dx, dy);
+      if (dLen > 0.001) {
+        dx /= dLen;
+        dy /= dLen;
+      } else {
+        const midS = sampleTrainWithTunnel(offset);
+        const mLen = Math.hypot(midS.dirX, midS.dirY) || 1;
+        dx = midS.dirX / mLen;
+        dy = midS.dirY / mLen;
+      }
+
+      const elev = getInterpolatedElevation(state, cx, cy);
+      const p0 = gridToScreen(cx, cy, elev, camera, state, viewW, viewH);
+      const pFwd = gridToScreen(cx + dx, cy + dy, elev, camera, state, viewW, viewH);
+      const pRight = gridToScreen(cx - dy, cy + dx, elev, camera, state, viewW, viewH);
+
+      return {
+        unitIdx,
+        offset,
+        alpha,
+        sx: p0.sx,
+        sy: p0.sy - 0.9 * z,
+        fx: pFwd.sx - p0.sx,
+        fy: pFwd.sy - p0.sy,
+        rx: pRight.sx - p0.sx,
+        ry: pRight.sy - p0.sy,
+        depth: p0.sy,
+      };
+    };
+
+    // Helper: projects train-local (u along track in tiles, v across track in tiles, e up in px) to screen
+    const isoTrainPt = (b: TrainUnitBasis, u: number, v: number, e: number) => ({
+      x: b.sx + b.fx * u + b.rx * v,
+      y: b.sy + b.fy * u + b.ry * v - e * z,
+    });
+
+    const drawTrainPoly = (pts: { x: number; y: number }[], fill: string, stroke = '#14181D', lw = 0.75) => {
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+      ctx.closePath();
+      ctx.fill();
+      if (stroke) {
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = Math.max(0.55, lw * z);
+        ctx.stroke();
+      }
+    };
+
+    const drawIsoBox = (
+      b: TrainUnitBasis,
       u0: number,
       u1: number,
-      wHalf: number,
+      v0: number,
+      v1: number,
       e0: number,
       e1: number,
       topCol: string,
-      sideColA: string,
-      sideColB: string,
+      sideACol?: string,
+      sideBCol?: string,
       strokeCol = '#14181D'
     ) => {
-      const pt = (u: number, v: number, e: number) => ({
-        x: cx + ux * u + px * v,
-        y: cy + uy * u + py * v - e,
-      });
-      const b00 = pt(u0, -wHalf, e0);
-      const b10 = pt(u1, -wHalf, e0);
-      const b11 = pt(u1, wHalf, e0);
-      const b01 = pt(u0, wHalf, e0);
-      const t00 = pt(u0, -wHalf, e1);
-      const t10 = pt(u1, -wHalf, e1);
-      const t11 = pt(u1, wHalf, e1);
-      const t01 = pt(u0, wHalf, e1);
+      const b00 = isoTrainPt(b, u0, v0, e0);
+      const b10 = isoTrainPt(b, u1, v0, e0);
+      const b11 = isoTrainPt(b, u1, v1, e0);
+      const b01 = isoTrainPt(b, u0, v1, e0);
+      const t00 = isoTrainPt(b, u0, v0, e1);
+      const t10 = isoTrainPt(b, u1, v0, e1);
+      const t11 = isoTrainPt(b, u1, v1, e1);
+      const t01 = isoTrainPt(b, u0, v1, e1);
 
-      const drawFace = (pts: { x: number; y: number }[], fill: string) => {
-        ctx.fillStyle = fill;
-        ctx.beginPath();
-        ctx.moveTo(pts[0].x, pts[0].y);
-        for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
-        ctx.closePath();
-        ctx.fill();
-        ctx.strokeStyle = strokeCol;
-        ctx.lineWidth = Math.max(0.6, 0.8 * z);
-        ctx.stroke();
-      };
+      const uNormalX = b.fy >= 0 ? b.fx : -b.fx;
+      const vNormalX = b.ry >= 0 ? b.rx : -b.rx;
+      const autoUCol = sideACol || shadeHex(topCol, uNormalX >= 0 ? -0.26 : -0.10);
+      const autoVCol = sideBCol || shadeHex(topCol, vNormalX >= 0 ? -0.26 : -0.10);
 
-      // Draw the two side/end faces facing downward (+y on screen)
-      if (uy >= 0) {
-        drawFace([b10, b11, t11, t10], sideColA);
+      if (b.fy >= 0) {
+        drawTrainPoly([b10, b11, t11, t10], autoUCol, strokeCol);
       } else {
-        drawFace([b00, b01, t01, t00], sideColA);
+        drawTrainPoly([b00, b01, t01, t00], autoUCol, strokeCol);
       }
-      if (py >= 0) {
-        drawFace([b01, b11, t11, t01], sideColB);
+      if (b.ry >= 0) {
+        drawTrainPoly([b01, b11, t11, t01], autoVCol, strokeCol);
       } else {
-        drawFace([b00, b10, t10, t00], sideColB);
+        drawTrainPoly([b00, b10, t10, t00], autoVCol, strokeCol);
       }
-      // Top roof/deck face
-      drawFace([t00, t10, t11, t01], topCol);
+      drawTrainPoly([t00, t10, t11, t01], topCol, strokeCol);
     };
 
-    // Draw coupled cargo wagons (rear to front)
-    const wagonCount = train.wagons || 1;
-    for (let wIdx = wagonCount; wIdx >= 1; wIdx--) {
-      const unitAlpha = getTunnelUnitAlpha(wIdx * 0.76);
-      if (unitAlpha <= 0.02) continue;
+    // Draw flanged railway wheels sitting directly on the steel rails (v = ±0.129)
+    const drawBogieWheels = (b: TrainUnitBasis, uOffsets: number[], wheelR = 1.9, hubColor = '#2B323A') => {
+      const vRail = 0.129;
+      for (const wu of uOffsets) {
+        for (const side of [-1, 1] as const) {
+          const wp = isoTrainPt(b, wu, side * vRail, wheelR * 0.72);
+          ctx.fillStyle = '#191E24';
+          ctx.beginPath();
+          ctx.ellipse(wp.x, wp.y, wheelR * z, wheelR * 0.88 * z, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#9BA8B5';
+          ctx.lineWidth = Math.max(0.7, 1.0 * z);
+          ctx.stroke();
+          ctx.fillStyle = hubColor;
+          ctx.beginPath();
+          ctx.arc(wp.x, wp.y, Math.max(0.6, wheelR * 0.45 * z), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    };
+
+    const unitStep = 0.98;
+    const totalUnits = 5; // 1 locomotive (index 0) + 4 cargo wagons (indices 1..4) => 5x1 tiles
+    const unitList: TrainUnitBasis[] = [];
+    for (let idx = 0; idx < totalUnits; idx++) {
+      const u = computeUnitBasis(idx, idx * unitStep);
+      if (u) unitList.push(u);
+    }
+
+    // Draw couplers between consecutive units (behind upper bodies)
+    for (let idx = 1; idx < totalUnits; idx++) {
+      const rearU = unitList.find((u) => u.unitIdx === idx);
+      const frontU = unitList.find((u) => u.unitIdx === idx - 1);
+      if (!rearU || !frontU) continue;
       ctx.save();
-      ctx.globalAlpha = unitAlpha;
-      const sample = sampleTrainWithTunnel(wIdx * 0.76);
-      const elev = getInterpolatedElevation(state, sample.gx, sample.gy);
-      const { p0, ux, uy, px, py } = getScreenHeading(sample, elev);
-      const csx = p0.sx;
-      const csy = p0.sy - 2 * z; // on rails
+      ctx.globalAlpha = Math.min(rearU.alpha, frontU.alpha);
+      const pA = isoTrainPt(rearU, 0.44, 0, 2.0);
+      const pB = isoTrainPt(frontU, -0.44, 0, 2.0);
+      ctx.strokeStyle = '#1D2228';
+      ctx.lineWidth = Math.max(1.8, 2.5 * z);
+      ctx.beginPath();
+      ctx.moveTo(pA.x, pA.y);
+      ctx.lineTo(pB.x, pB.y);
+      ctx.stroke();
+      ctx.strokeStyle = '#6E7882';
+      ctx.lineWidth = Math.max(0.8, 1.1 * z);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Sort all 5 train units back-to-front by screen Y depth
+    unitList.sort((a, b) => a.depth - b.depth);
+
+    const cargoTotal = getTrainCargoTotal(train);
+    const hasCargo = cargoTotal > 0;
+    const wheelPhase = train.state === 'moving' ? timeSec * 12 : 0;
+
+    for (const ub of unitList) {
+      ctx.save();
+      ctx.globalAlpha = ub.alpha;
 
       if (input.trainHitboxes) {
         input.trainHitboxes.push({
           trainId: train.id,
-          x: csx,
-          y: csy - 4 * z,
+          x: ub.sx,
+          y: ub.sy - 5 * z,
           r: Math.max(12, 16 * z),
         });
       }
@@ -5620,397 +6510,214 @@ export function renderWorld(
         ctx.strokeStyle = '#F5C969';
         ctx.lineWidth = Math.max(1.5, 2.0 * z);
         ctx.beginPath();
-        ctx.ellipse(csx, csy + 1 * z, 15 * z, 8 * z, 0, 0, Math.PI * 2);
+        ctx.ellipse(ub.sx, ub.sy + 0.5 * z, 18 * z, 9.5 * z, 0, 0, Math.PI * 2);
         ctx.stroke();
       }
 
-      const wagonLen = 13.5 * z;
-      const wagonHalfW = 4.8 * z;
+      if (ub.unitIdx === 0) {
+        // ============================================================
+        // UNIT 0: HEAVY EXPRESS INDUSTRIAL STEAM LOCOMOTIVE (~1.0 tile)
+        // ============================================================
+        // Ground shadow under locomotive
+        ctx.fillStyle = 'rgba(10, 12, 16, 0.36)';
+        const sh = [
+          isoTrainPt(ub, -0.47, -0.20, 0),
+          isoTrainPt(ub, 0.50, -0.20, 0),
+          isoTrainPt(ub, 0.50, 0.20, 0),
+          isoTrainPt(ub, -0.47, 0.20, 0),
+        ];
+        drawTrainPoly(sh, 'rgba(10, 12, 16, 0.36)', '');
 
-      // Cast-iron undercarriage chassis (3D)
-      drawTrainBox(
-        csx,
-        csy,
-        ux,
-        uy,
-        px,
-        py,
-        -wagonLen,
-        wagonLen,
-        wagonHalfW,
-        0.5 * z,
-        2.6 * z,
-        '#2C333C',
-        '#1D2228',
-        '#161A1F'
-      );
+        // Slatted iron cowcatcher / front pilot wedge (u = +0.43..+0.53)
+        const cowL = isoTrainPt(ub, 0.43, -0.155, 1.0);
+        const cowR = isoTrainPt(ub, 0.43, 0.155, 1.0);
+        const cowTopL = isoTrainPt(ub, 0.43, -0.155, 3.2);
+        const cowTopR = isoTrainPt(ub, 0.43, 0.155, 3.2);
+        const cowTipB = isoTrainPt(ub, 0.53, 0, 0.8);
+        const cowTipT = isoTrainPt(ub, 0.49, 0, 2.6);
+        if (ub.ry >= 0) {
+          drawTrainPoly([cowR, cowTipB, cowTipT, cowTopR], '#252B33', '#12161A');
+        } else {
+          drawTrainPoly([cowL, cowTipB, cowTipT, cowTopL], '#2E353E', '#12161A');
+        }
+        drawTrainPoly([cowTopL, cowTopR, cowTipT], '#3A434E', '#C49A57', 0.9);
 
-      // Flanged steel wheel pairs
-      ctx.fillStyle = '#7A8694';
-      for (const wu of [-wagonLen * 0.65, wagonLen * 0.65]) {
-        for (const wv of [-wagonHalfW * 0.92, wagonHalfW * 0.92]) {
+        // Driving wheels (crimson spokes + steel tires)
+        drawBogieWheels(ub, [-0.32, -0.06, 0.16, 0.36], 2.1, '#9E3D34');
+
+        // Cast-iron main chassis + running footplate
+        drawIsoBox(ub, -0.45, 0.44, -0.165, 0.165, 1.6, 3.6, '#2D343E', '#1D2229', '#161A20');
+        // Crimson & brass trim stripe along running board
+        drawIsoBox(ub, -0.45, 0.44, -0.172, 0.172, 3.3, 4.1, '#9C3B32');
+
+        // Front steam cylinders + animated steel coupling side-rod
+        drawIsoBox(ub, 0.24, 0.39, -0.185, -0.13, 1.8, 4.4, '#47525E');
+        drawIsoBox(ub, 0.24, 0.39, 0.13, 0.185, 1.8, 4.4, '#47525E');
+        const rodSide: -1 | 1 = ub.ry >= 0 ? 1 : -1;
+        const rodPulse = Math.sin(wheelPhase) * 0.7 * z;
+        const rA = isoTrainPt(ub, -0.32, rodSide * 0.148, 1.8);
+        const rB = isoTrainPt(ub, 0.34, rodSide * 0.148, 1.8);
+        ctx.strokeStyle = '#D0DBE5';
+        ctx.lineWidth = Math.max(1.2, 1.6 * z);
+        ctx.beginPath();
+        ctx.moveTo(rA.x, rA.y + rodPulse);
+        ctx.lineTo(rB.x, rB.y + rodPulse);
+        ctx.stroke();
+
+        // Multi-tiered Gunmetal Iron Boiler (stepped cylindrical silhouette)
+        drawIsoBox(ub, -0.10, 0.41, -0.125, 0.125, 4.1, 9.2, '#434E59', '#2A323A', '#1E242B');
+        drawIsoBox(ub, -0.10, 0.41, -0.085, 0.085, 9.2, 10.8, '#53606E', '#353E47', '#262D34');
+
+        // 3 Gleaming Brass Boiler Straps
+        for (const bu of [0.02, 0.17, 0.31]) {
+          drawIsoBox(ub, bu - 0.015, bu + 0.015, -0.129, 0.129, 4.2, 9.3, '#E5B756', '#C49A57', '#9A743B');
+          drawIsoBox(ub, bu - 0.015, bu + 0.015, -0.089, 0.089, 9.3, 10.95, '#F0C76B', '#C49A57', '#9A743B');
+        }
+
+        // Front Smokebox Collar & Number Plate
+        drawIsoBox(ub, 0.38, 0.425, -0.13, 0.13, 4.1, 9.4, '#242930', '#181C21', '#111418');
+        // Brass Steam Dome & Iron Sand Dome
+        drawIsoBox(ub, 0.08, 0.17, -0.048, 0.048, 10.8, 13.0, '#F0C76B', '#C49A57', '#9A743B');
+        drawIsoBox(ub, 0.21, 0.28, -0.042, 0.042, 10.8, 12.4, '#4E5A66');
+
+        // Tall Flared Smokestack + Brass Rim + Steam Puffs
+        drawIsoBox(ub, 0.32, 0.39, -0.04, 0.04, 10.8, 16.0, '#1D2228', '#14171C', '#0E1014');
+        drawIsoBox(ub, 0.31, 0.40, -0.05, 0.05, 16.0, 17.2, '#F0C76B', '#C49A57', '#9A743B');
+
+        const puffCount = train.state === 'moving' ? 4 : 2;
+        for (let p = 0; p < puffCount; p++) {
+          const speedRate = train.state === 'moving' ? 2.4 : 0.7;
+          const ph = ((p + timeSec * speedRate) / puffCount) % 1;
+          const driftBack = train.state === 'moving' ? ph * 0.55 : ph * 0.12;
+          const puffWorld = isoTrainPt(ub, 0.355 - driftBack, Math.sin(timeSec * 3 + p) * 0.04, 18.2 + ph * 16);
+          const puffRad = (train.state === 'moving' ? 2.8 + ph * 5.8 : 1.8 + ph * 2.8) * z;
+          ctx.fillStyle = `rgba(235, 240, 245, ${Math.max(0, (train.state === 'moving' ? 0.62 : 0.32) - ph * 0.58)})`;
           ctx.beginPath();
-          ctx.arc(csx + ux * wu + px * wv, csy + uy * wu + py * wv, 1.5 * z, 0, Math.PI * 2);
+          ctx.arc(puffWorld.x, puffWorld.y, puffRad, 0, Math.PI * 2);
           ctx.fill();
+        }
+
+        // Grand Heritage Crimson-Umber Engineer Cab + Coal Tender Back
+        drawIsoBox(ub, -0.44, -0.10, -0.165, 0.165, 4.1, 12.6, '#8F3C34', '#6E2D26', '#52201B');
+        // Warm glowing cab side window
+        const winSide: -1 | 1 = ub.ry >= 0 ? 1 : -1;
+        const w0 = isoTrainPt(ub, -0.30, winSide * 0.168, 7.6);
+        const w1 = isoTrainPt(ub, -0.15, winSide * 0.168, 7.6);
+        const w2 = isoTrainPt(ub, -0.15, winSide * 0.168, 11.2);
+        const w3 = isoTrainPt(ub, -0.30, winSide * 0.168, 11.2);
+        drawTrainPoly([w0, w1, w2, w3], '#FFE082', '#C49A57', 0.8);
+
+        // Overhanging Dark Slate Cab Roof + Ventilator Hatch
+        drawIsoBox(ub, -0.47, -0.07, -0.18, 0.18, 12.6, 14.2, '#3D4752', '#2B333B', '#1F252C');
+        drawIsoBox(ub, -0.34, -0.20, -0.08, 0.08, 14.2, 15.2, '#4E5A66');
+
+        // Brass Headlamp + Golden Beam on Smokebox Front
+        const lampPos = isoTrainPt(ub, 0.43, 0, 9.8);
+        const beamL = isoTrainPt(ub, 1.15, -0.22, 1.2);
+        const beamR = isoTrainPt(ub, 1.15, 0.22, 1.2);
+        ctx.fillStyle = 'rgba(255, 234, 165, 0.24)';
+        ctx.beginPath();
+        ctx.moveTo(lampPos.x, lampPos.y);
+        ctx.lineTo(beamL.x, beamL.y);
+        ctx.lineTo(beamR.x, beamR.y);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#FFE89E';
+        ctx.beginPath();
+        ctx.arc(lampPos.x, lampPos.y, Math.max(1.5, 2.3 * z), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#C49A57';
+        ctx.lineWidth = Math.max(0.8, 1.0 * z);
+        ctx.stroke();
+      } else {
+        // ============================================================
+        // UNITS 1..4: FOUR DISTINCT CARGO WAGONS (~1.0 tile each)
+        // ============================================================
+        // Ground shadow under wagon
+        const sh = [
+          isoTrainPt(ub, -0.45, -0.18, 0),
+          isoTrainPt(ub, 0.45, -0.18, 0),
+          isoTrainPt(ub, 0.45, 0.18, 0),
+          isoTrainPt(ub, -0.45, 0.18, 0),
+        ];
+        drawTrainPoly(sh, 'rgba(10, 12, 16, 0.34)', '');
+
+        // Dual 2-axle bogies + flanged steel wheels directly on rails
+        drawBogieWheels(ub, [-0.32, -0.18, 0.18, 0.32], 1.75, '#7A8694');
+
+        // Heavy steel chassis deck with end buffer beams
+        drawIsoBox(ub, -0.44, 0.44, -0.155, 0.155, 1.5, 3.2, '#313942', '#20262D', '#171C21');
+        drawIsoBox(ub, -0.455, -0.42, -0.16, 0.16, 1.5, 3.4, '#8F4238');
+        drawIsoBox(ub, 0.42, 0.455, -0.16, 0.16, 1.5, 3.4, '#8F4238');
+
+        if (ub.unitIdx === 1) {
+          // --- CARGO WAGON 1: Coal & Iron Ore Gondola Hopper ---
+          drawIsoBox(ub, -0.42, 0.42, -0.15, 0.15, 3.2, 8.6, '#505B66', '#3A434D', '#293038');
+          // Structural vertical side ribs & brass nameplate
+          for (const ru of [-0.26, 0, 0.26]) {
+            drawIsoBox(ub, ru - 0.02, ru + 0.02, -0.158, 0.158, 3.2, 8.7, '#64717D');
+          }
+          // Inner coal/ore cargo bed (fuller & richer when loaded!)
+          drawIsoBox(ub, -0.37, 0.37, -0.115, 0.115, 8.4, hasCargo ? 9.8 : 8.7, '#2A2523', '#1E1A18', '#151210');
+          if (hasCargo) {
+            drawIsoBox(ub, -0.26, 0.26, -0.075, 0.075, 9.8, 11.2, '#3D3633', '#2B2624', '#1F1B1A');
+            drawIsoBox(ub, -0.12, 0.14, -0.04, 0.04, 11.2, 12.1, '#544B46');
+          }
+        } else if (ub.unitIdx === 2) {
+          // --- CARGO WAGON 2: Flatbed Freight Wagon (Crates, Barrels & Tarpaulin) ---
+          // Hardwood planked deck + low side stakes
+          drawIsoBox(ub, -0.43, 0.43, -0.152, 0.152, 3.2, 4.1, '#855E3F', '#61432B', '#4A321F');
+          for (const su of [-0.34, -0.12, 0.12, 0.34]) {
+            drawIsoBox(ub, su - 0.015, su + 0.015, -0.158, -0.135, 3.6, 6.2, '#454E59');
+            drawIsoBox(ub, su - 0.015, su + 0.015, 0.135, 0.158, 3.6, 6.2, '#454E59');
+          }
+          // Stacked Freight Crates, Steel Drums & Tarpaulin Bundle
+          drawIsoBox(ub, -0.36, -0.08, -0.11, 0.11, 4.1, 9.2, '#C49A57', '#A67D42', '#7D5D2F');
+          drawIsoBox(ub, -0.03, 0.22, -0.11, 0.03, 4.1, 8.6, '#506B58', '#3B5242', '#2B3D30');
+          drawIsoBox(ub, -0.01, 0.18, 0.04, 0.12, 4.1, 7.9, '#5C778F', '#43586B', '#314252');
+          drawIsoBox(ub, 0.24, 0.39, -0.09, 0.09, 4.1, 7.6, '#B88346', '#946735', '#6E4B25');
+          if (hasCargo) {
+            // Extra upper secured crate when loaded
+            drawIsoBox(ub, -0.28, -0.10, -0.07, 0.07, 9.2, 11.8, '#D9AF68', '#B38945', '#876531');
+          }
+        } else if (ub.unitIdx === 3) {
+          // --- CARGO WAGON 3: Pressurized Steel Tanker Car ---
+          // Cradle bolsters
+          drawIsoBox(ub, -0.34, -0.26, -0.13, 0.13, 3.2, 4.6, '#2D343E');
+          drawIsoBox(ub, 0.26, 0.34, -0.13, 0.13, 3.2, 4.6, '#2D343E');
+          // Stepped slate-steel pressurized barrel
+          drawIsoBox(ub, -0.40, 0.40, -0.13, 0.13, 4.0, 9.4, '#5E758A', '#455869', '#32404D');
+          drawIsoBox(ub, -0.39, 0.39, -0.09, 0.09, 9.4, 11.0, '#728B9E', '#526778', '#3C4D5C');
+          // Twin amber-brass hazard bands
+          for (const hu of [-0.17, 0.17]) {
+            drawIsoBox(ub, hu - 0.025, hu + 0.025, -0.134, 0.134, 4.1, 9.5, '#E5B756', '#C49A57', '#9A743B');
+            drawIsoBox(ub, hu - 0.025, hu + 0.025, -0.094, 0.094, 9.5, 11.15, '#F0C76B', '#C49A57', '#9A743B');
+          }
+          // Top pressure dome + safety valve
+          drawIsoBox(ub, -0.06, 0.06, -0.048, 0.048, 11.0, 12.8, '#859EB3', '#5C7285', '#445666');
+        } else {
+          // --- CARGO WAGON 4 (REAR): Covered Freight Boxcar & Tail Lantern ---
+          drawIsoBox(ub, -0.42, 0.42, -0.15, 0.15, 3.2, 10.6, '#965441', '#784131', '#592E22');
+          // Central sliding steel freight door
+          drawIsoBox(ub, -0.13, 0.13, -0.157, 0.157, 3.5, 9.8, '#5E6975', '#475059', '#343B42');
+          // Horizontal brass trim & overhanging peaked slate roof
+          drawIsoBox(ub, -0.44, 0.44, -0.165, 0.165, 10.6, 12.0, '#3D4752', '#2B333B', '#1F252C');
+          drawIsoBox(ub, -0.43, 0.43, -0.06, 0.06, 12.0, 12.8, '#55616E');
+          // Glowing red/amber rear marker lantern
+          const tailPos = isoTrainPt(ub, -0.44, 0, 8.6);
+          ctx.fillStyle = '#E85D4A';
+          ctx.beginPath();
+          ctx.arc(tailPos.x, tailPos.y, Math.max(1.2, 1.8 * z), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#14181D';
+          ctx.lineWidth = Math.max(0.6, 0.8 * z);
+          ctx.stroke();
         }
       }
 
-      // Industrial Wagon Body (alternate between Tanker, Ore Gondola, Station-Matched Boxcar)
-      const wagonType = wIdx % 3;
-      if (wagonType === 0) {
-        // Pressurized Slate-Steel Tanker with brass/amber hazard band & pressure dome
-        const tankHalfW = 4.0 * z;
-        drawTrainBox(
-          csx,
-          csy,
-          ux,
-          uy,
-          px,
-          py,
-          -wagonLen * 0.88,
-          wagonLen * 0.88,
-          tankHalfW,
-          2.6 * z,
-          8.6 * z,
-          '#667A8C',
-          '#4B5B69',
-          '#394652'
-        );
-        // Brass/amber hazard band around middle
-        drawTrainBox(
-          csx,
-          csy,
-          ux,
-          uy,
-          px,
-          py,
-          -2.2 * z,
-          2.2 * z,
-          tankHalfW + 0.3 * z,
-          2.7 * z,
-          8.8 * z,
-          '#D4A456',
-          '#B8863B',
-          '#8F652A'
-        );
-        // Top pressure dome
-        drawTrainBox(
-          csx,
-          csy,
-          ux,
-          uy,
-          px,
-          py,
-          -2.0 * z,
-          2.0 * z,
-          1.8 * z,
-          8.6 * z,
-          10.4 * z,
-          '#7D91A3',
-          '#526270',
-          '#3E4B57'
-        );
-      } else if (wagonType === 1) {
-        // Industrial Riveted Iron Gondola Hopper loaded with ore/coal
-        drawTrainBox(
-          csx,
-          csy,
-          ux,
-          uy,
-          px,
-          py,
-          -wagonLen * 0.9,
-          wagonLen * 0.9,
-          wagonHalfW * 0.94,
-          2.6 * z,
-          7.8 * z,
-          '#6E5238',
-          '#4A535E',
-          '#373E47'
-        );
-        // 3D Ore/Coal heap inside hopper
-        ctx.fillStyle = '#382F27';
-        ctx.beginPath();
-        ctx.ellipse(csx, csy - 8.2 * z, wagonLen * 0.68, wagonHalfW * 0.62, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#57483B';
-        ctx.beginPath();
-        ctx.ellipse(csx - 1 * z, csy - 9.0 * z, wagonLen * 0.42, wagonHalfW * 0.38, 0, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        // Station-Matched Industrial Brick-Umber & Iron Freight Boxcar
-        drawTrainBox(
-          csx,
-          csy,
-          ux,
-          uy,
-          px,
-          py,
-          -wagonLen * 0.92,
-          wagonLen * 0.92,
-          wagonHalfW * 0.96,
-          2.6 * z,
-          9.4 * z,
-          '#8F624D',
-          '#7A4F3D',
-          '#5E3D2E'
-        );
-        // Dark slate roof cap
-        drawTrainBox(
-          csx,
-          csy,
-          ux,
-          uy,
-          px,
-          py,
-          -wagonLen * 0.95,
-          wagonLen * 0.95,
-          wagonHalfW * 1.0,
-          9.4 * z,
-          10.6 * z,
-          '#4A545F',
-          '#373F48',
-          '#2A3138'
-        );
-      }
-
-      // Draw coupling link to forward unit
-      const nextSample = sampleTrainWithTunnel((wIdx - 1) * 0.76);
-      const nextElev = getInterpolatedElevation(state, nextSample.gx, nextSample.gy);
-      const nextPos = gridToScreen(nextSample.gx, nextSample.gy, nextElev, camera, state, viewW, viewH);
-      ctx.strokeStyle = '#1D2127';
-      ctx.lineWidth = Math.max(1.3, 1.8 * z);
-      ctx.beginPath();
-      ctx.moveTo(csx + ux * wagonLen, csy + uy * wagonLen - 1.5 * z);
-      ctx.lineTo(nextPos.sx - ux * 10 * z, nextPos.sy - uy * 10 * z - 3.5 * z);
-      ctx.stroke();
       ctx.restore();
     }
-
-    // Draw Industrial Steam Locomotive Engine (matching Station & Tunnel palette)
-    const locAlpha = getTunnelUnitAlpha(0);
-    if (locAlpha <= 0.02) continue;
-    ctx.save();
-    ctx.globalAlpha = locAlpha;
-    const locSample = sampleTrainWithTunnel(0);
-    const locElev = getInterpolatedElevation(state, locSample.gx, locSample.gy);
-    const { p0: locPos, ux, uy, px, py } = getScreenHeading(locSample, locElev);
-    const lsx = locPos.sx;
-    const lsy = locPos.sy - 2 * z;
-
-    if (input.trainHitboxes) {
-      input.trainHitboxes.push({
-        trainId: train.id,
-        x: lsx,
-        y: lsy - 5 * z,
-        r: Math.max(14, 18 * z),
-      });
-    }
-
-    if (input.selectedTrainId === train.id) {
-      ctx.strokeStyle = '#F5C969';
-      ctx.lineWidth = Math.max(1.6, 2.2 * z);
-      ctx.beginPath();
-      ctx.ellipse(lsx, lsy + 1 * z, 18 * z, 9.5 * z, 0, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-
-    const locLen = 16.5 * z;
-    const locHalfW = 5.3 * z;
-    const locH = 12 * z;
-
-    // 1. Heavy cast-iron undercarriage chassis
-    drawTrainBox(
-      lsx,
-      lsy,
-      ux,
-      uy,
-      px,
-      py,
-      -locLen,
-      locLen,
-      locHalfW,
-      0.5 * z,
-      3.2 * z,
-      '#2D343D',
-      '#1D2127',
-      '#15181D'
-    );
-
-    // Steel driving wheels & side connecting rod
-    ctx.fillStyle = '#7A8694';
-    for (const wu of [-locLen * 0.65, -locLen * 0.15, locLen * 0.35, locLen * 0.75]) {
-      for (const wv of [-locHalfW * 0.94, locHalfW * 0.94]) {
-        ctx.beginPath();
-        ctx.arc(lsx + ux * wu + px * wv, lsy + uy * wu + py * wv, 1.7 * z, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-    ctx.strokeStyle = '#A3B0BD';
-    ctx.lineWidth = Math.max(0.9, 1.2 * z);
-    ctx.beginPath();
-    ctx.moveTo(lsx - ux * locLen * 0.65 + px * locHalfW * 0.95, lsy - uy * locLen * 0.65 + py * locHalfW * 0.95);
-    ctx.lineTo(lsx + ux * locLen * 0.35 + px * locHalfW * 0.95, lsy + uy * locLen * 0.35 + py * locHalfW * 0.95);
-    ctx.stroke();
-
-    // 2. Cowcatcher / iron pilot wedge on the front with brass trim
-    const cowTip = { x: lsx + ux * (locLen + 5.5 * z), y: lsy + uy * (locLen + 5.5 * z) };
-    const cowL = { x: lsx + ux * locLen - px * locHalfW, y: lsy + uy * locLen - py * locHalfW };
-    const cowR = { x: lsx + ux * locLen + px * locHalfW, y: lsy + uy * locLen + py * locHalfW };
-    ctx.fillStyle = '#2D343E';
-    ctx.beginPath();
-    ctx.moveTo(cowTip.x, cowTip.y);
-    ctx.lineTo(cowL.x, cowL.y);
-    ctx.lineTo(cowR.x, cowR.y);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = '#C49A57';
-    ctx.lineWidth = Math.max(1.0, 1.3 * z);
-    ctx.stroke();
-
-    // 3. Gunmetal Iron Steam Boiler with Brass Bands & Steam Dome
-    const boilerStart = -locLen * 0.12;
-    const boilerEnd = locLen * 0.88;
-    const boilerR = locHalfW * 0.78;
-    drawTrainBox(
-      lsx,
-      lsy,
-      ux,
-      uy,
-      px,
-      py,
-      boilerStart,
-      boilerEnd,
-      boilerR,
-      3.2 * z,
-      9.6 * z,
-      '#4E5A66',
-      '#36404A',
-      '#283038'
-    );
-
-    // Brass boiler bands & steam dome
-    for (const bf of [0.20, 0.55]) {
-      const bu = boilerStart + bf * (boilerEnd - boilerStart);
-      drawTrainBox(
-        lsx,
-        lsy,
-        ux,
-        uy,
-        px,
-        py,
-        bu - 0.7 * z,
-        bu + 0.7 * z,
-        boilerR + 0.25 * z,
-        3.2 * z,
-        9.8 * z,
-        '#E5B756',
-        '#C49A57',
-        '#9A743B'
-      );
-    }
-    const domeU = boilerStart + 0.35 * (boilerEnd - boilerStart);
-    drawTrainBox(
-      lsx,
-      lsy,
-      ux,
-      uy,
-      px,
-      py,
-      domeU - 1.6 * z,
-      domeU + 1.6 * z,
-      1.6 * z,
-      9.6 * z,
-      11.6 * z,
-      '#E5B756',
-      '#C49A57',
-      '#9A743B'
-    );
-
-    // 4. Rear Engineer Cab & Coal Bunker (matching Train Station brick-umber + dark slate roof)
-    const cabStart = -locLen * 0.86;
-    const cabEnd = -locLen * 0.12;
-    drawTrainBox(
-      lsx,
-      lsy,
-      ux,
-      uy,
-      px,
-      py,
-      cabStart,
-      cabEnd,
-      locHalfW * 0.96,
-      3.2 * z,
-      12.0 * z,
-      '#8F624D',
-      '#7A4F3D',
-      '#5E3D2E'
-    );
-    // Cab slate roof
-    drawTrainBox(
-      lsx,
-      lsy,
-      ux,
-      uy,
-      px,
-      py,
-      cabStart - 0.8 * z,
-      cabEnd + 0.8 * z,
-      locHalfW * 1.02,
-      12.0 * z,
-      13.4 * z,
-      '#3B444E',
-      '#2A323B',
-      '#1F252B'
-    );
-
-    // Cab glowing warm windows
-    ctx.fillStyle = '#FFE082';
-    const winU = (cabStart + cabEnd) * 0.5;
-    ctx.fillRect(lsx + ux * winU - 2 * z, lsy + uy * winU - 9.5 * z, 4 * z, 2.8 * z);
-
-    // 5. Tall Flared Iron Smokestack & Animated Steam Puffs
-    const stackU = boilerStart + 0.76 * (boilerEnd - boilerStart);
-    const stackX = lsx + ux * stackU;
-    const stackY = lsy + uy * stackU - 9.6 * z;
-    ctx.fillStyle = '#1D2127';
-    ctx.fillRect(stackX - 2 * z, stackY - 5.5 * z, 4 * z, 5.5 * z);
-    // Brass rim
-    ctx.fillStyle = '#E5B756';
-    ctx.fillRect(stackX - 2.6 * z, stackY - 6.2 * z, 5.2 * z, 1.5 * z);
-
-    // Animated puffing steam drifting backwards
-    if (train.state === 'moving') {
-      for (let p = 0; p < 3; p++) {
-        const ph = ((p + timeSec * 3) / 3) % 1;
-        const drift = ph * 18 * z;
-        const puffX = stackX - ux * drift + Math.sin(timeSec * 4 + p) * 2 * z;
-        const puffY = stackY - 8 * z - ph * 14 * z;
-        const puffRad = (3 + ph * 6.5) * z;
-        ctx.fillStyle = `rgba(235, 240, 245, ${Math.max(0, 0.65 - ph * 0.6)})`;
-        ctx.beginPath();
-        ctx.arc(puffX, puffY, puffRad, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    // 6. Forward Brass Headlamp & Light Beam
-    const lampX = lsx + ux * boilerEnd;
-    const lampY = lsy + uy * boilerEnd - locH * 0.45;
-    ctx.fillStyle = '#C49A57';
-    ctx.beginPath();
-    ctx.arc(lampX, lampY, 2.5 * z, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Warm headlight beam illuminating the tracks ahead
-    ctx.fillStyle = 'rgba(255, 235, 170, 0.28)';
-    ctx.beginPath();
-    ctx.moveTo(lampX, lampY);
-    ctx.lineTo(lampX + ux * 28 * z - px * 9 * z, lampY + uy * 28 * z - py * 9 * z);
-    ctx.lineTo(lampX + ux * 28 * z + px * 9 * z, lampY + uy * 28 * z + py * 9 * z);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
   }
 
   // Pass 4: Utility Overlays (Power / Water coverage circles)
@@ -6372,7 +7079,9 @@ export function renderWorld(
   // Pass 6: Drag-Build Ghost Path & Demolish Crosses Preview
   if (input.dragPreview && input.dragPreview.steps.length > 0) {
     const dragDef = input.activeBuildDefId ? BUILDINGS[input.activeBuildDefId] : null;
-    for (const step of input.dragPreview.steps) {
+    const steps = input.dragPreview.steps;
+    for (let sIdx = 0; sIdx < steps.length; sIdx++) {
+      const step = steps[sIdx];
       const tile = getTile(state, step.gx, step.gy);
       const elev =
         !input.dragPreview.isDemolish && dragDef?.isPlatform
@@ -6428,6 +7137,12 @@ export function renderWorld(
           ctx.strokeStyle = step.valid ? '#86B88A' : '#C46F65';
           ctx.lineWidth = Math.max(1.4, 2 * z);
           ctx.beginPath();
+          const prevStep = sIdx > 0 ? steps[sIdx - 1] : null;
+          const isDragCorner =
+            prevStep !== null &&
+            Math.abs(step.gx - prevStep.gx) + Math.abs(step.gy - prevStep.gy) === 1 &&
+            prevStep.dir !== step.dir &&
+            (prevStep.dir + 2) % 4 !== step.dir;
           if (
             input.activeBuildDefId === 'conveyor_belt_ltr' ||
             input.activeBuildDefId === 'conveyor_belt_rtl'
@@ -6436,6 +7151,11 @@ export function renderWorld(
               input.activeBuildDefId === 'conveyor_belt_ltr'
                 ? (((dispDir + 3) % 4) as Direction)
                 : (((dispDir + 1) % 4) as Direction);
+            const [ix0, iy0] = EDGE_MID_VEC[inDir];
+            ctx.moveTo(pos.sx + ix0 * z * 0.45, pos.sy + iy0 * z * 0.45);
+            ctx.quadraticCurveTo(pos.sx, pos.sy, ax, ay);
+          } else if (isDragCorner && prevStep) {
+            const inDir = ((prevStep.dir + 2 + camera.rotation) % 4) as Direction;
             const [ix0, iy0] = EDGE_MID_VEC[inDir];
             ctx.moveTo(pos.sx + ix0 * z * 0.45, pos.sy + iy0 * z * 0.45);
             ctx.quadraticCurveTo(pos.sx, pos.sy, ax, ay);

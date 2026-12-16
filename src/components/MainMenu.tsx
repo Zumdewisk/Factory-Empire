@@ -160,7 +160,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   const [mapSize, setMapSize] = useState<MapSize>('medium');
   const [seed, setSeed] = useState<string>(RANDOM_SEEDS[0]);
   const [difficulty, setDifficulty] = useState<DifficultyLevel>('balanced');
-  const [startingMoney, setStartingMoney] = useState<number>(1800);
+  const startingMoney = 1800;
   const [abundance, setAbundance] = useState<ResourceAbundance>('standard');
   const [initialSpeed, setInitialSpeed] = useState<number>(1);
   const [startingEra, setStartingEra] = useState<number>(1);
@@ -611,23 +611,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                           </div>
                         </div>
 
-                      <div>
-                        <label className="block text-[11px] font-mono-num uppercase text-[#c7b8ae] mb-1">
-                          {t('startingFunds')}:{' '}
-                          <span className="text-[#f0ba3e]">${startingMoney}</span>
-                        </label>
-                        <input
-                          type="range"
-                          min={800}
-                          max={10000}
-                          step={200}
-                          value={startingMoney}
-                          onChange={(e) => setStartingMoney(Number(e.target.value))}
-                          className="w-full accent-[#eaa828]"
-                        />
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-3">
+                      <div className="grid grid-cols-2 gap-3 md:col-span-2">
                         <div>
                           <label className="block text-[11px] font-mono-num uppercase text-[#c6b092] mb-1">
                             {t('startingEra')}

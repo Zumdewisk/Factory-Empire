@@ -68,7 +68,13 @@ export function getUndergroundRampDirection(state: GameState, b: BuildingInstanc
 function isNonBeltPass(nb: BuildingInstance | null): boolean {
   if (!nb) return false;
   const def = BUILDINGS[nb.defId];
-  return !!def && !def.isRoad && !def.isPowerLine && !def.isWaterPipe;
+  return (
+    !!def &&
+    !def.isRoad &&
+    (!def.isRail || nb.defId === 'train_station') &&
+    !def.isPowerLine &&
+    !def.isWaterPipe
+  );
 }
 
 function doesLayerNeighborFeedInto(
@@ -242,7 +248,7 @@ export function getBeltTopology(state: GameState, b: BuildingInstance): BeltTopo
   const backDir = ((b.rotation + 2) % 4) as Direction;
   const leftDir = ((b.rotation + 3) % 4) as Direction;
   const rightDir = ((b.rotation + 1) % 4) as Direction;
-  const isBoxJunction = b.defId === 'splitter' || b.defId === 'filter_belt' || b.defId === 'merger';
+  const isBoxJunction = b.defId === 'splitter' || b.defId === 'filter_belt';
   const fixedCurveSide: -1 | 1 | 0 =
     b.defId === 'conveyor_belt_ltr' ? -1 : b.defId === 'conveyor_belt_rtl' ? 1 : 0;
   const canCurve =
@@ -343,7 +349,6 @@ function isStraightOnlyTarget(defId: string): boolean {
   return (
     defId === 'splitter' ||
     defId === 'filter_belt' ||
-    defId === 'loader' ||
     defId === 'bridge_ramp' ||
     defId === 'underground_ramp'
   );
@@ -417,7 +422,14 @@ function computeBeltForwardTarget(state: GameState, b: BuildingInstance): Buildi
   if (groundFwd) {
     const gDef = BUILDINGS[groundFwd.defId];
     if (!gDef) return null;
-    if (gDef.isRoad || gDef.isRail || gDef.isPowerLine || gDef.isWaterPipe) return null;
+    if (
+      gDef.isRoad ||
+      (gDef.isRail && groundFwd.defId !== 'train_station') ||
+      gDef.isPowerLine ||
+      gDef.isWaterPipe
+    ) {
+      return null;
+    }
     if (gDef.isBelt && groundFwd.rotation === opp) return null;
     if (isStraightOnlyTarget(groundFwd.defId) && b.rotation !== groundFwd.rotation) {
       return null;
@@ -599,11 +611,18 @@ export function canAcceptItem(
 
 let nextBeltItemUid = 1;
 
+function getBeltEntrySide(fromDir: Direction, targetRot: Direction): -1 | 0 | 1 {
+  if (fromDir === ((targetRot + 1) % 4)) return -1;
+  if (fromDir === ((targetRot + 3) % 4)) return 1;
+  return 0;
+}
+
 export function insertItemIntoBuilding(
   b: BuildingInstance,
   itemId: ItemId,
   tick: number,
-  minBeltGap = MIN_ITEM_GAP
+  minBeltGap = MIN_ITEM_GAP,
+  entrySide: -1 | 0 | 1 = 0
 ): boolean {
   const def = BUILDINGS[b.defId];
   if (!def || !canAcceptItem(b, itemId, minBeltGap)) return false;
@@ -613,7 +632,7 @@ export function insertItemIntoBuilding(
       id: `ci_${tick}_${nextBeltItemUid++}`,
       itemId,
       progress: 0.02,
-      laneOffset: 0,
+      laneOffset: entrySide,
       createdAtTick: tick,
     });
     return true;
@@ -634,7 +653,15 @@ function isValidSplitterOutput(
 ): target is BuildingInstance {
   if (!target || target.constructionProgress < 1) return false;
   const def = BUILDINGS[target.defId];
-  if (!def || def.isRoad || def.isRail || def.isPowerLine || def.isWaterPipe) return false;
+  if (
+    !def ||
+    def.isRoad ||
+    (def.isRail && target.defId !== 'train_station') ||
+    def.isPowerLine ||
+    def.isWaterPipe
+  ) {
+    return false;
+  }
   const opp = ((outDir + 2) % 4) as Direction;
   if (def.isBelt) {
     if (target.rotation === opp) return false;
@@ -680,6 +707,12 @@ function dispatchSplitterItem(
 
   if (cfg.mode === 'filter') {
     if (cfg.filterItem && itemId === cfg.filterItem) {
+      const outDir =
+        cfg.filterDirection === 'left'
+          ? left
+          : cfg.filterDirection === 'right'
+          ? right
+          : fwd;
       const preferred =
         cfg.filterDirection === 'left'
           ? tLeft
@@ -687,7 +720,13 @@ function dispatchSplitterItem(
           ? tRight
           : tFwd;
       if (preferred && canAcceptItem(preferred, itemId, getBeltMinGap(state, preferred))) {
-        insertItemIntoBuilding(preferred, itemId, currentTick, getBeltMinGap(state, preferred));
+        insertItemIntoBuilding(
+          preferred,
+          itemId,
+          currentTick,
+          getBeltMinGap(state, preferred),
+          getBeltEntrySide(outDir, preferred.rotation)
+        );
         return true;
       }
       return false;
@@ -704,9 +743,11 @@ function dispatchSplitterItem(
     const start = cfg.toggleIndex % others.length;
     for (let offset = 0; offset < others.length; offset++) {
       const idx = (start + offset) % others.length;
-      const gap = getBeltMinGap(state, others[idx]);
-      if (canAcceptItem(others[idx], itemId, gap)) {
-        insertItemIntoBuilding(others[idx], itemId, currentTick, gap);
+      const target = others[idx];
+      const gap = getBeltMinGap(state, target);
+      if (canAcceptItem(target, itemId, gap)) {
+        const outDir = target === tLeft ? left : target === tRight ? right : fwd;
+        insertItemIntoBuilding(target, itemId, currentTick, gap, getBeltEntrySide(outDir, target.rotation));
         cfg.toggleIndex = (idx + 1) % others.length;
         return true;
       }
@@ -749,7 +790,8 @@ function dispatchSplitterItem(
       const target = targetMap[dir]!;
       const gap = getBeltMinGap(state, target);
       if (canAcceptItem(target, itemId, gap)) {
-        insertItemIntoBuilding(target, itemId, currentTick, gap);
+        const outDir = dir === 'left' ? left : dir === 'right' ? right : fwd;
+        insertItemIntoBuilding(target, itemId, currentTick, gap, getBeltEntrySide(outDir, target.rotation));
         const quota = Math.max(1, Math.floor(counts[dir] || 0));
         const nextSent = dir === curDir ? sent + 1 : 1;
         if (nextSent >= quota) {
@@ -770,7 +812,8 @@ function dispatchSplitterItem(
       if (t) {
         const gap = getBeltMinGap(state, t);
         if (canAcceptItem(t, itemId, gap)) {
-          insertItemIntoBuilding(t, itemId, currentTick, gap);
+          const outDir = t === tLeft ? left : t === tRight ? right : fwd;
+          insertItemIntoBuilding(t, itemId, currentTick, gap, getBeltEntrySide(outDir, t.rotation));
           return true;
         }
       }
@@ -783,7 +826,8 @@ function dispatchSplitterItem(
       if (t) {
         const gap = getBeltMinGap(state, t);
         if (canAcceptItem(t, itemId, gap)) {
-          insertItemIntoBuilding(t, itemId, currentTick, gap);
+          const outDir = t === tLeft ? left : t === tRight ? right : fwd;
+          insertItemIntoBuilding(t, itemId, currentTick, gap, getBeltEntrySide(outDir, t.rotation));
           return true;
         }
       }
@@ -800,7 +844,8 @@ function dispatchSplitterItem(
     const target = candidates[idx];
     const gap = getBeltMinGap(state, target);
     if (canAcceptItem(target, itemId, gap)) {
-      insertItemIntoBuilding(target, itemId, currentTick, gap);
+      const outDir = target === tLeft ? left : target === tRight ? right : fwd;
+      insertItemIntoBuilding(target, itemId, currentTick, gap, getBeltEntrySide(outDir, target.rotation));
       cfg.toggleIndex = (idx + 1) % candidates.length;
       return true;
     }
@@ -869,9 +914,14 @@ export function stepBuildingTransfers(
 
         const adjDef = BUILDINGS[adj.defId];
         if (!adjDef) continue;
-        if (adjDef.isRoad || adjDef.isRail || adjDef.isPowerLine || adjDef.isWaterPipe) continue;
-        if (adj.defId === 'unloader') continue;
-        if (b.defId === 'train_station' && adj.defId !== 'loader') continue;
+        if (
+          adjDef.isRoad ||
+          (adjDef.isRail && adj.defId !== 'train_station') ||
+          adjDef.isPowerLine ||
+          adjDef.isWaterPipe
+        ) {
+          continue;
+        }
 
         if (adjDef.isBelt) {
           if (adjDef.isBridge || adjDef.isUnderground) continue;
@@ -900,6 +950,7 @@ export function stepBuildingTransfers(
         } else if (
           adjDef.category === 'commercial' ||
           adjDef.category === 'storage' ||
+          (adj.defId === 'train_station' && b.defId !== 'train_station') ||
           adj.recipeId ||
           Boolean(adjDef.powerFuelItem)
         ) {
@@ -1023,7 +1074,6 @@ export function stepBeltsMotion(
   const transitSamples: number[] = [];
 
   const activeItemBelts: BuildingInstance[] = [];
-  const mergers = cache.mergers;
 
   for (const b of cache.belts) {
     const def = BUILDINGS[b.defId];
@@ -1060,7 +1110,7 @@ export function stepBeltsMotion(
     }
   }
 
-  // Transfer front items for all belts EXCEPT direct feeds into a merger (arbitrated below)
+  // Transfer front items for belts
   for (const b of activeItemBelts) {
     if (b.beltItems.length === 0) continue;
     const item = b.beltItems[0];
@@ -1074,8 +1124,14 @@ export function stepBeltsMotion(
       const fwdTarget = getBeltForwardTarget(state, b);
       if (fwdTarget) {
         const gap = getBeltMinGap(state, fwdTarget);
-        if (fwdTarget.defId !== 'merger' && canAcceptItem(fwdTarget, item.itemId, gap)) {
-          insertItemIntoBuilding(fwdTarget, item.itemId, currentTick, gap);
+        if (canAcceptItem(fwdTarget, item.itemId, gap)) {
+          insertItemIntoBuilding(
+            fwdTarget,
+            item.itemId,
+            currentTick,
+            gap,
+            getBeltEntrySide(b.rotation, fwdTarget.rotation)
+          );
           transferred = true;
         }
       } else {
@@ -1085,7 +1141,13 @@ export function stepBeltsMotion(
           if (exitBelt) {
             const gap = getBeltMinGap(state, exitBelt);
             if (canAcceptItem(exitBelt, item.itemId, gap)) {
-              insertItemIntoBuilding(exitBelt, item.itemId, currentTick, gap);
+              insertItemIntoBuilding(
+                exitBelt,
+                item.itemId,
+                currentTick,
+                gap,
+                getBeltEntrySide(b.rotation, exitBelt.rotation)
+              );
               transferred = true;
             }
           }
@@ -1095,18 +1157,15 @@ export function stepBeltsMotion(
       const fwdTarget = getBeltForwardTarget(state, b);
       if (fwdTarget) {
         const gap = getBeltMinGap(state, fwdTarget);
-        if (fwdTarget.defId !== 'merger' && canAcceptItem(fwdTarget, item.itemId, gap)) {
-          insertItemIntoBuilding(fwdTarget, item.itemId, currentTick, gap);
+        if (canAcceptItem(fwdTarget, item.itemId, gap)) {
+          insertItemIntoBuilding(
+            fwdTarget,
+            item.itemId,
+            currentTick,
+            gap,
+            getBeltEntrySide(b.rotation, fwdTarget.rotation)
+          );
           transferred = true;
-        }
-      } else if (b.defId === 'unloader') {
-        for (let d = 0; d < 4; d++) {
-          const adj = getBuildingAt(state, b.x + DIR_DX[d], b.y + DIR_DY[d]);
-          if (adj && !BUILDINGS[adj.defId]?.isBelt && canAcceptItem(adj, item.itemId)) {
-            insertItemIntoBuilding(adj, item.itemId, currentTick);
-            transferred = true;
-            break;
-          }
         }
       }
     }
@@ -1118,35 +1177,7 @@ export function stepBeltsMotion(
     }
   }
 
-  // Fair 90-degree zipper arbitration into every merger (Left, Rear, Right round-robin)
-  for (const m of mergers) {
-    const leftDir = ((m.rotation + 3) % 4) as Direction;
-    const backDir = ((m.rotation + 2) % 4) as Direction;
-    const rightDir = ((m.rotation + 1) % 4) as Direction;
-    const inputDirs: Direction[] = [leftDir, backDir, rightDir];
-    const startSlot = (m.mergerTurn ?? 0) % 3;
 
-    for (let offset = 0; offset < 3; offset++) {
-      const slot = (startSlot + offset) % 3;
-      const dir = inputDirs[slot];
-      const inBelt = getBuildingAt(state, m.x + DIR_DX[dir], m.y + DIR_DY[dir]);
-      if (!inBelt || inBelt.constructionProgress < 1 || !BUILDINGS[inBelt.defId]?.isBelt) continue;
-      if (inBelt.beltItems.length === 0 || inBelt.beltItems[0].progress < 0.96) continue;
-
-      const fwd = getBeltForwardTarget(state, inBelt);
-      if (!fwd || fwd.id !== m.id) continue;
-
-      const lead = inBelt.beltItems[0];
-      if (canAcceptItem(m, lead.itemId)) {
-        insertItemIntoBuilding(m, lead.itemId, currentTick);
-        inBelt.beltItems.shift();
-        movedCount++;
-        transitSamples.push((currentTick - lead.createdAtTick) * 0.1);
-        m.mergerTurn = (slot + 1) % 3;
-        break;
-      }
-    }
-  }
 
   for (const b of activeItemBelts) {
     if (b.beltItems.length > 0 && b.beltItems[0].progress >= 0.96) {

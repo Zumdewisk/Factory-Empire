@@ -1,5 +1,5 @@
 import { BUILDINGS } from '../data/buildings';
-import { ITEMS, STORE_RETAILER_ALLOWLIST } from '../data/items';
+import { ITEMS } from '../data/items';
 import {
   BuildingInstance,
   Direction,
@@ -33,25 +33,25 @@ export function getStationTrackTiles(station: BuildingInstance): {
   let parkPos: { x: number; y: number };
 
   if (rotation === 0) {
-    // 5x2: platform at y, front track corridor at y + 1, train faces +x
+    // 5x2: platform at y, front track corridor at y + 1, train faces +x (5x1 consist spans x+0..x+4)
     corridor = [0, 1, 2, 3, 4].map((dx) => ({ x: x + dx, y: y + 1 }));
     platform = [0, 1, 2, 3, 4].map((dx) => ({ x: x + dx, y }));
-    parkPos = { x: x + 3.2, y: y + 1 };
+    parkPos = { x: x + 4.0, y: y + 1 };
   } else if (rotation === 1) {
     // 2x5: front track corridor at x, platform at x + 1, train faces +y
     corridor = [0, 1, 2, 3, 4].map((dy) => ({ x, y: y + dy }));
     platform = [0, 1, 2, 3, 4].map((dy) => ({ x: x + 1, y: y + dy }));
-    parkPos = { x, y: y + 3.2 };
+    parkPos = { x, y: y + 4.0 };
   } else if (rotation === 2) {
     // 5x2: front track corridor at y, platform at y + 1, train faces -x
     corridor = [4, 3, 2, 1, 0].map((dx) => ({ x: x + dx, y }));
     platform = [4, 3, 2, 1, 0].map((dx) => ({ x: x + dx, y: y + 1 }));
-    parkPos = { x: x + 0.8, y };
+    parkPos = { x, y };
   } else {
     // 2x5: front track corridor at x + 1, platform at x, train faces -y
     corridor = [4, 3, 2, 1, 0].map((dy) => ({ x: x + 1, y: y + dy }));
     platform = [4, 3, 2, 1, 0].map((dy) => ({ x, y: y + dy }));
-    parkPos = { x: x + 1, y: y + 0.8 };
+    parkPos = { x: x + 1, y };
   }
 
   const all = [...corridor, ...platform];
@@ -276,7 +276,7 @@ export function getStationTrain(state: GameState, stationId: string): TrainEntit
 export function createTrainAtStation(
   state: GameState,
   stationId: string,
-  wagons = 2
+  wagons = 4
 ): { ok: boolean; train?: TrainEntity; reason?: string } {
   const station = state.buildings[stationId];
   if (!station || station.defId !== 'train_station') {
@@ -288,9 +288,9 @@ export function createTrainAtStation(
     return { ok: false, reason: 'Max 1 train per station' };
   }
 
-  const cost = 450 + wagons * 150;
+  const cost = 750;
   if (!state.sandboxOptions.unlimitedMoney && state.economy.money < cost) {
-    return { ok: false, reason: `Need $${cost} to build locomotive + ${wagons} wagons` };
+    return { ok: false, reason: `Need $${cost} to build locomotive + ${wagons} cargo wagons` };
   }
   if (!state.sandboxOptions.unlimitedMoney) {
     state.economy.money -= cost;
@@ -298,7 +298,7 @@ export function createTrainAtStation(
   }
 
   const { parkPos } = getStationTrackTiles(station);
-  const waitSec = Math.max(10, Math.min(20, station.stationConfig?.stationWaitSec ?? 15));
+  const waitSec = 15;
   const id = `tr_${state.nextEntityNum++}`;
   const count = Object.keys(state.trains).length + 1;
   const train: TrainEntity = {
@@ -336,7 +336,7 @@ export function removeTrain(
   if (!train) {
     return { ok: false, refundPaid: 0, reason: 'Train not found' };
   }
-  const cost = 450 + (train.wagons || 2) * 150;
+  const cost = 750;
   const refundPaid = state.sandboxOptions.unlimitedMoney ? 0 : Math.round(cost * 0.5);
   if (refundPaid > 0) {
     state.economy.money += refundPaid;
@@ -375,7 +375,6 @@ function loadFromStationIntoTrain(train: TrainEntity, station: BuildingInstance)
       : (Object.keys(station.storageInventory) as ItemId[]);
 
   for (const itemId of keys) {
-    if (STORE_RETAILER_ALLOWLIST[itemId]) continue;
     const avail = station.storageInventory[itemId] || 0;
     if (avail <= 0) continue;
     const space = Math.max(0, train.cargoCapacity - getTrainCargoTotal(train));
@@ -395,8 +394,7 @@ function sellTrainCargoAtDepot(
   station: BuildingInstance,
   tunnel: BuildingInstance
 ): void {
-  const cfg = station.stationConfig;
-  const multiplier = Math.max(1.25, Math.min(2.0, cfg?.tunnelMultiplier ?? 1.5));
+  const multiplier = 1.5;
 
   let totalRevenue = 0;
   let totalUnits = 0;
@@ -404,21 +402,6 @@ function sellTrainCargoAtDepot(
   for (const itemId of Object.keys(train.cargo) as ItemId[]) {
     const qty = train.cargo[itemId] || 0;
     if (qty <= 0) continue;
-    if (STORE_RETAILER_ALLOWLIST[itemId]) {
-      const storageCapacity =
-        station.storageLimit || BUILDINGS[station.defId]?.storageCapacity || 0;
-      const stored = Object.values(station.storageInventory).reduce(
-        (total, amount) => total + (amount || 0),
-        0
-      );
-      const returned = Math.min(qty, Math.max(0, storageCapacity - stored));
-      if (returned > 0) {
-        station.storageInventory[itemId] = (station.storageInventory[itemId] || 0) + returned;
-      }
-      if (returned >= qty) delete train.cargo[itemId];
-      else train.cargo[itemId] = qty - returned;
-      continue;
-    }
     const m = state.market[itemId];
     const unitPrice = m?.currentPrice ?? ITEMS[itemId]?.basePrice ?? 1;
     const rev = unitPrice * qty * multiplier;
@@ -573,6 +556,11 @@ export function stepRailways(state: GameState, dtSec: number): void {
       continue;
     }
 
+    if (train.wagons !== 4) {
+      train.wagons = 4;
+      train.cargoCapacity = 160;
+    }
+
     if (!station.stationConfig) {
       station.stationConfig = {
         name: 'Station',
@@ -589,8 +577,8 @@ export function stepRailways(state: GameState, dtSec: number): void {
       };
     }
     const cfg = station.stationConfig;
-    const stationWait = Math.max(10, Math.min(20, cfg.stationWaitSec ?? 15));
-    const tunnelWait = Math.max(10, Math.min(20, cfg.tunnelWaitSec ?? 15));
+    const stationWait = 15;
+    const tunnelWait = 15;
 
     if (!train.cyclePhase) {
       train.cyclePhase = 'at_station';
@@ -635,8 +623,12 @@ export function stepRailways(state: GameState, dtSec: number): void {
       // One more load sweep right before departure
       loadFromStationIntoTrain(train, station);
 
+      const parkTileX = Math.round(parkPos.x);
+      const parkTileY = Math.round(parkPos.y);
+      const parkIdx = connection.path.findIndex((p) => p.x === parkTileX && p.y === parkTileY);
       train.path = connection.path;
-      train.pathIndex = 0;
+      train.pathIndex =
+        parkIdx >= 0 && parkIdx < connection.path.length - 1 ? parkIdx : 0;
       train.tileProgress = 0;
       train.cyclePhase = 'to_tunnel';
       train.state = 'moving';
@@ -807,7 +799,8 @@ export function stepRailways(state: GameState, dtSec: number): void {
       if (train.tunnelProgress <= 0) {
         train.tunnelProgress = 0;
         const { corridor, all } = getStationTrackTiles(station);
-        const targetCandidates = [...corridor, ...all.slice(corridor.length)];
+        const frontFirst = [...corridor].reverse();
+        const targetCandidates = [...frontFirst, ...all.slice(corridor.length)];
         let returnPath: { x: number; y: number }[] | null = null;
         for (const pt of targetCandidates) {
           returnPath = findRailPath(state, portalTile.x, portalTile.y, pt.x, pt.y, {

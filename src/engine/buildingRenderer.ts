@@ -12,12 +12,27 @@ export const TILE_H = 32;
 
 export type WallTexture = 'none' | 'brick' | 'wood' | 'stone' | 'metal' | 'glass';
 
+const shadeHexCache = new Map<string, Map<number, string>>();
+
 export function shadeHex(hex: string, pct: number): string {
+  let byPct = shadeHexCache.get(hex);
+  if (byPct) {
+    const cached = byPct.get(pct);
+    if (cached !== undefined) return cached;
+  } else {
+    if (shadeHexCache.size > 512) {
+      shadeHexCache.clear();
+    }
+    byPct = new Map<number, string>();
+    shadeHexCache.set(hex, byPct);
+  }
   const num = parseInt(hex.replace('#', ''), 16);
   const r = Math.max(0, Math.min(255, ((num >> 16) & 255) + pct));
   const g = Math.max(0, Math.min(255, ((num >> 8) & 255) + pct));
   const b = Math.max(0, Math.min(255, (num & 255) + pct));
-  return `rgb(${r},${g},${b})`;
+  const result = `rgb(${r},${g},${b})`;
+  byPct.set(pct, result);
+  return result;
 }
 
 interface IsoBoxOpts {
@@ -400,7 +415,7 @@ export function drawIsoCylinder(
   }
 
   // Cylinder body gradient for 3D roundness (flat fill at low zoom / perf mode)
-  if (z < 0.5 || fx.quality === 'performance' || fx.quality === 'ultra_low') {
+  if (z < 0.65 || fx.quality === 'performance' || fx.quality === 'ultra_low') {
     ctx.fillStyle = bodyCol;
   } else {
     const grad = ctx.createLinearGradient(cx - rx, cy, cx + rx, cy);
@@ -2998,11 +3013,9 @@ export function drawDetailedBuilding(
     }
 
     case 'furnace':
-    case 'iron_smelter':
-    case 'steel_furnace': {
+    case 'iron_smelter': {
       drawPad(ctx, sx, sy, dispW, dispH, z, '#383330', '#544D48');
       const isPrimitive = b.defId === 'furnace';
-      const isSteel = b.defId === 'steel_furnace';
 
       // Kiln / Smelter Main Body
       const box = drawIsoBoxTextured(ctx, {
@@ -3010,7 +3023,7 @@ export function drawDetailedBuilding(
         cy: sy + 2 * z,
         wTiles: dispW * 0.68,
         hTiles: dispH * 0.68,
-        heightPx: isPrimitive ? 14 : isSteel ? 20 : 17,
+        heightPx: isPrimitive ? 14 : 17,
         z,
         topCol: def.roofColor,
         leftCol: def.color,
@@ -3064,7 +3077,7 @@ export function drawDetailedBuilding(
       } else {
         // High industrial blast cupola + cooling water pipes
         drawGableRoof(ctx, box, 7, z, '#383E46', def.color, true, false);
-        drawIsoCylinder(ctx, sx + 10 * z, sy - 2 * z, isSteel ? 9 : 8, 4.5, isSteel ? 28 : 23, z, '#4F555E', '#6B737E', 5);
+        drawIsoCylinder(ctx, sx + 10 * z, sy - 2 * z, 8, 4.5, 23, z, '#4F555E', '#6B737E', 5);
 
         // Molten metal runoff trough
         if (showParticles) {
@@ -3085,6 +3098,631 @@ export function drawDetailedBuilding(
       }
 
       topLabelY = sy - 40 * z;
+      break;
+    }
+
+    case 'steel_furnace': {
+      // 2x2 Integrated Blast-Furnace Steelworks:
+      // concrete perimeter slab + dark slag yard, front-left blower house & 3 Cowper hot-blast stoves,
+      // crushed metallic ore heap, twin lattice-framed blast furnace towers with skip hoists & downcomers,
+      // central weathered corrugated gable hall with clerestory monitor, back-right louvered scrubber tower,
+      // rotary kiln drum & twin towering tapered smokestacks, and front-right twin glowing molten steel troughs
+      // spanned by an A-frame overhead gantry crane.
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#45484C', '#7F817B');
+
+      // Raised concrete perimeter curb + dark asphalt/slag deck
+      drawLocalBox(-0.98, -0.98, 0.98, 0.98, 0, 1.8, '#8B8D87', '#6E706A', '#555752', 'none', outline);
+      drawLocalPoly(
+        [
+          isoPt(-0.93, -0.93, 1.85),
+          isoPt(0.93, -0.93, 1.85),
+          isoPt(0.93, 0.93, 1.85),
+          isoPt(-0.93, 0.93, 1.85),
+        ],
+        '#393D42',
+        'rgba(22, 24, 28, 0.45)',
+        0.7
+      );
+
+      let minTopY = sy - 48 * z;
+      const subParts: Array<{ depth: number; draw: () => void }> = [];
+
+      const drawSteelTrussLine = (
+        u0: number,
+        v0: number,
+        e0: number,
+        u1: number,
+        v1: number,
+        e1: number,
+        col: string,
+        wPx = 1.0
+      ) => {
+        const a = isoPt(u0, v0, e0);
+        const bPt = isoPt(u1, v1, e1);
+        ctx.strokeStyle = col;
+        ctx.lineWidth = Math.max(0.7, wPx * z);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(bPt.x, bPt.y);
+        ctx.stroke();
+      };
+
+      const drawSkipRamp = (
+        su: number,
+        sv: number,
+        se: number,
+        tu: number,
+        tv: number,
+        te: number,
+        halfW = 0.045
+      ) => {
+        const du = tu - su;
+        const dv = tv - sv;
+        const len = Math.hypot(du, dv) || 1;
+        const pu = (-dv / len) * halfW;
+        const pv = (du / len) * halfW;
+        const p0 = isoPt(su - pu, sv - pv, se);
+        const p1 = isoPt(su + pu, sv + pv, se);
+        const p2 = isoPt(tu + pu, tv + pv, te);
+        const p3 = isoPt(tu - pu, tv - pv, te);
+        drawLocalPoly([p0, p1, p2, p3], '#3C4148', '#1F2329', 0.8);
+
+        // Truss side rails & bents
+        drawSteelTrussLine(su - pu, sv - pv, se + 1.8, tu - pu, tv - pv, te + 1.8, '#8E949B', 0.9);
+        drawSteelTrussLine(su + pu, sv + pv, se + 1.8, tu + pu, tv + pv, te + 1.8, '#6B7178', 0.9);
+        if (showDetails && z >= 0.55) {
+          for (const f of [0.25, 0.5, 0.75]) {
+            const mu = su + du * f;
+            const mv = sv + dv * f;
+            const me = se + (te - se) * f;
+            drawSteelTrussLine(mu - pu, mv - pv, me, mu - pu, mv - pv, 1.85, '#4A4F57', 0.8);
+            drawSteelTrussLine(mu + pu, mv + pv, me, mu + pu, mv + pv, 1.85, '#3A3E45', 0.8);
+          }
+        }
+      };
+
+      const drawBlastTower = (cu: number, cv: number, deckElev: number, seedOff: number) => {
+        const r = 0.14;
+        const cPt = isoPt(cu, cv, 1.8);
+        // Back lattice uprights
+        const corners: Array<[number, number]> = (
+          [
+            [cu - r, cv - r],
+            [cu + r, cv - r],
+            [cu + r, cv + r],
+            [cu - r, cv + r],
+          ] as Array<[number, number]>
+        ).sort((a, c) => isoPt(a[0], a[1]).depth - isoPt(c[0], c[1]).depth);
+
+        // Back 2 corner uprights behind shaft
+        for (let i = 0; i < 2; i++) {
+          const [lu, lv] = corners[i];
+          drawSteelTrussLine(lu, lv, 1.8, lu, lv, deckElev, '#3B4047', 1.15);
+        }
+
+        // Central refractory steel blast furnace shaft
+        drawIsoCylinder(ctx, cPt.x, cPt.y, 6.2, 3.4, deckElev - 2, z, '#5B6066', '#464A50', 2.4);
+
+        // Bustle pipe ring + horizontal lattice girts
+        for (const gElev of [12, 22, 32]) {
+          if (gElev >= deckElev - 2) continue;
+          const g0 = isoPt(cu - r, cv - r, gElev);
+          const g1 = isoPt(cu + r, cv - r, gElev);
+          const g2 = isoPt(cu + r, cv + r, gElev);
+          const g3 = isoPt(cu - r, cv + r, gElev);
+          ctx.strokeStyle = '#686E75';
+          ctx.lineWidth = Math.max(0.7, 0.9 * z);
+          ctx.beginPath();
+          ctx.moveTo(g0.x, g0.y);
+          ctx.lineTo(g1.x, g1.y);
+          ctx.lineTo(g2.x, g2.y);
+          ctx.lineTo(g3.x, g3.y);
+          ctx.closePath();
+          ctx.stroke();
+        }
+
+        // Front 2 lattice uprights + X-bracing
+        for (let i = 2; i < 4; i++) {
+          const [lu, lv] = corners[i];
+          drawSteelTrussLine(lu, lv, 1.8, lu, lv, deckElev, '#5A6068', 1.2);
+        }
+        if (showDetails && z >= 0.55) {
+          const [f0u, f0v] = corners[2];
+          const [f1u, f1v] = corners[3];
+          drawSteelTrussLine(f0u, f0v, 10, f1u, f1v, 22, '#535961', 0.7);
+          drawSteelTrussLine(f1u, f1v, 10, f0u, f0v, 22, '#535961', 0.7);
+          drawSteelTrussLine(f0u, f0v, 22, f1u, f1v, 34, '#535961', 0.7);
+          drawSteelTrussLine(f1u, f1v, 22, f0u, f0v, 34, '#535961', 0.7);
+        }
+
+        // Overhanging top charging platform deck & safety railing
+        drawLocalBox(
+          cu - r - 0.04,
+          cv - r - 0.04,
+          cu + r + 0.04,
+          cv + r + 0.04,
+          deckElev,
+          1.6,
+          '#7D838A',
+          '#5C6168',
+          '#44484E',
+          'metal'
+        );
+        const railE = deckElev + 1.6;
+        const rr = r + 0.04;
+        const rCorners: Array<[number, number]> = [
+          [cu - rr, cv - rr],
+          [cu + rr, cv - rr],
+          [cu + rr, cv + rr],
+          [cu - rr, cv + rr],
+        ];
+        ctx.strokeStyle = '#9BA2AA';
+        ctx.lineWidth = Math.max(0.7, 0.9 * z);
+        for (let i = 0; i < 4; i++) {
+          const [au, av] = rCorners[i];
+          const [bu, bv] = rCorners[(i + 1) % 4];
+          const a0 = isoPt(au, av, railE);
+          const a1 = isoPt(au, av, railE + 2.4);
+          const b1 = isoPt(bu, bv, railE + 2.4);
+          const b0 = isoPt(bu, bv, railE);
+          ctx.beginPath();
+          ctx.moveTo(a0.x, a0.y);
+          ctx.lineTo(a1.x, a1.y);
+          ctx.lineTo(b1.x, b1.y);
+          ctx.lineTo(b0.x, b0.y);
+          ctx.stroke();
+        }
+
+        // 3 Top bleeder / flare stacks on charging deck
+        const vents: Array<[number, number, number]> = [
+          [cu - 0.07, cv - 0.03, 7.5],
+          [cu, cv - 0.07, 8.8],
+          [cu + 0.07, cv + 0.02, 7.2],
+        ];
+        vents.sort((a, c) => isoPt(a[0], a[1]).depth - isoPt(c[0], c[1]).depth);
+        for (let vi = 0; vi < vents.length; vi++) {
+          const [vu, vv, vh] = vents[vi];
+          const vb = isoPt(vu, vv, railE);
+          const vt = isoPt(vu, vv, railE + vh);
+          ctx.strokeStyle = '#4B5057';
+          ctx.lineWidth = Math.max(1.2, 1.8 * z);
+          ctx.beginPath();
+          ctx.moveTo(vb.x, vb.y);
+          ctx.lineTo(vt.x, vt.y);
+          ctx.stroke();
+          minTopY = Math.min(minTopY, vt.y);
+          if (showParticles) {
+            const puff = (timeSec * 0.95 + seedOff + vi * 0.33) % 1;
+            ctx.fillStyle = `rgba(218, 222, 228, ${0.38 * (1 - puff)})`;
+            ctx.beginPath();
+            ctx.arc(vt.x + puff * 3 * z, vt.y - (2 + puff * 10) * z, (1.6 + puff * 2.8) * z, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        // Arched downcomer pipes curving off the tower crown
+        drawLocalPipe(
+          [
+            [cu + 0.05, cv, deckElev + 1.2],
+            [cu + 0.14, cv + 0.05, deckElev + 4.5],
+            [cu + 0.22, cv + 0.14, deckElev - 5],
+            [cu + 0.20, cv + 0.16, 15],
+          ],
+          2.2,
+          '#6E747B',
+          '#A4AAB2'
+        );
+        drawLocalPipe(
+          [
+            [cu - 0.05, cv + 0.04, deckElev + 0.8],
+            [cu - 0.14, cv + 0.14, deckElev + 3.2],
+            [cu - 0.18, cv + 0.24, 24],
+          ],
+          2.0,
+          '#666C73',
+          '#989EA6'
+        );
+      };
+
+      // 1. Twin Lattice-Framed Blast Furnace Towers + Connecting Conveyor Bridge
+      subParts.push({
+        depth: isoPt(-0.02, -0.66).depth,
+        draw: () => {
+          drawBlastTower(-0.02, -0.66, 39, 0.2);
+        },
+      });
+      subParts.push({
+        depth: isoPt(-0.50, -0.24).depth,
+        draw: () => {
+          drawBlastTower(-0.50, -0.24, 41, 0.65);
+          // Overhead diagonal transfer conveyor bridge linking Tower 1 -> Tower 2 / central hall
+          drawSkipRamp(-0.36, -0.20, 29, -0.02, -0.52, 24, 0.036);
+        },
+      });
+
+      // 2. Back-Right Sintering Scrubber Block + Jib Crane + Twin Towering Smokestacks + Headhouse + Rotary Kiln + Tapping Hood
+      subParts.push({
+        depth: isoPt(0.72, -0.52).depth,
+        draw: () => {
+          // Tall gridded olive-steel sintering scrubber block
+          drawLocalBox(0.56, -0.68, 0.88, -0.36, 1.8, 27, '#646861', '#5D615B', '#444843', 'metal');
+          if (showDetails && z >= 0.55) {
+            // Horizontal louver grille bands on whichever facades face the camera
+            const faceV = isoPt(0.72, -0.358).depth > isoPt(0.72, -0.682).depth ? -0.358 : -0.682;
+            const faceU = isoPt(0.882, -0.52).depth > isoPt(0.558, -0.52).depth ? 0.882 : 0.558;
+            for (const rowEl of [7, 11.5, 16, 20.5, 25]) {
+              const a = isoPt(0.56, faceV, rowEl);
+              const bPt = isoPt(0.88, faceV, rowEl);
+              const cPt = isoPt(faceU, -0.68, rowEl);
+              const dPt = isoPt(faceU, -0.36, rowEl);
+              ctx.strokeStyle = 'rgba(26, 30, 34, 0.68)';
+              ctx.lineWidth = Math.max(0.8, 1.2 * z);
+              ctx.beginPath();
+              ctx.moveTo(a.x, a.y);
+              ctx.lineTo(bPt.x, bPt.y);
+              ctx.moveTo(cPt.x, cPt.y);
+              ctx.lineTo(dPt.x, dPt.y);
+              ctx.stroke();
+            }
+          }
+          // Small cantilevered steel jib crane on right side
+          drawSteelTrussLine(0.86, -0.44, 16, 1.03, -0.34, 21, '#686E75', 1.1);
+          drawSteelTrussLine(0.86, -0.44, 23, 1.03, -0.34, 21, '#4C5158', 0.9);
+          drawSteelTrussLine(0.95, -0.39, 1.85, 0.95, -0.39, 18.5, '#555B63', 1.2);
+        },
+      });
+
+      // Twin tall tapered dark smokestacks at back-right
+      const drawTallSmokestack = (su: number, sv: number, baseEl: number, hPx: number, seedOff: number) => {
+        const pBase = isoPt(su, sv, baseEl);
+        const pTop = isoPt(su, sv, baseEl + hPx);
+        const rBot = 3.2 * z;
+        const rTop = 1.8 * z;
+        const grad = ctx.createLinearGradient(pBase.x - rBot, pBase.y, pBase.x + rBot, pBase.y);
+        grad.addColorStop(0, '#5C5752');
+        grad.addColorStop(0.38, '#7A746D');
+        grad.addColorStop(0.78, '#413D3A');
+        grad.addColorStop(1, '#2B2826');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(pBase.x - rBot, pBase.y);
+        ctx.lineTo(pTop.x - rTop, pTop.y);
+        ctx.lineTo(pTop.x + rTop, pTop.y);
+        ctx.lineTo(pBase.x + rBot, pBase.y);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(18, 20, 24, 0.6)';
+        ctx.lineWidth = Math.max(0.7, 0.85 * z);
+        ctx.stroke();
+
+        // Top iron rim band
+        ctx.fillStyle = '#262322';
+        ctx.fillRect(pTop.x - rTop * 1.25, pTop.y - 1.2 * z, rTop * 2.5, 2.2 * z);
+        minTopY = Math.min(minTopY, pTop.y - 3 * z);
+
+        if (showParticles) {
+          for (let p = 0; p < 2; p++) {
+            const puff = (timeSec * 0.8 + seedOff + p * 0.5) % 1;
+            ctx.fillStyle = `rgba(218, 222, 228, ${0.42 * (1 - puff)})`;
+            ctx.beginPath();
+            ctx.arc(
+              pTop.x + (puff * 8 - 1) * z,
+              pTop.y - (3 + puff * 18) * z,
+              (2.5 + puff * 4.8) * z,
+              0,
+              Math.PI * 2
+            );
+            ctx.fill();
+          }
+        }
+      };
+
+      const stacks: Array<{ su: number; sv: number; h: number; s: number }> = [
+        { su: 0.28, sv: -0.78, h: 61, s: 0.12 },
+        { su: 0.48, sv: -0.76, h: 63, s: 0.58 },
+      ];
+      stacks.sort((a, c) => isoPt(a.su, a.sv).depth - isoPt(c.su, c.sv).depth);
+      for (const st of stacks) {
+        subParts.push({
+          depth: isoPt(st.su, st.sv).depth,
+          draw: () => {
+            drawLocalBox(st.su - 0.08, st.sv - 0.08, st.su + 0.08, st.sv + 0.08, 1.8, 3.4, '#6A6963', '#52514C', '#3C3B38');
+            drawTallSmokestack(st.su, st.sv, 5.2, st.h, st.s);
+          },
+        });
+      }
+
+      // Gable Headhouse + Ribbed Rotary Kiln Drum + Tapping Hood
+      subParts.push({
+        depth: isoPt(0.32, -0.30).depth,
+        draw: () => {
+          drawLocalBox(0.16, -0.44, 0.44, -0.18, 1.8, 14.5, '#686C70', '#707478', '#52565B', 'metal');
+          drawLocalGable(0.15, -0.45, 0.45, -0.17, 16.3, 4.5, '#787A7C', '#61656A', true, '#8C5C42');
+          // Rear conveyor ramp from right yard up to Tower 2
+          drawSkipRamp(0.24, -0.22, 11, -0.02, -0.54, 34, 0.036);
+        },
+      });
+      subParts.push({
+        depth: isoPt(0.42, -0.06).depth,
+        draw: () => {
+          // Horizontal rotary kiln drum with steel riding rings
+          drawLocalPipe(
+            [
+              [0.24, -0.10, 8.2],
+              [0.58, -0.08, 8.2],
+            ],
+            6.5,
+            '#686C70',
+            '#9CA1A8'
+          );
+          for (const ru of [0.30, 0.42, 0.52]) {
+            drawLocalPipe(
+              [
+                [ru, -0.10, 4.5],
+                [ru, -0.10, 12.2],
+              ],
+              1.6,
+              '#3D4249',
+              '#7D838C'
+            );
+          }
+          // Dark steel tapping shed hood above the upper casting troughs
+          drawLocalBox(0.50, -0.16, 0.86, 0.14, 1.8, 11.5, '#4A4E54', '#383C42', '#2B2E33', 'metal');
+          drawLocalBox(0.54, -0.12, 0.82, 0.10, 13.3, 2.2, '#5C6168', '#44484E', '#33363B');
+        },
+      });
+
+      // 3. Central Weathered Corrugated Gable Furnace Hall + Clerestory Roof Monitor
+      subParts.push({
+        depth: isoPt(0.06, 0.20).depth,
+        draw: () => {
+          drawLocalBox(-0.18, -0.04, 0.28, 0.44, 1.8, 13.5, '#6B7075', '#767B80', '#565A60', 'metal');
+          // Rust-weathered corrugated cornice & horizontal band
+          drawLocalBox(-0.19, -0.05, 0.29, 0.45, 8.5, 1.2, '#7D533C', '#86583F', '#65412E');
+          drawLocalGable(-0.19, -0.05, 0.29, 0.45, 15.3, 5.2, '#787B7D', '#62676D', false, '#8A5A42');
+          // Clerestory roof monitor along ridge
+          drawLocalBox(-0.07, 0.06, 0.17, 0.34, 18.8, 3.8, '#6B6E72', '#52565B', '#3E4247', 'metal');
+          drawLocalGable(-0.08, 0.05, 0.18, 0.35, 22.6, 2.2, '#828485', '#686C72', false);
+        },
+      });
+
+      // 4. Front-Left Crushed Iron Ore / Coal Heap + Inclined Skip Hoist Ramp
+      subParts.push({
+        depth: isoPt(-0.08, 0.68).depth,
+        draw: () => {
+          // Dark metallic ore mound on front-left slag apron
+          const oreBase = [
+            isoPt(-0.26, 0.78, 1.9),
+            isoPt(0.04, 0.84, 1.9),
+            isoPt(0.18, 0.66, 1.9),
+            isoPt(-0.04, 0.52, 1.9),
+            isoPt(-0.24, 0.60, 1.9),
+          ];
+          const orePeak = isoPt(-0.06, 0.68, 6.2);
+          drawLocalPoly([oreBase[4], oreBase[0], orePeak], '#5C626B');
+          drawLocalPoly([oreBase[0], oreBase[1], orePeak], '#4B5058');
+          drawLocalPoly([oreBase[1], oreBase[2], orePeak], '#34383E');
+          drawLocalPoly([oreBase[2], oreBase[3], orePeak], '#3E434A');
+          drawLocalPoly([oreBase[3], oreBase[4], orePeak], '#68707A');
+          if (showDetails && z >= 0.6) {
+            ctx.fillStyle = '#9AA3AE';
+            for (const [gu, gv, ge] of [
+              [-0.12, 0.66, 4.4],
+              [-0.04, 0.71, 5.2],
+              [0.03, 0.64, 4.1],
+              [-0.14, 0.72, 3.1],
+            ] as Array<[number, number, number]>) {
+              const gp = isoPt(gu, gv, ge);
+              ctx.fillRect(gp.x - 0.8 * z, gp.y - 0.8 * z, 1.6 * z, 1.6 * z);
+            }
+          }
+        },
+      });
+
+      // 5. Front-Left Blower Shed + 3 Domed Cowper Hot-Blast Stoves + Overhead Blast Ducts + Front Skip Ramp
+      subParts.push({
+        depth: isoPt(-0.62, 0.54).depth,
+        draw: () => {
+          // Low weathered corrugated blower shed along front-left edge
+          drawLocalBox(-0.90, 0.30, -0.34, 0.84, 1.8, 7.6, '#7C7E7B', '#7B7973', '#5E5D59', 'metal');
+          drawLocalGable(-0.91, 0.29, -0.33, 0.85, 9.4, 2.4, '#84847F', '#6B6A66', true, '#8E5B40');
+          // Industrial door & dark vent windows on shed front when camera-facing
+          if (showDetails && z >= 0.55 && isoPt(-0.62, 0.845).depth > isoPt(-0.62, 0.30).depth) {
+            drawLocalPoly(
+              [isoPt(-0.80, 0.845, 2.2), isoPt(-0.66, 0.845, 2.2), isoPt(-0.66, 0.845, 6.2), isoPt(-0.80, 0.845, 6.2)],
+              '#2D3238'
+            );
+            drawLocalPoly(
+              [isoPt(-0.56, 0.845, 3.6), isoPt(-0.42, 0.845, 3.6), isoPt(-0.42, 0.845, 6.4), isoPt(-0.56, 0.845, 6.4)],
+              '#343A42'
+            );
+          }
+
+          // 3 Cowper hot-blast stoves rising out of the shed roof, sorted back-to-front
+          const stoves: Array<{ cu: number; cv: number; rustTint: number }> = [
+            { cu: -0.78, cv: 0.36, rustTint: 0 },
+            { cu: -0.62, cv: 0.50, rustTint: 1 },
+            { cu: -0.46, cv: 0.64, rustTint: 2 },
+          ];
+          stoves.sort((a, c) => isoPt(a.cu, a.cv).depth - isoPt(c.cu, c.cv).depth);
+          for (const st of stoves) {
+            const sp = isoPt(st.cu, st.cv, 9.5);
+            const bodyCol = st.rustTint === 2 ? '#8B796D' : st.rustTint === 1 ? '#7D7B78' : '#73777C';
+            const topCol = st.rustTint === 2 ? '#A08B7B' : '#94989D';
+            drawIsoCylinder(ctx, sp.x, sp.y, 4.8, 2.6, 17, z, bodyCol, topCol, 2.6);
+
+            // Structural ring bands on each stove
+            for (const f of [0.32, 0.68]) {
+              ctx.strokeStyle = '#3B3F46';
+              ctx.lineWidth = Math.max(0.8, 1.15 * z);
+              ctx.beginPath();
+              ctx.ellipse(sp.x, sp.y - 17 * f * z, 4.85 * z, 2.6 * z, 0, 0, Math.PI);
+              ctx.stroke();
+            }
+
+            // Curved overhead hot-blast manifold duct feeding back into Blast Furnace Tower 1
+            drawLocalPipe(
+              [
+                [st.cu, st.cv, 26.8],
+                [st.cu + 0.04, st.cv - 0.14, 29.2],
+                [-0.50, -0.18, 26.5],
+              ],
+              2.2,
+              '#7C8086',
+              '#ACB2BA'
+            );
+          }
+
+          // Inclined skip-hoist conveyor ramp climbing from beside front stove up into Tower 1
+          drawSkipRamp(-0.34, 0.72, 2.2, -0.46, -0.12, 34, 0.042);
+        },
+      });
+
+      // 6. Front-Right Twin Parallel Molten Steel Casting Troughs & Front Caster Rollers
+      const drawMoltenTrough = (uCenter: number) => {
+        const halfW = 0.10;
+        const vStart = 0.08;
+        const vEnd = 0.80;
+        // Outer steel trough walls flanking the glowing molten bed
+        drawLocalBox(
+          uCenter - halfW - 0.035,
+          vStart,
+          uCenter - halfW,
+          vEnd,
+          1.8,
+          3.8,
+          '#696F76',
+          '#52575E',
+          '#3C4046',
+          'metal'
+        );
+        drawLocalBox(
+          uCenter + halfW,
+          vStart,
+          uCenter + halfW + 0.035,
+          vEnd,
+          1.8,
+          3.8,
+          '#696F76',
+          '#52575E',
+          '#3C4046',
+          'metal'
+        );
+
+        // Glowing molten steel channel inside trough
+        const glowPulse = animRunning ? 0.85 + Math.sin(timeSec * 6.5 + uCenter * 5) * 0.15 : 0;
+        const outerFill = running
+          ? `rgba(255, ${Math.round(58 + glowPulse * 26)}, 24, 1)`
+          : '#3E2824';
+        drawLocalPoly(
+          [
+            isoPt(uCenter - halfW, vStart, 4.4),
+            isoPt(uCenter + halfW, vStart, 4.4),
+            isoPt(uCenter + halfW, vEnd, 4.4),
+            isoPt(uCenter - halfW, vEnd, 4.4),
+          ],
+          outerFill
+        );
+
+        if (running) {
+          drawLocalPoly(
+            [
+              isoPt(uCenter - halfW * 0.56, vStart + 0.02, 4.5),
+              isoPt(uCenter + halfW * 0.56, vStart + 0.02, 4.5),
+              isoPt(uCenter + halfW * 0.56, vEnd - 0.02, 4.5),
+              isoPt(uCenter - halfW * 0.56, vEnd - 0.02, 4.5),
+            ],
+            `rgba(255, ${Math.round(158 + glowPulse * 48)}, 54, 0.92)`
+          );
+          if (animRunning && showDetails && z >= 0.65) {
+            const flow = ((timeSec * 0.35 + uCenter) % 1) * 0.55;
+            const sA = isoPt(uCenter, vStart + 0.06 + flow, 4.55);
+            const sB = isoPt(uCenter, Math.min(vEnd - 0.03, vStart + 0.22 + flow), 4.55);
+            ctx.strokeStyle = 'rgba(255, 240, 175, 0.85)';
+            ctx.lineWidth = Math.max(1.0, 1.6 * z);
+            ctx.beginPath();
+            ctx.moveTo(sA.x, sA.y);
+            ctx.lineTo(sB.x, sB.y);
+            ctx.stroke();
+          }
+        }
+      };
+
+      // Inner & Outer casting beds sorted by isometric depth
+      const troughs: number[] = [0.42, 0.72];
+      troughs.sort((a, c) => isoPt(a, 0.45).depth - isoPt(c, 0.45).depth);
+      for (const uTrough of troughs) {
+        subParts.push({
+          depth: isoPt(uTrough, 0.45).depth,
+          draw: () => {
+            drawMoltenTrough(uTrough);
+          },
+        });
+      }
+
+      // Front caster run-out machinery / roller tables at front end of troughs
+      subParts.push({
+        depth: isoPt(0.52, 0.84).depth,
+        draw: () => {
+          drawLocalBox(0.24, 0.74, 0.48, 0.90, 1.8, 5.2, '#787C7E', '#62666A', '#4B4F54', 'metal');
+          drawLocalBox(0.56, 0.78, 0.82, 0.92, 1.8, 4.2, '#6A6E72', '#52565A', '#3D4145', 'metal');
+          if (showDetails && z >= 0.6) {
+            drawLocalBox(0.29, 0.78, 0.43, 0.86, 7.0, 2.4, '#8A8C86', '#6A6C67', '#50524E');
+          }
+        },
+      });
+
+      // 7. Overhead Steel Gantry Crane spanning transversely across BOTH molten troughs
+      subParts.push({
+        depth: isoPt(0.56, 0.46).depth + 0.22,
+        draw: () => {
+          const vCrane = 0.46;
+          const uLegL = 0.24;
+          const uLegR = 0.84;
+          const girderElev = 17.5;
+
+          // Ground crane rail beams & safety-yellow bogies
+          drawLocalBox(uLegL - 0.04, 0.14, uLegL + 0.04, 0.84, 1.8, 1.2, '#757B82', '#4D5259', '#383C42');
+          drawLocalBox(uLegR - 0.04, 0.14, uLegR + 0.04, 0.84, 1.8, 1.2, '#757B82', '#4D5259', '#383C42');
+          drawLocalBox(uLegL - 0.045, vCrane - 0.07, uLegL + 0.045, vCrane + 0.07, 3.0, 2.2, '#D9A936', '#B88B24', '#8F6A18');
+          drawLocalBox(uLegR - 0.045, vCrane - 0.07, uLegR + 0.045, vCrane + 0.07, 3.0, 2.2, '#D9A936', '#B88B24', '#8F6A18');
+
+          // A-frame lattice legs rising from bogies to overhead girder
+          for (const uLeg of [uLegL, uLegR]) {
+            drawSteelTrussLine(uLeg, vCrane - 0.06, 5.2, uLeg, vCrane - 0.02, girderElev, '#525860', 1.25);
+            drawSteelTrussLine(uLeg, vCrane + 0.06, 5.2, uLeg, vCrane + 0.02, girderElev, '#6B717A', 1.25);
+            drawSteelTrussLine(uLeg, vCrane - 0.04, 11, uLeg, vCrane + 0.04, 11, '#4C525A', 0.9);
+            if (showDetails && z >= 0.55) {
+              drawSteelTrussLine(uLeg, vCrane - 0.05, 5.5, uLeg, vCrane + 0.03, girderElev, '#444A52', 0.75);
+              drawSteelTrussLine(uLeg, vCrane + 0.05, 5.5, uLeg, vCrane - 0.03, girderElev, '#444A52', 0.75);
+            }
+          }
+
+          // Overhanging steel lattice crane bridge girder
+          drawLocalBox(0.14, vCrane - 0.035, 0.92, vCrane + 0.035, girderElev, 2.8, '#7A8087', '#5E646B', '#454A50', 'metal');
+          if (showDetails && z >= 0.55) {
+            for (let t = 0; t < 6; t++) {
+              const ua = 0.16 + t * 0.12;
+              const ub = ua + 0.12;
+              drawSteelTrussLine(ua, vCrane + 0.036, girderElev, ub, vCrane + 0.036, girderElev + 2.8, '#2C3036', 0.7);
+            }
+          }
+
+          // Central winch trolley & dangling ladle hook over the molten steel channels
+          const trolleyShift = animRunning ? Math.sin(timeSec * 1.1) * 0.14 : 0;
+          const uTrolley = 0.56 + trolleyShift;
+          drawLocalBox(uTrolley - 0.06, vCrane - 0.055, uTrolley + 0.06, vCrane + 0.055, girderElev + 1.6, 2.6, '#878D94', '#636970', '#4A4F55');
+          drawSteelTrussLine(uTrolley, vCrane, girderElev, uTrolley, vCrane, 10.5, '#2A2E33', 1.0);
+          const hookPt = isoPt(uTrolley, vCrane, 10.0);
+          ctx.fillStyle = '#3B4047';
+          ctx.fillRect(hookPt.x - 1.8 * z, hookPt.y - 1.5 * z, 3.6 * z, 2.8 * z);
+        },
+      });
+
+      subParts.sort((a, c) => a.depth - c.depth);
+      for (const part of subParts) part.draw();
+
+      topLabelY = minTopY - 4 * z;
       break;
     }
 
@@ -4202,25 +4840,312 @@ export function drawDetailedBuilding(
 
     // --- INFRASTRUCTURE ---
     case 'coal_power_plant': {
-      drawPad(ctx, sx, sy, dispW, dispH, z, '#43484F', '#666E78');
-      const hall = drawIsoBoxTextured(ctx, {
-        cx: sx - 8 * z,
-        cy: sy + 2 * z,
-        wTiles: dispW * 0.56,
-        hTiles: dispH * 0.7,
-        heightPx: 18,
-        z,
-        topCol: def.roofColor,
-        leftCol: def.color,
-        rightCol: shadeHex(def.color, -22),
-        texture: 'brick',
-        outline,
+      // 2x2 Coal-Fired Power Plant:
+      // twin tall concrete boiler towers with 3 dark horizontal structural bands, curved roof vents & exterior stairwell shafts,
+      // low slate-blue side annex wing, skybridge & vertical rusted flue ducts, 4 courtyard cylindrical silos with copper pipes,
+      // ribbed precipitator with zig-zag stairs & white curved pipe, tall pale concrete turbine hall, and towering tapered smokestack.
+      drawPad(ctx, sx, sy, dispW, dispH, z, '#45484C', '#7A7B75');
+
+      // Concrete base plinth across utility yard
+      drawLocalBox(-0.96, -0.78, 0.88, 0.78, 0, 2.0, '#8A8982', '#6C6B66', '#52524E', 'none', outline);
+
+      let minTopY = sy - 50 * z;
+      const subParts: Array<{ depth: number; draw: () => void }> = [];
+
+      const drawBoilerTower = (
+        u0: number,
+        v0: number,
+        u1: number,
+        v1: number,
+        towerH: number
+      ) => {
+        // Main concrete tower body with horizontal precast courses
+        drawLocalBox(u0, v0, u1, v1, 2.0, towerH, '#CFCBC2', '#BFBCAF', '#9C9A8F', 'stone');
+
+        // 3 Dark horizontal structural slate-grey bands wrapping the tower
+        for (const bandFrac of [0.28, 0.62, 0.93]) {
+          drawLocalBox(
+            u0 - 0.008,
+            v0 - 0.008,
+            u1 + 0.008,
+            v1 + 0.008,
+            2.0 + towerH * bandFrac,
+            2.1,
+            '#545A62',
+            '#454A51',
+            '#34383E'
+          );
+        }
+
+        // Flat dark tar roof inside pale parapet trim
+        drawLocalPoly(
+          [
+            isoPt(u0 + 0.03, v0 + 0.03, 2.0 + towerH + 0.2),
+            isoPt(u1 - 0.03, v0 + 0.03, 2.0 + towerH + 0.2),
+            isoPt(u1 - 0.03, v1 - 0.03, 2.0 + towerH + 0.2),
+            isoPt(u0 + 0.03, v1 - 0.03, 2.0 + towerH + 0.2),
+          ],
+          '#4B4D4B',
+          'rgba(22, 24, 28, 0.45)',
+          0.7
+        );
+
+        // Curved galvanized rooftop exhaust hood
+        const uMid = (u0 + u1) * 0.5;
+        const vMid = (v0 + v1) * 0.5;
+        drawLocalBox(uMid - 0.08, vMid - 0.06, uMid + 0.08, vMid + 0.06, 2.2 + towerH, 2.8, '#A9AEB3', '#878C92', '#686D73', 'metal');
+        drawLocalPipe(
+          [
+            [uMid - 0.06, vMid, 4.8 + towerH],
+            [uMid + 0.06, vMid, 4.8 + towerH],
+          ],
+          3.4,
+          '#9BA0A6',
+          '#C4C8CD'
+        );
+
+        // Protruding exterior stairwell/elevator shaft on the -u corner, slightly taller than roof
+        const su0 = u0 - 0.07;
+        const su1 = u0 + 0.05;
+        const sv0 = v1 - 0.14;
+        const sv1 = v1 - 0.01;
+        drawLocalBox(su0, sv0, su1, sv1, 2.0, towerH + 3.2, '#C7C3B9', '#B2AFA6', '#8E8B83', 'stone');
+
+        // Small doorway near tower base on camera-facing front wall
+        if (showDetails && z >= 0.6 && isoPt(uMid, v1 + 0.01).depth > isoPt(uMid, v0 - 0.01).depth) {
+          drawLocalPoly(
+            [
+              isoPt(uMid - 0.06, v1 + 0.01, 2.0),
+              isoPt(uMid - 0.01, v1 + 0.01, 2.0),
+              isoPt(uMid - 0.01, v1 + 0.01, 5.2),
+              isoPt(uMid - 0.06, v1 + 0.01, 5.2),
+            ],
+            '#2B3036'
+          );
+        }
+
+        minTopY = Math.min(minTopY, isoPt(su0, sv0, 2.0 + towerH + 3.5).y);
+      };
+
+      // 1. Low Slate-Blue Left Annex Wing
+      subParts.push({
+        depth: isoPt(-0.76, 0.42).depth,
+        draw: () => {
+          drawLocalBox(-0.96, 0.14, -0.58, 0.68, 2.0, 14.5, '#595E63', '#6E7D8E', '#53606E', 'metal');
+          // Dark roof pad inside parapet + tiny twin rooftop vents
+          drawLocalPoly(
+            [
+              isoPt(-0.93, 0.17, 16.65),
+              isoPt(-0.61, 0.17, 16.65),
+              isoPt(-0.61, 0.65, 16.65),
+              isoPt(-0.93, 0.65, 16.65),
+            ],
+            '#494D50'
+          );
+          if (showDetails && z >= 0.55) {
+            drawLocalBox(-0.82, 0.40, -0.74, 0.48, 16.65, 1.3, '#B7BCC2', '#8B9198', '#6D7379');
+          }
+        },
       });
-      drawGableRoof(ctx, hall, 6, z, '#5B626B', def.color, true, false);
-      // Twin cooling towers
-      drawIsoCylinder(ctx, sx + 12 * z, sy - 4 * z, 7.5, 4, 24, z, '#8C949E', '#5E656E');
-      drawChimney(ctx, hall.roofCenter.x, hall.roofCenter.y, 4.5, 18, z, true, timeSec, b.x);
-      topLabelY = sy - 38 * z;
+
+      // 2. Rear Boiler Tower + Skybridge + Vertical Flue Duct
+      subParts.push({
+        depth: isoPt(-0.34, -0.44).depth,
+        draw: () => {
+          drawBoilerTower(-0.58, -0.70, -0.10, -0.18, 37);
+          // Vertical rusted flue duct on courtyard (+u) wall of Rear Tower
+          drawLocalBox(-0.10, -0.46, 0.02, -0.32, 4.0, 21.0, '#A58E80', '#927B6E', '#735F54', 'brick');
+          // Enclosed skybridge connector linking Rear & Front Boiler Towers
+          drawLocalBox(-0.42, -0.18, -0.22, 0.08, 13.0, 4.8, '#7A818A', '#5E656E', '#484E56', 'metal');
+        },
+      });
+
+      // 3. Front Boiler Tower + Front Vertical Rusted Flue Duct
+      subParts.push({
+        depth: isoPt(-0.34, 0.34).depth,
+        draw: () => {
+          drawBoilerTower(-0.58, 0.08, -0.10, 0.60, 38.5);
+          // Vertical rusted flue duct descending down courtyard wall
+          drawLocalBox(-0.10, 0.16, 0.02, 0.30, 5.5, 20.5, '#A58E80', '#947D70', '#756155', 'brick');
+        },
+      });
+
+      // 4. Courtyard Cylindrical Blue-Grey Steel Tanks & Overhead Copper Piping (4 tanks sorted back-to-front)
+      const silos: Array<{ su: number; sv: number; rx: number; ry: number; h: number }> = [
+        { su: 0.24, sv: -0.36, rx: 3.0, ry: 1.65, h: 17.5 },
+        { su: 0.42, sv: -0.24, rx: 4.5, ry: 2.45, h: 15.5 },
+        { su: 0.14, sv: 0.04, rx: 3.1, ry: 1.7, h: 18.0 },
+        { su: 0.32, sv: 0.10, rx: 4.7, ry: 2.55, h: 15.8 },
+      ];
+      silos.sort((a, c) => isoPt(a.su, a.sv).depth - isoPt(c.su, c.sv).depth);
+      for (const sl of silos) {
+        subParts.push({
+          depth: isoPt(sl.su, sl.sv).depth,
+          draw: () => {
+            const sp = isoPt(sl.su, sl.sv, 2.0);
+            drawIsoCylinder(ctx, sp.x, sp.y, sl.rx, sl.ry, sl.h, z, '#697887', '#8695A3', 0);
+            // Copper-rust connecting header pipe
+            drawLocalPipe(
+              [
+                [sl.su - 0.06, sl.sv, 2.0 + sl.h - 2.5],
+                [sl.su + 0.08, sl.sv, 2.0 + sl.h - 2.5],
+              ],
+              1.6,
+              '#8A6248',
+              '#B38564'
+            );
+          },
+        });
+      }
+
+      // 5. Tall Narrow Pale-Concrete Turbine Hall + Switchgear Box
+      subParts.push({
+        depth: isoPt(0.62, -0.14).depth,
+        draw: () => {
+          drawLocalBox(0.48, -0.52, 0.74, 0.22, 2.0, 26.5, '#D4D2CC', '#B9B7B0', '#96948D', 'stone');
+          // Small tan/olive switchgear enclosure at front-right corner of turbine hall
+          drawLocalBox(0.68, 0.22, 0.86, 0.38, 2.0, 7.2, '#A89F84', '#8C846B', '#6E6753', 'metal');
+        },
+      });
+
+      // 6. Towering Tapered Concrete Smokestack with Brown Inner Flue Tip
+      subParts.push({
+        depth: isoPt(0.80, -0.16).depth,
+        draw: () => {
+          const su = 0.80;
+          const sv = -0.16;
+          const pBase = isoPt(su, sv, 2.0);
+          const stackH = 74;
+          const pTop = isoPt(su, sv, 2.0 + stackH);
+          const rBot = 4.6 * z;
+          const rTop = 3.0 * z;
+
+          // Subtle ground shadow ellipse when shadows enabled
+          if (fx.showShadows) {
+            ctx.fillStyle = 'rgba(10, 14, 20, 0.25)';
+            ctx.beginPath();
+            ctx.ellipse(pBase.x + 4 * z, pBase.y + 2 * z, rBot * 1.15, rBot * 0.62, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          // Smooth tapered concrete column gradient
+          if (z < 0.65 || fx.quality === 'performance' || fx.quality === 'ultra_low') {
+            ctx.fillStyle = '#B0AFA9';
+          } else {
+            const grad = ctx.createLinearGradient(pBase.x - rBot, pBase.y, pBase.x + rBot, pBase.y);
+            grad.addColorStop(0, '#9A9993');
+            grad.addColorStop(0.35, '#C8C7C1');
+            grad.addColorStop(0.72, '#9C9B95');
+            grad.addColorStop(1, '#72716C');
+            ctx.fillStyle = grad;
+          }
+          ctx.beginPath();
+          ctx.moveTo(pBase.x - rBot, pBase.y);
+          ctx.lineTo(pTop.x - rTop, pTop.y);
+          ctx.ellipse(pTop.x, pTop.y, rTop, rTop * 0.52, 0, Math.PI, 0, true);
+          ctx.lineTo(pBase.x + rBot, pBase.y);
+          ctx.ellipse(pBase.x, pBase.y, rBot, rBot * 0.52, 0, 0, Math.PI);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(20, 22, 26, 0.45)';
+          ctx.lineWidth = Math.max(0.7, 0.9 * z);
+          ctx.stroke();
+
+          // Narrow dark brown/iron inner flue pipe protruding above concrete rim
+          const tipW = Math.max(1.8, 2.4 * z);
+          const tipH = 3.8 * z;
+          ctx.fillStyle = '#5B4942';
+          ctx.fillRect(pTop.x - tipW * 0.5, pTop.y - tipH, tipW, tipH);
+          ctx.fillStyle = '#382D29';
+          ctx.fillRect(pTop.x, pTop.y - tipH, tipW * 0.5, tipH);
+
+          minTopY = Math.min(minTopY, pTop.y - tipH - 3 * z);
+
+          // Rising coal smoke plume when active
+          if (showParticles) {
+            for (let p = 0; p < 3; p++) {
+              const puff = (timeSec * 0.72 + b.x * 0.23 + p * 0.33) % 1;
+              ctx.fillStyle = `rgba(218, 222, 228, ${0.46 * (1 - puff)})`;
+              ctx.beginPath();
+              ctx.arc(
+                pTop.x + (puff * 11 - 1.5) * z,
+                pTop.y - tipH - (2 + puff * 22) * z,
+                (3.0 + puff * 6.2) * z,
+                0,
+                Math.PI * 2
+              );
+              ctx.fill();
+            }
+          }
+        },
+      });
+
+      // 7. Front-Right Ribbed Precipitator Unit + Zig-Zag Staircase + Curved White Pipe + Blue Transformer Cubicle
+      subParts.push({
+        depth: isoPt(0.36, 0.48).depth,
+        draw: () => {
+          // Ribbed metallic precipitator housing with weathered patina top
+          drawLocalBox(0.06, 0.28, 0.58, 0.64, 2.0, 12.2, '#9A9790', '#878B90', '#6B6F74', 'metal');
+          if (showDetails && z >= 0.55) {
+            // Subtle rust patina patch on top of precipitator
+            drawLocalPoly(
+              [
+                isoPt(0.14, 0.34, 14.25),
+                isoPt(0.50, 0.34, 14.25),
+                isoPt(0.50, 0.58, 14.25),
+                isoPt(0.14, 0.58, 14.25),
+              ],
+              'rgba(128, 102, 82, 0.35)'
+            );
+            // Vertical steel rib pilasters along front wall
+            const faceV = isoPt(0.32, 0.645).depth > isoPt(0.32, 0.275).depth ? 0.645 : 0.275;
+            ctx.strokeStyle = '#53575C';
+            ctx.lineWidth = Math.max(0.8, 1.15 * z);
+            for (const ru of [0.14, 0.24, 0.34, 0.44, 0.52]) {
+              const rb = isoPt(ru, faceV, 2.0);
+              const rt = isoPt(ru, faceV, 14.2);
+              ctx.beginPath();
+              ctx.moveTo(rb.x, rb.y);
+              ctx.lineTo(rt.x, rt.y);
+              ctx.stroke();
+            }
+            // Exterior zig-zag steel stairs on right end of precipitator
+            const stairV = faceV > 0.5 ? 0.648 : 0.272;
+            ctx.strokeStyle = '#CFD3D8';
+            ctx.lineWidth = Math.max(0.75, 1.0 * z);
+            const s0 = isoPt(0.46, stairV, 2.4);
+            const s1 = isoPt(0.56, stairV, 6.2);
+            const s2 = isoPt(0.46, stairV, 10.0);
+            const s3 = isoPt(0.56, stairV, 13.6);
+            ctx.beginPath();
+            ctx.moveTo(s0.x, s0.y);
+            ctx.lineTo(s1.x, s1.y);
+            ctx.lineTo(s2.x, s2.y);
+            ctx.lineTo(s3.x, s3.y);
+            ctx.stroke();
+          }
+
+          // Curved white insulated pipe arching at right end of precipitator
+          drawLocalPipe(
+            [
+              [0.58, 0.44, 2.4],
+              [0.64, 0.44, 9.5],
+              [0.58, 0.44, 11.2],
+            ],
+            3.0,
+            '#EAEBE8',
+            '#FFFFFF'
+          );
+
+          // Front-most slate-blue pump / transformer cubicle protruding along front edge
+          drawLocalBox(0.42, 0.60, 0.72, 0.80, 0.0, 5.2, '#626D78', '#6E7D8E', '#53606E', 'metal');
+        },
+      });
+
+      subParts.sort((a, c) => a.depth - c.depth);
+      for (const part of subParts) part.draw();
+
+      topLabelY = minTopY - 4 * z;
       break;
     }
 

@@ -1473,7 +1473,7 @@ export default function App() {
                   }
                 }}
                 onBuildTrain={(stationId) => {
-                  const res = createTrainAtStation(state, stationId, 2);
+                  const res = createTrainAtStation(state, stationId, 4);
                   if (res.ok) {
                     soundEngine.playTrainWhistle();
                     pushAlert(state, 'success', `Deployed ${res.train?.name}`);
