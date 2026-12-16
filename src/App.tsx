@@ -1,4 +1,4 @@
-import { requestReward, showingRewardAd } from './rewardAd';
+import { initializeAds, requestReward, showingRewardAd } from './rewardAd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { soundEngine } from './audio/soundEngine';
@@ -500,6 +500,10 @@ export default function App() {
     soundEngine.updateSettings(settings);
     saveSettings(settings);
   }, [settings]);
+
+  useEffect(() => {
+    initializeAds(settings.muted, import.meta.env.PROD);
+  }, [settings.muted]);
 
   // Reset active session if user logs out
   useEffect(() => {
