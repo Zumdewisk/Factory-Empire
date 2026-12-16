@@ -3523,6 +3523,48 @@ function drawRoadOrRail(
     if (connUL) drawTrailArm(-rhw, -rhh, rhw * armEarthW, -rhh * armEarthW, armEarthW, '#544231');
     if (connUR) drawTrailArm(rhw, -rhh, -rhw * armEarthW, -rhh * armEarthW, armEarthW, '#544231');
 
+    // Smooth corner fill patches when two adjacent orthogonal arms meet (e.g. L-shaped road corners)
+    if (connDR && connUR) {
+      ctx.fillStyle = '#544231';
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx + rhw * 0.5, sy - rhh * 0.25);
+      ctx.lineTo(sx + rhw, sy);
+      ctx.lineTo(sx + rhw * 0.5, sy + rhh * 0.25);
+      ctx.closePath();
+      ctx.fill();
+    }
+    if (connUR && connUL) {
+      ctx.fillStyle = '#544231';
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx, sy - rhh * 0.5);
+      ctx.lineTo(sx - rhw * 0.5, sy - rhh * 0.25);
+      ctx.lineTo(sx + rhw * 0.5, sy - rhh * 0.25);
+      ctx.closePath();
+      ctx.fill();
+    }
+    if (connUL && connDL) {
+      ctx.fillStyle = '#544231';
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx - rhw * 0.5, sy - rhh * 0.25);
+      ctx.lineTo(sx - rhw, sy);
+      ctx.lineTo(sx - rhw * 0.5, sy + rhh * 0.25);
+      ctx.closePath();
+      ctx.fill();
+    }
+    if (connDL && connDR) {
+      ctx.fillStyle = '#544231';
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx - rhw * 0.5, sy + rhh * 0.25);
+      ctx.lineTo(sx, sy + rhh * 0.5);
+      ctx.lineTo(sx + rhw * 0.5, sy + rhh * 0.25);
+      ctx.closePath();
+      ctx.fill();
+    }
+
     // --- LAYER 2: PACKED GRAVEL & COMPACTED DIRT TRAIL ---
     const hubTrailH = connUR || connUL ? 0.35 : 0.22;
     const hubTrailW = connUR || connDR ? 0.35 : 0.22;
@@ -3539,6 +3581,48 @@ function drawRoadOrRail(
     if (connDL) drawTrailArm(-rhw, rhh, rhw * armEarthW, rhh * armEarthW, armTrailW, '#7E6953');
     if (connUL) drawTrailArm(-rhw, -rhh, rhw * armEarthW, -rhh * armEarthW, armTrailW, '#7E6953');
     if (connUR) drawTrailArm(rhw, -rhh, -rhw * armEarthW, -rhh * armEarthW, armTrailW, '#7E6953');
+
+    // Smooth gravel corner fills
+    if (connDR && connUR) {
+      ctx.fillStyle = '#7E6953';
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx + rhw * 0.4, sy - rhh * 0.2);
+      ctx.lineTo(sx + rhw * 0.85, sy);
+      ctx.lineTo(sx + rhw * 0.4, sy + rhh * 0.2);
+      ctx.closePath();
+      ctx.fill();
+    }
+    if (connUR && connUL) {
+      ctx.fillStyle = '#7E6953';
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx, sy - rhh * 0.4);
+      ctx.lineTo(sx - rhw * 0.4, sy - rhh * 0.2);
+      ctx.lineTo(sx + rhw * 0.4, sy - rhh * 0.2);
+      ctx.closePath();
+      ctx.fill();
+    }
+    if (connUL && connDL) {
+      ctx.fillStyle = '#7E6953';
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx - rhw * 0.4, sy - rhh * 0.2);
+      ctx.lineTo(sx - rhw * 0.85, sy);
+      ctx.lineTo(sx - rhw * 0.4, sy + rhh * 0.2);
+      ctx.closePath();
+      ctx.fill();
+    }
+    if (connDL && connDR) {
+      ctx.fillStyle = '#7E6953';
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx - rhw * 0.4, sy + rhh * 0.2);
+      ctx.lineTo(sx, sy + rhh * 0.4);
+      ctx.lineTo(sx + rhw * 0.4, sy + rhh * 0.2);
+      ctx.closePath();
+      ctx.fill();
+    }
 
     // --- LAYER 3: SUNLIT CENTER FOOT-TRACK & RUNNER STRIP ---
     if (connDR) drawTrailArm(rhw, rhh, -rhw * armEarthW, rhh * armEarthW, armTreadW, '#9B866E');
