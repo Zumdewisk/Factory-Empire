@@ -27,6 +27,7 @@ import { BuildingInstance, GameState } from '../types/game';
 import { WorkspaceView } from './CommandSidebar';
 
 interface DashboardViewProps {
+  onReward: (choice: 'cash' | 'research', finish: (result: 'earned' | 'skipped' | 'unavailable') => void) => void;
   state: GameState;
   onNavigate: (view: WorkspaceView) => void;
   onJumpToBuilding: (x: number, y: number, buildingId: string) => void;
@@ -37,11 +38,27 @@ type BottleneckFilter = 'all' | BottleneckCategory;
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
   state,
+  onReward,
   onNavigate,
   onJumpToBuilding,
 }) => {
   const { lang, t } = useI18n();
   const [bottleneckFilter, setBottleneckFilter] = useState<BottleneckFilter>('all');
+
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const sv = lang === 'sv';
+  const rewards = { cash: sv ? '50 000 spelpengar' : '$50,000 in game', research: sv ? '80 forskningspoäng' : '80 research points' };
+  function watch(choice: keyof typeof rewards) {
+    setBusy(true);
+    setNotice(sv ? 'Hämtar reklam…' : 'Loading ad…');
+    onReward(choice, result => {
+      setBusy(false);
+      setNotice(result === 'earned' ? '+' + rewards[choice] : result === 'skipped'
+        ? (sv ? 'Avbruten reklam. Ingen belöning.' : 'Ad skipped. No reward.')
+        : (sv ? 'Ingen reklam tillgänglig. Försök senare.' : 'No ad available. Try again later.'));
+    });
+  }
 
   const layoutRev = getLayoutRevision(state);
   const simHalfSec = Math.floor(state.simTimeSec * 2);
@@ -237,6 +254,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
 
+        <section className="flex flex-wrap items-center gap-3 bg-[#2f201a] border border-[#6e574e] p-3 text-xs rounded-sm">
+          <strong>{sv ? 'Se klart en reklamfilm och få en belöning' : 'Watch a full ad for one reward'}</strong>
+          {(['cash', 'research'] as const).map(choice => (
+            <button type="button" key={choice} disabled={busy} onClick={() => watch(choice)}
+              className="rounded-sm bg-[#eaa828] hover:bg-[#f2b632] text-[#24160b] font-bold py-2 px-3 disabled:opacity-50">
+              {sv ? 'Se reklam' : 'Watch ad'} · +{rewards[choice]}
+            </button>
+          ))}
+          <span role="status">{notice}</span>
+        </section>
         {/* Core Financial & Operations KPI Bar */}
         <section className="bg-[#2f201a] border border-[#6e574e] rounded-sm grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 divide-y md:divide-y-0 md:divide-x divide-[#6e574e]">
           <div className="p-3.5">

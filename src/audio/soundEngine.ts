@@ -2,6 +2,13 @@ import { DEFAULT_SETTINGS } from '../storage/saveManager';
 import { GameSettings } from '../types/game';
 
 class SoundEngine {
+  private adMuted = false;
+  setAdMuted(value: boolean) {
+    this.adMuted = value;
+    if (this.ctx && this.masterGain) {
+      this.masterGain.gain.setTargetAtTime(value || this.settings.muted ? 0 : 1, this.ctx.currentTime, 0.01);
+    }
+  }
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private musicGain: GainNode | null = null;
@@ -52,7 +59,7 @@ class SoundEngine {
       return;
     }
     const now = this.ctx.currentTime;
-    this.masterGain.gain.setTargetAtTime(this.settings.muted ? 0 : 1, now, 0.05);
+    this.masterGain.gain.setTargetAtTime(this.adMuted || this.settings.muted ? 0 : 1, now, 0.05);
     this.musicGain.gain.setTargetAtTime(this.settings.musicVolume * 0.4, now, 0.05);
     this.ambientGain.gain.setTargetAtTime(this.settings.ambientVolume * 0.25, now, 0.05);
     this.machineryGain.gain.setTargetAtTime(this.settings.machineryVolume * 0.45, now, 0.05);
