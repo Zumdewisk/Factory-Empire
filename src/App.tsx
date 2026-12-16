@@ -28,6 +28,7 @@ import { RECIPE_MAP } from './data/recipes';
 import { TECH_MAP } from './data/technologies';
 import { migrateGameState, purchasePlot } from './engine/landExpansion';
 import {
+  type DemolitionSnapshot,
   demolishBuilding,
   getTile,
   placeBuilding,
@@ -74,7 +75,7 @@ type UtilityDialog = 'none' | 'save' | 'settings';
 
 type UndoOp =
   | { kind: 'place'; buildingId: string; costPaid: number }
-  | { kind: 'demolish'; snapshot: BuildingInstance; refundPaid: number }
+  | { kind: 'demolish'; snapshot: DemolitionSnapshot; refundPaid: number }
   | {
       kind: 'relocate';
       buildingId: string;
@@ -104,25 +105,16 @@ export default function App() {
   const [settings, setSettings] = useState<GameSettings>(() => loadSettings());
 
   const handleSaveBeforeUpdate = useCallback(async () => {
-    if (screen === 'playing' && user && stateRef.current) {
-      const st = stateRef.current;
-      try {
-        await saveGameToSlot(
-          st,
-          `autosave_${st.mode}`,
-          `${st.saveName}`,
-          true,
-          user.uid
-        );
-      } catch (err) {
-        console.warn('Pre-update save failed:', err);
-      }
-    }
+    if (screen !== 'playing') return;
+    if (!user || !stateRef.current) throw new Error('No active save target');
+    const st = stateRef.current;
+    await saveGameToSlot(st, `autosave_${st.mode}`, st.saveName, true, user.uid);
   }, [screen, user]);
 
   const {
     needRefresh,
     isUpdating: isPWAUpdating,
+    saveFailed,
     applyUpdate,
     dismissUpdate,
   } = usePWAUpdate({
@@ -1120,10 +1112,6 @@ export default function App() {
                 <div className="font-bold text-[#f0ba3e] uppercase tracking-wide truncate">
                   {TRANSLATIONS[settings.language]?.updateAvailable || 'Update Available'}
                 </div>
-                <div className="text-[#c6b6ad] text-[11px] truncate">
-                  {TRANSLATIONS[settings.language]?.updateSavedAndReady ||
-                    'Game saved safely. Update is ready.'}
-                </div>
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0 ml-auto">
@@ -1693,9 +1681,8 @@ export default function App() {
               <div className="font-bold text-[#f0ba3e] uppercase tracking-wide truncate">
                 {TRANSLATIONS[settings.language]?.updateAvailable || 'Update Available'}
               </div>
-              <div className="text-[#c6b6ad] text-[11px] truncate">
-                {TRANSLATIONS[settings.language]?.updateSavedAndReady ||
-                  'Game saved to local storage. Update is ready.'}
+              <div role="status" className="text-[#c6b6ad] text-[11px]">
+                {TRANSLATIONS[settings.language][saveFailed ? 'updateSaveFailed' : 'updateSaveNotice']}
               </div>
             </div>
           </div>

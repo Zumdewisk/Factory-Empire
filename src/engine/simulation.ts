@@ -10,7 +10,7 @@ import {
   PREFERRED_STORE_RETAILERS,
 } from '../data/items';
 import { RECIPE_MAP } from '../data/recipes';
-import { TECH_MAP, TECHNOLOGIES } from '../data/technologies';
+import { MAX_ERA, TECH_MAP, TECHNOLOGIES } from '../data/technologies';
 import {
   AlertEntry,
   BuildingInstance,
@@ -33,7 +33,7 @@ import {
 } from './placement';
 import { getTilePollution, updatePollutionGrid } from './pollution';
 import { updateUtilityGrids } from './powerWater';
-import { stepRailways } from './railway';
+import { findConnectedSalesTunnel, stepRailways } from './railway';
 import { bumpLayoutRevision, getLayoutCache, getLayoutRevision } from './stateCache';
 import { generateWorld } from './worldGen';
 
@@ -175,7 +175,7 @@ export function createNewGameState(config: NewGameConfig): GameState {
     activeTechId: null,
     researchPoints: 0,
     researchRatePerMin: 0,
-    currentEra: Math.max(1, startEra),
+    currentEra: config.sandboxOptions.unlockAllTech ? MAX_ERA : Math.max(1, startEra),
     missions,
     activeMissionIndex: 0,
     activeChallenge: challengeState,
@@ -1005,7 +1005,14 @@ function evaluateQuestsAndChallenges(state: GameState): void {
         break;
       }
       case 'rail': {
-        obj.currentQty = Object.keys(state.trains).length;
+        const trains = Object.values(state.trains);
+        obj.currentQty = state.mode === 'challenge'
+          ? trains.filter((train) => {
+              const station = train.homeStationId && state.buildings[train.homeStationId];
+              return station && train.cyclePhase !== 'no_track' &&
+                findConnectedSalesTunnel(state, station, train.targetTunnelId);
+            }).length
+          : trains.length;
         break;
       }
       case 'era': {
@@ -1047,15 +1054,17 @@ function evaluateQuestsAndChallenges(state: GameState): void {
 
   if (state.mode === 'challenge' && state.activeChallenge && !state.activeChallenge.completed && !state.activeChallenge.failed) {
     const ch = state.activeChallenge;
+    if (ch.def.timeLimitSec > 0 && ch.elapsedSec + 1e-9 >= ch.def.timeLimitSec) {
+      ch.failed = true;
+      pushAlert(state, 'error', `Challenge Time Expired: ${ch.def.title}`);
+      return;
+    }
     for (const o of ch.def.objectives) updateObj(o);
     if (ch.def.objectives.every((o) => o.completed)) {
       ch.completed = true;
       const timeBonus = ch.def.timeLimitSec > 0 ? Math.max(0, ch.def.timeLimitSec - ch.elapsedSec) * 5 : 500;
       ch.score = Math.round(1000 + timeBonus + state.economy.money * 0.1);
       pushAlert(state, 'success', `Challenge Completed: ${ch.def.title} (Score: ${ch.score})`);
-    } else if (ch.def.timeLimitSec > 0 && ch.elapsedSec >= ch.def.timeLimitSec) {
-      ch.failed = true;
-      pushAlert(state, 'error', `Challenge Time Expired: ${ch.def.title}`);
     }
   }
 }
@@ -1140,9 +1149,22 @@ export function stepRealtimeSimulation(state: GameState, realDtSec: number): voi
   if (state.simSpeed <= 0 || realDtSec <= 0) return;
 
   const acc = getRuntimeAcc(state);
-  const clampedRealDt = Math.min(0.08, realDtSec);
-  const totalSimDt = clampedRealDt * state.simSpeed;
+  let remaining = Math.min(0.08, realDtSec) * Math.min(8, state.simSpeed);
+  // Advance the clock and motion only as far as the next economy tick.
+  while (remaining > 0) {
+    const dt = Math.min(remaining, FIXED_TICK_SEC - acc.macroAccumSimSec);
+    advanceRealtimeMotion(state, acc, dt);
+    remaining -= dt;
+    acc.macroAccumSimSec += dt;
+    if (acc.macroAccumSimSec >= FIXED_TICK_SEC - 1e-9) {
+      acc.macroAccumSimSec = 0;
+      stepEconomyAndProductionTick(state, FIXED_TICK_SEC, true, acc);
+    }
+  }
+}
 
+function advanceRealtimeMotion(state: GameState, acc: SimRuntimeAcc, totalSimDt: number): void {
+  const clampedRealDt = totalSimDt / state.simSpeed;
   state.simTimeSec += totalSimDt;
   if (state.activeChallenge && !state.activeChallenge.completed && !state.activeChallenge.failed) {
     state.activeChallenge.elapsedSec += totalSimDt;
@@ -1178,14 +1200,6 @@ export function stepRealtimeSimulation(state: GameState, realDtSec: number): voi
         state.floatingTexts.splice(i, 1);
       }
     }
-  }
-
-  acc.macroAccumSimSec = Math.min(FIXED_TICK_SEC * 4, acc.macroAccumSimSec + totalSimDt);
-  let macroRan = 0;
-  while (acc.macroAccumSimSec >= FIXED_TICK_SEC && macroRan < 3) {
-    acc.macroAccumSimSec -= FIXED_TICK_SEC;
-    stepEconomyAndProductionTick(state, FIXED_TICK_SEC, true, acc);
-    macroRan++;
   }
 }
 

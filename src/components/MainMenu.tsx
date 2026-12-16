@@ -262,7 +262,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       startingMoney: sandboxOptions.unlimitedMoney ? 999999 : startingMoney,
       abundance,
       initialSpeed,
-      startingEra: sandboxOptions.unlockAllTech ? 7 : startingEra,
+      startingEra,
       sandboxOptions,
       enableTutorial: false,
     });

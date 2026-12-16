@@ -1009,7 +1009,7 @@ const OBJECTIVES_SV: Record<string, string> = {
   c1_o1: 'Producera 100 Stålbalkar',
   c2_o1: 'Nå 100 invånare',
   c2_o2: 'Producera 80 Färskt bröd',
-  c3_o1: 'Driv 2 Godståg',
+  c3_o1: 'Anslut 2 godståg till försäljningstunnlar',
   c3_o2: 'Ha $25 000 i kassan',
   c4_o1: 'Ha $15 000 i kassan',
   c4_o2: 'Producera 40 Tunga maskiner',

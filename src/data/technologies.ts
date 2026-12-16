@@ -479,6 +479,8 @@ export const TECHNOLOGIES: TechDef[] = [
   },
 ];
 
+export const MAX_ERA = Math.max(...TECHNOLOGIES.map((tech) => tech.era));
+
 export const TECH_MAP: Record<string, TechDef> = Object.fromEntries(
   TECHNOLOGIES.map((t) => [t.id, t])
 );

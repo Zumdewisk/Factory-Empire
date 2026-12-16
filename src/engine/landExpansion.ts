@@ -1,3 +1,4 @@
+import { MAX_ERA, TECHNOLOGIES } from '../data/technologies';
 import { BUILDINGS } from '../data/buildings';
 import { CAMPAIGN_MISSIONS } from '../data/campaigns';
 import {
@@ -610,6 +611,11 @@ export function migrateGameState(rawState: GameState): GameState {
 
   state.version = EXPANSION_SAVE_VERSION;
 
+  if (state.sandboxOptions.unlockAllTech) {
+    state.currentEra = MAX_ERA;
+    state.unlockedTechs = TECHNOLOGIES.map((tech) => tech.id);
+    state.activeTechId = null;
+  }
   return state;
 }
 

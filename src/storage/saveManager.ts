@@ -206,6 +206,7 @@ export async function saveGameToSlot(
     tx.objectStore(STORE_SAVES).put({ id: scopedId, data: payload });
     tx.objectStore(STORE_META).put(meta);
     tx.oncomplete = () => resolve(meta);
+    tx.onabort = () => reject(tx.error);
     tx.onerror = () => reject(tx.error);
   });
 }

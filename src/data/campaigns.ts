@@ -850,7 +850,7 @@ export const CHALLENGES: ChallengeDef[] = [
     objectives: [
       {
         id: 'c3_o1',
-        description: 'Operate 2 Freight Trains',
+        description: 'Connect 2 Freight Trains to Sales Tunnels',
         type: 'rail',
         targetQty: 2,
         currentQty: 0,

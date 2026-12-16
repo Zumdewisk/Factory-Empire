@@ -1,3 +1,4 @@
+import { saveBeforeUpdate } from './saveBeforeUpdate';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 
@@ -17,6 +18,7 @@ export function usePWAUpdate(options: UsePWAUpdateOptions = {}) {
     onSaveBeforeReload,
   } = options;
 
+  const [saveFailed, setSaveFailed] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
   const registrationRef = useRef<ServiceWorkerRegistration | null>(null);
 
@@ -75,27 +77,25 @@ export function usePWAUpdate(options: UsePWAUpdateOptions = {}) {
     if (isUpdating) return;
     setIsUpdating(true);
 
+    setSaveFailed(false);
     try {
-      if (onSaveBeforeReload) {
-        // Run save with a 2-second timeout protection so reload never hangs indefinitely
-        await Promise.race([
-          Promise.resolve(onSaveBeforeReload()),
-          new Promise((resolve) => setTimeout(resolve, 2000)),
-        ]);
-      }
+      await saveBeforeUpdate(onSaveBeforeReload, async () => {
+        try {
+          await updateServiceWorker(true);
+        } catch {
+          window.location.reload();
+        }
+      });
     } catch (saveErr) {
-      console.error('Failed to pre-save before update reload:', saveErr);
-    }
-
-    try {
-      await updateServiceWorker(true);
-    } catch {
-      window.location.reload();
+      console.error('Update cancelled because saving failed:', saveErr);
+      setSaveFailed(true);
+      setIsUpdating(false);
     }
   }, [isUpdating, onSaveBeforeReload, updateServiceWorker]);
 
   return {
     needRefresh,
+    saveFailed,
     isUpdating,
     checkForUpdates,
     applyUpdate,

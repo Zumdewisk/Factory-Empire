@@ -7,6 +7,7 @@ import {
   ExpansionDepositType,
   GameState,
   Tile,
+  TrainEntity,
 } from '../types/game';
 import { discoverMineral, isExpansionDeposit, isTileOwned } from './landExpansion';
 import { bumpLayoutRevision } from './stateCache';
@@ -468,37 +469,12 @@ export function placeBuilding(
   return { ok: true, building: instance, costPaid };
 }
 
-function cloneBuildingInstance(b: BuildingInstance): BuildingInstance {
-  return {
-    ...b,
-    inputInventory: { ...b.inputInventory },
-    outputInventory: { ...b.outputInventory },
-    storageInventory: { ...b.storageInventory },
-    beltItems: b.beltItems.map((it) => ({ ...it })),
-    splitterConfig: b.splitterConfig
-      ? {
-          ...b.splitterConfig,
-          batchCounts: b.splitterConfig.batchCounts
-            ? { ...b.splitterConfig.batchCounts }
-            : undefined,
-        }
-      : undefined,
-    storageFilter: b.storageFilter ? [...b.storageFilter] : undefined,
-    stationConfig: b.stationConfig
-      ? {
-          ...b.stationConfig,
-          loadItems: [...b.stationConfig.loadItems],
-          unloadItems: [...b.stationConfig.unloadItems],
-          itemFilter: b.stationConfig.itemFilter ? [...b.stationConfig.itemFilter] : [],
-        }
-      : undefined,
-  };
-}
+export type DemolitionSnapshot = BuildingInstance & { removedTrains?: TrainEntity[] };
 
 export function demolishBuilding(
   state: GameState,
   buildingId: string
-): { ok: boolean; snapshot?: BuildingInstance; refundPaid?: number; reason?: string } {
+): { ok: boolean; snapshot?: DemolitionSnapshot; refundPaid?: number; reason?: string } {
   const b = state.buildings[buildingId];
   if (!b) return { ok: false };
   const def = BUILDINGS[b.defId];
@@ -516,7 +492,7 @@ export function demolishBuilding(
     }
   }
 
-  const snapshot = cloneBuildingInstance(b);
+  const snapshot: DemolitionSnapshot = structuredClone(b);
   for (let dy = 0; dy < h; dy++) {
     for (let dx = 0; dx < w; dx++) {
       const tile = getTile(state, b.x + dx, b.y + dy);
@@ -539,6 +515,7 @@ export function demolishBuilding(
   if (b.defId === 'train_station') {
     for (const tid of Object.keys(state.trains)) {
       if (state.trains[tid].homeStationId === buildingId) {
+        (snapshot.removedTrains ??= []).push(structuredClone(state.trains[tid]));
         delete state.trains[tid];
       }
     }
@@ -607,7 +584,7 @@ export function removePlacedBuildingForUndo(
 
 export function restoreDemolishedBuildingForUndo(
   state: GameState,
-  snapshot: BuildingInstance,
+  snapshot: DemolitionSnapshot,
   refundPaid: number
 ): boolean {
   if (state.buildings[snapshot.id]) return false;
@@ -639,7 +616,10 @@ export function restoreDemolishedBuildingForUndo(
     }
   }
 
-  const restored = cloneBuildingInstance(snapshot);
+  const { removedTrains = [], ...building } = snapshot;
+  if (removedTrains.some((train) => state.trains[train.id])) return false;
+  const restored = structuredClone(building);
+  for (const train of removedTrains) state.trains[train.id] = structuredClone(train);
   state.buildings[restored.id] = restored;
 
   for (let dy = 0; dy < h; dy++) {
