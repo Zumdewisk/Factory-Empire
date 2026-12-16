@@ -58,10 +58,10 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
     setIsSavingNew(true);
     setError(null);
     try {
-      const meta = await saveGameToSlot(state, id, cleanName, false, user?.uid);
+      const { meta, snapshot } = await saveGameToSlot(state, id, cleanName, false, user?.uid);
       if (user && user.emailVerified) {
         try {
-          await syncFullSaveToCloud(user, meta, state);
+          await syncFullSaveToCloud(user, meta, snapshot);
           onNotify('success', `${t('savedLocallyAndCloud')}: "${cleanName}"`);
         } catch (cloudErr) {
           const msg = isQuotaError(cloudErr)
@@ -85,11 +85,11 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
     setBusySlotId(slot.id);
     setError(null);
     try {
-      const meta = await saveGameToSlot(state, slot.id, slot.name, false, user?.uid);
+      const { meta, snapshot } = await saveGameToSlot(state, slot.id, slot.name, false, user?.uid);
       setPendingOverwriteId(null);
       if (user && user.emailVerified) {
         try {
-          await syncFullSaveToCloud(user, meta, state);
+          await syncFullSaveToCloud(user, meta, snapshot);
           onNotify('success', `${t('savedLocallyAndCloud')}: "${slot.name}"`);
         } catch (cloudErr) {
           const msg = isQuotaError(cloudErr)

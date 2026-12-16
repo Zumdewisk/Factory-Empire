@@ -205,7 +205,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
     }
   };
 
-  const latestSave = saves[0] || null;
+  const latestSave = saves.find((slot) => slot.syncSource !== 'incomplete') || null;
 
   const handleContinueLatest = async () => {
     if (!latestSave) return;

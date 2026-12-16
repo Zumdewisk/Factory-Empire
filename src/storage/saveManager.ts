@@ -144,8 +144,13 @@ export function setLastSeenGameVersion(version: string): void {
   }
 }
 
+let connection: IDBDatabase | undefined;
+let opening: Promise<IDBDatabase> | undefined;
+
 function openDB(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (connection) return Promise.resolve(connection);
+  if (opening) return opening;
+  opening = new Promise<IDBDatabase>((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
@@ -156,9 +161,18 @@ function openDB(): Promise<IDBDatabase> {
         db.createObjectStore(STORE_META, { keyPath: 'id' });
       }
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const db = req.result;
+      connection = db;
+      db.onversionchange = db.onclose = () => {
+        if (connection === db) connection = undefined;
+        db.close();
+      };
+      resolve(db);
+    };
     req.onerror = () => reject(req.error);
-  });
+  }).finally(() => { opening = undefined; });
+  return opening;
 }
 
 function makeMeta(
@@ -190,11 +204,13 @@ export async function saveGameToSlot(
   slotName: string,
   isAutoSave = false,
   ownerId?: string
-): Promise<SaveSlotMeta> {
-  const db = await openDB();
+): Promise<{ meta: SaveSlotMeta; snapshot: GameState }> {
+  // Capture before yielding to the simulation. Both stores must see the same tick.
+  const snapshot = structuredClone(state);
+  const db = connection ?? await openDB();
   const scopedId = ownerId && !slotId.startsWith(`${ownerId}__`) ? `${ownerId}__${slotId}` : slotId;
   const payload: GameState = {
-    ...state,
+    ...snapshot,
     version: SAVE_FORMAT_VERSION,
     saveId: scopedId,
     saveName: slotName,
@@ -205,7 +221,7 @@ export async function saveGameToSlot(
     const tx = db.transaction([STORE_SAVES, STORE_META], 'readwrite');
     tx.objectStore(STORE_SAVES).put({ id: scopedId, data: payload });
     tx.objectStore(STORE_META).put(meta);
-    tx.oncomplete = () => resolve(meta);
+    tx.oncomplete = () => resolve({ meta, snapshot: payload });
     tx.onabort = () => reject(tx.error);
     tx.onerror = () => reject(tx.error);
   });
@@ -291,8 +307,9 @@ export async function renameSaveSlot(slotId: string, newName: string): Promise<v
 
 export async function cacheCloudSaveLocally(
   state: GameState,
-  cloudMeta: SaveSlotMeta
-): Promise<void> {
+  cloudMeta: SaveSlotMeta,
+  capturedAt = cloudMeta.updatedAt
+): Promise<GameState> {
   const db = await openDB();
   const payload: GameState = {
     ...state,
@@ -307,9 +324,27 @@ export async function cacheCloudSaveLocally(
   };
   return new Promise((resolve, reject) => {
     const tx = db.transaction([STORE_SAVES, STORE_META], 'readwrite');
-    tx.objectStore(STORE_SAVES).put({ id: cloudMeta.id, data: payload });
-    tx.objectStore(STORE_META).put(meta);
-    tx.oncomplete = () => resolve();
+    const saves = tx.objectStore(STORE_SAVES);
+    const metadata = tx.objectStore(STORE_META);
+    let preferred = payload;
+    const cache = () => {
+      saves.put({ id: cloudMeta.id, data: payload });
+      metadata.put(meta);
+    };
+    // A slow upload may finish after a newer local checkpoint. Compare the
+    // capture time inside the same transaction that would replace that save.
+    const current = metadata.get(cloudMeta.id);
+    current.onsuccess = () => {
+      if (!(current.result?.updatedAt > capturedAt)) return cache();
+      const local = saves.get(cloudMeta.id);
+      local.onsuccess = () => {
+        const data = local.result?.data;
+        if (!validateSaveData(data) || isUnshiftedCorruptedSave(data)) return cache();
+        preferred = migrateGameState(data);
+      };
+    };
+    tx.oncomplete = () => resolve(preferred);
+    tx.onabort = () => reject(tx.error);
     tx.onerror = () => reject(tx.error);
   });
 }
@@ -350,12 +385,17 @@ export async function listMergedSaveSlots(user: User | null): Promise<SaveSlotMe
       merged.set(cloud.id, {
         ...existing,
         hasFullSync: verifiedCloud,
-        syncSource: verifiedCloud ? 'synced' : 'local',
+        syncSource: verifiedCloud && cloud.updatedAt >= existing.updatedAt ? 'synced' : 'local',
       });
     }
   }
 
   return Array.from(merged.values()).sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+async function loadCloudSlot(user: User, slot: SaveSlotMeta): Promise<GameState> {
+  const { state, capturedAt } = await loadFullSaveFromCloud(user, slot.id);
+  return cacheCloudSaveLocally(state, slot, capturedAt).catch(() => state);
 }
 
 export async function loadMergedSaveSlot(
@@ -367,9 +407,7 @@ export async function loadMergedSaveSlot(
   }
 
   if (user && user.emailVerified && slot.hasFullSync && slot.syncSource === 'cloud') {
-    const cloudState = await loadFullSaveFromCloud(user, slot.id);
-    await cacheCloudSaveLocally(cloudState, slot).catch(() => {});
-    return cloudState;
+    return await loadCloudSlot(user, slot);
   }
 
   try {
@@ -381,9 +419,7 @@ export async function loadMergedSaveSlot(
       isUnshiftedCorruptedSave(rawLocal)
     ) {
       try {
-        const cloudState = await loadFullSaveFromCloud(user, slot.id);
-        await cacheCloudSaveLocally(cloudState, slot).catch(() => {});
-        return cloudState;
+        return await loadCloudSlot(user, slot);
       } catch {
         // Fallback to local self-healing migration below if cloud fetch fails
       }
@@ -391,9 +427,7 @@ export async function loadMergedSaveSlot(
     return migrateGameState(rawLocal);
   } catch (localErr) {
     if (user && user.emailVerified && slot.hasFullSync) {
-      const cloudState = await loadFullSaveFromCloud(user, slot.id);
-      await cacheCloudSaveLocally(cloudState, slot).catch(() => {});
-      return cloudState;
+      return await loadCloudSlot(user, slot);
     }
     throw localErr;
   }

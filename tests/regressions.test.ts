@@ -102,3 +102,53 @@ test('update waits for saving and never runs after a failed save', async () => {
   await result;
   assert.equal(updates, 1);
 });
+
+test('autosave captures one tick for IndexedDB and cloud, even while the world keeps changing', async () => {
+  const { indexedDB } = await import('fake-indexeddb');
+  Object.assign(globalThis, { indexedDB });
+  const { saveGameToSlot, loadGameFromSlot, listSaveSlots, cacheCloudSaveLocally } = await import('../src/storage/saveManager');
+  const state = game();
+  state.economy.money = 1234;
+  const first = saveGameToSlot(state, 'autosave_sandbox', 'Test', true, 'alice');
+  state.economy.money = 5678;
+  const { meta, snapshot } = await first;
+  assert.equal(meta.money, 1234);
+  assert.equal(snapshot.economy.money, 1234);
+  assert.equal(snapshot.saveId, meta.id);
+  assert.equal((await loadGameFromSlot(meta.id)).economy.money, 1234);
+  assert.equal((await listSaveSlots('bob')).length, 0);
+
+  const next = saveGameToSlot(state, meta.id, 'Test', true, 'alice');
+  state.economy.money = 9000;
+  await Promise.all([next, saveGameToSlot(state, meta.id, 'Test', true, 'alice')]);
+  assert.equal((await loadGameFromSlot(meta.id)).economy.money, 9000);
+  const delayed = await cacheCloudSaveLocally(snapshot, { ...meta, updatedAt: Date.now() + 5000 }, meta.updatedAt);
+  assert.equal(delayed.economy.money, 9000);
+  assert.equal((await loadGameFromSlot(meta.id)).economy.money, 9000);
+  assert.deepEqual((await listSaveSlots('alice')).map(s => s.money), [9000]);
+});
+
+test('background saves once per hide and handles pagehide without visibilitychange', async () => {
+  const { onGameBackground } = await import('../src/hooks/onGameBackground');
+  const page = Object.assign(new EventTarget(), { hidden: false });
+  const browser = new EventTarget();
+  Object.assign(globalThis, { document: page, window: browser });
+  try {
+    let count = 0;
+    const stop = onGameBackground(() => count++);
+    page.hidden = true;
+    page.dispatchEvent(new Event('visibilitychange'));
+    browser.dispatchEvent(new Event('pagehide'));
+    assert.equal(count, 1);
+    browser.dispatchEvent(new Event('pageshow'));
+    browser.dispatchEvent(new Event('pagehide'));
+    assert.equal(count, 2);
+    stop();
+    browser.dispatchEvent(new Event('pageshow'));
+    browser.dispatchEvent(new Event('pagehide'));
+    assert.equal(count, 2);
+  } finally {
+    Reflect.deleteProperty(globalThis, 'document');
+    Reflect.deleteProperty(globalThis, 'window');
+  }
+});

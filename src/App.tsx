@@ -22,6 +22,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { TelemetryView } from './components/TelemetryView';
 import { TopBar } from './components/TopBar';
 import { useAuth } from './contexts/AuthContext';
+import { onGameBackground } from './hooks/onGameBackground';
 import { usePWAUpdate } from './hooks/usePWAUpdate';
 import { BUILDINGS } from './data/buildings';
 import { RECIPE_MAP } from './data/recipes';
@@ -104,7 +105,7 @@ export default function App() {
 
   const [settings, setSettings] = useState<GameSettings>(() => loadSettings());
 
-  const handleSaveBeforeUpdate = useCallback(async () => {
+  const saveActiveGameLocally = useCallback(async () => {
     if (screen !== 'playing') return;
     if (!user || !stateRef.current) throw new Error('No active save target');
     const st = stateRef.current;
@@ -119,7 +120,7 @@ export default function App() {
     dismissUpdate,
   } = usePWAUpdate({
     isSafeToReload: screen === 'menu',
-    onSaveBeforeReload: handleSaveBeforeUpdate,
+    onSaveBeforeReload: saveActiveGameLocally,
   });
   const languageRef = useRef(settings.language);
   languageRef.current = settings.language;
@@ -543,7 +544,18 @@ export default function App() {
     return () => cancelAnimationFrame(raf);
   }, [user, screen, forceHudRefresh]);
 
-  // Periodic Auto-Save to IndexedDB + verified Firebase Cloud sync
+  const saveCheckpoint = useCallback(async () => {
+    try {
+      await saveActiveGameLocally();
+      return true;
+    } catch {
+      const dict = TRANSLATIONS[languageRef.current] || TRANSLATIONS.en;
+      pushAlert(stateRef.current, 'warning', dict.autoSaveLocalFailedAlert);
+      forceHudRefresh();
+      return false;
+    }
+  }, [saveActiveGameLocally, forceHudRefresh]);
+
   useEffect(() => {
     if (!user || screen !== 'playing') return;
     let cancelled = false;
@@ -554,7 +566,7 @@ export default function App() {
     const runAutoSave = async () => {
       const st = stateRef.current;
       try {
-        const meta = await saveGameToSlot(
+        const { meta, snapshot } = await saveGameToSlot(
           st,
           `autosave_${st.mode}`,
           `${st.saveName}`,
@@ -564,7 +576,7 @@ export default function App() {
         if (cancelled || !user.emailVerified || cloudSyncInFlight) return;
         cloudSyncInFlight = true;
         try {
-          await syncFullSaveToCloud(user, meta, st);
+          await syncFullSaveToCloud(user, meta, snapshot);
           notifiedCloudFailure = false;
         } catch (err) {
           if (!notifiedCloudFailure && !cancelled) {
@@ -581,18 +593,24 @@ export default function App() {
           cloudSyncInFlight = false;
         }
       } catch {
-        // Ignore transient local IndexedDB write errors
+        if (!cancelled) {
+          const dict = TRANSLATIONS[languageRef.current] || TRANSLATIONS.en;
+          pushAlert(st, 'warning', dict.autoSaveLocalFailedAlert);
+          forceHudRefresh();
+        }
       }
     };
 
+    const stopBackgroundSave = onGameBackground(() => void saveCheckpoint());
     const timer = window.setInterval(() => {
       void runAutoSave();
     }, intervalMs);
     return () => {
       cancelled = true;
+      stopBackgroundSave();
       window.clearInterval(timer);
     };
-  }, [user, screen, settings.autoSaveIntervalSec, forceHudRefresh]);
+  }, [user, screen, settings.autoSaveIntervalSec, forceHudRefresh, saveCheckpoint]);
 
   // Keyboard shortcuts using customizable keyBindings
   useEffect(() => {
@@ -1068,7 +1086,13 @@ export default function App() {
       ? getTile(state, selectedTileCoords.x, selectedTileCoords.y)
       : null;
 
+  const canLeaveGame = async () => {
+    if (screen !== 'playing' || await saveCheckpoint()) return true;
+    return window.confirm(TRANSLATIONS[languageRef.current].leaveWithoutSaving);
+  };
+
   const handleLogout = async () => {
+    if (!(await canLeaveGame())) return;
     setHasSession(false);
     setScreen('menu');
     setUtilityDialog('none');
@@ -1197,8 +1221,9 @@ export default function App() {
             setUtilityDialog('settings');
             setMobileMenuOpen(false);
           }}
-          onOpenMenu={() => {
+          onOpenMenu={async () => {
             soundEngine.playClick();
+            if (!(await canLeaveGame())) return;
             setScreen('menu');
             setMobileMenuOpen(false);
           }}

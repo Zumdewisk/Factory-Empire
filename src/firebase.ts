@@ -21,6 +21,8 @@ import {
   getFirestore,
   limit,
   query,
+  runTransaction,
+  writeBatch,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -108,7 +110,7 @@ async function testConnection(): Promise<void> {
   }
 }
 
-void testConnection();
+if (typeof window !== 'undefined') void testConnection();
 
 const ID_PATTERN = /^[a-zA-Z0-9_-]+$/;
 
@@ -141,7 +143,6 @@ function stripUndefined<T>(value: T): T {
 
 const ensuredProfiles = new Set<string>();
 const inFlightProfiles = new Map<string, Promise<void>>();
-const inFlightSaves = new Map<string, Promise<void>>();
 const inFlightFullSyncs = new Map<string, Promise<void>>();
 
 export async function loginWithGoogle(): Promise<User> {
@@ -261,78 +262,19 @@ export async function ensureUserProfile(user: User): Promise<void> {
   return run;
 }
 
-export async function syncSaveMetaToCloud(
-  user: User,
-  meta: SaveSlotMeta,
-  hasFullSync?: boolean,
-  options?: { throwOnQuota?: boolean }
-): Promise<void> {
-  if (!user.emailVerified) {
-    if (options?.throwOnQuota) {
-      throw new Error('Email must be verified to sync save metadata to the cloud.');
-    }
-    return;
-  }
-  const uid = sanitizeDocId(user.uid);
-  const slotId = sanitizeDocId(meta.id);
-  const lockKey = `${uid}/${slotId}`;
-
-  const existingPromise = inFlightSaves.get(lockKey);
-  if (existingPromise) {
-    await existingPromise.catch(() => {});
-  }
-
-  const run = (async () => {
-    const path = `users/${uid}/saves/${slotId}`;
-    await ensureUserProfile(user);
-
-    const payload: Record<string, unknown> = {
-      ownerId: uid,
-      name: clampString(meta.name, 80, 'Saved Empire'),
-      mode: meta.mode,
-      seed: clampString(meta.seed, 64, 'IRONVALLEY'),
-      mapSize: meta.mapSize,
-      simTimeSec: Math.max(0, Number(meta.simTimeSec) || 0),
-      money: Number(meta.money) || 0,
-      population: Math.max(0, Number(meta.population) || 0),
-      era: Math.min(8, Math.max(1, Math.round(Number(meta.era) || 1))),
-      isAutoSave: Boolean(meta.isAutoSave),
-    };
-    if (hasFullSync !== undefined) {
-      payload.hasFullSync = hasFullSync;
-    }
-
-    const ref = doc(db, 'users', uid, 'saves', slotId);
-    try {
-      const snap = await getDoc(ref);
-      if (!snap.exists()) {
-        await setDoc(ref, {
-          ...payload,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        await updateDoc(ref, {
-          ...payload,
-          updatedAt: serverTimestamp(),
-        });
-      }
-    } catch (error) {
-      if (isQuotaError(error)) {
-        if (options?.throwOnQuota) {
-          throw new Error('Quota exceeded while updating cloud save metadata.');
-        }
-        console.warn('Firestore write quota limit reached for save metadata; saved locally in IndexedDB.');
-        return;
-      }
-      handleFirestoreError(error, OperationType.WRITE, path);
-    } finally {
-      inFlightSaves.delete(lockKey);
-    }
-  })();
-
-  inFlightSaves.set(lockKey, run);
-  return run;
+function saveMetadata(uid: string, meta: SaveSlotMeta) {
+  return {
+    ownerId: uid,
+    name: clampString(meta.name, 80, 'Saved Empire'),
+    mode: meta.mode,
+    seed: clampString(meta.seed, 64, 'IRONVALLEY'),
+    mapSize: meta.mapSize,
+    simTimeSec: Math.max(0, Number(meta.simTimeSec) || 0),
+    money: Number(meta.money) || 0,
+    population: Math.max(0, Number(meta.population) || 0),
+    era: Math.min(8, Math.max(1, Math.round(Number(meta.era) || 1))),
+    isAutoSave: Boolean(meta.isAutoSave),
+  };
 }
 
 interface TileDeltaEntry {
@@ -387,7 +329,6 @@ function packBuildingForCloud(b: BuildingInstance): Record<string, unknown> {
 }
 
 type PayloadPartId = 'core' | 'buildings' | 'trains' | 'deltas';
-const PAYLOAD_PARTS: PayloadPartId[] = ['core', 'buildings', 'trains', 'deltas'];
 
 export async function syncFullSaveToCloud(
   user: User,
@@ -401,14 +342,24 @@ export async function syncFullSaveToCloud(
   const slotId = sanitizeDocId(meta.id);
   const lockKey = `${uid}/${slotId}`;
 
-  const existingSync = inFlightFullSyncs.get(lockKey);
-  if (existingSync) {
-    await existingSync.catch(() => {});
-  }
-
+  // Register each waiter immediately so three concurrent writes cannot race.
+  const previous = inFlightFullSyncs.get(lockKey);
   const run = (async () => {
-    // 1. Mark metadata as NOT fully synced before uploading any parts so partial/failed saves never retain hasFullSync: true
-    await syncSaveMetaToCloud(user, meta, false, { throwOnQuota: true });
+    await previous?.catch(() => {});
+    await ensureUserProfile(user);
+    const ref = doc(db, 'users', uid, 'saves', slotId);
+    const metadata = saveMetadata(uid, meta);
+    // Firestore rules require an existing parent before writing payload parts.
+    // Never invalidate a complete save while preparing its replacement.
+    await runTransaction(db, async (transaction) => {
+      const current = await transaction.get(ref);
+      if (!current.exists()) {
+        transaction.set(ref, {
+          ...metadata, hasFullSync: false,
+          createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+        });
+      }
+    });
 
     const abundance = state.abundance || 'standard';
     const baseline = generateWorld(state.seed, state.mapSize, abundance);
@@ -482,75 +433,19 @@ export async function syncFullSaveToCloud(
     const packedTrains: Record<string, TrainEntity> = stripUndefined(state.trains || {});
     const syncNonce = `${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 
-    const writePart = async (partId: PayloadPartId, body: Record<string, unknown>) => {
-      const path = `users/${uid}/saves/${slotId}/payload/${partId}`;
-      try {
-        await setDoc(doc(db, 'users', uid, 'saves', slotId, 'payload', partId), {
-          ownerId: uid,
-          slotId,
-          partId,
-          syncNonce,
-          ...body,
-          updatedAt: serverTimestamp(),
-        });
-      } catch (error) {
-        if (isQuotaError(error)) {
-          throw new Error(`Quota exceeded while saving cloud payload/${partId}.`);
-        }
-        handleFirestoreError(error, OperationType.WRITE, path);
-      }
+    // Firestore acknowledges the whole batch or leaves the prior version intact.
+    const batch = writeBatch(db);
+    const writePart = (partId: PayloadPartId, body: Record<string, unknown>) => {
+      batch.set(doc(ref, 'payload', partId), {
+        ownerId: uid, slotId, partId, syncNonce, ...body, updatedAt: serverTimestamp(),
+      });
     };
-
-    // 2. Write all 4 data parts (fail loudly if any part fails)
-    await Promise.all([
-      writePart('core', { core: coreState }),
-      writePart('buildings', { items: packedBuildings }),
-      writePart('trains', { items: packedTrains }),
-      writePart('deltas', { changes }),
-    ]);
-
-    // 3. Verify directly against Firestore server that all 4 parts exist and match this sync
-    const verifyPart = async (partId: PayloadPartId) => {
-      const path = `users/${uid}/saves/${slotId}/payload/${partId}`;
-      let snap;
-      try {
-        snap = await getDocFromServer(doc(db, 'users', uid, 'saves', slotId, 'payload', partId));
-      } catch (error) {
-        if (isQuotaError(error)) {
-          throw new Error(`Quota exceeded while verifying cloud payload/${partId}.`);
-        }
-        handleFirestoreError(error, OperationType.GET, path);
-      }
-      if (!snap.exists()) {
-        throw new Error(`Cloud verification failed: missing payload/${partId}.`);
-      }
-      const data = snap.data();
-      if (
-        data?.ownerId !== uid ||
-        data?.slotId !== slotId ||
-        data?.partId !== partId ||
-        data?.syncNonce !== syncNonce
-      ) {
-        throw new Error(`Cloud verification failed: inconsistent payload/${partId}.`);
-      }
-      if (partId === 'core' && (!data.core || typeof data.core !== 'object')) {
-        throw new Error('Cloud verification failed: missing core world state.');
-      }
-      if (partId === 'buildings' && (!data.items || typeof data.items !== 'object')) {
-        throw new Error('Cloud verification failed: missing buildings state.');
-      }
-      if (partId === 'trains' && (!data.items || typeof data.items !== 'object')) {
-        throw new Error('Cloud verification failed: missing trains state.');
-      }
-      if (partId === 'deltas' && !Array.isArray(data.changes)) {
-        throw new Error('Cloud verification failed: missing terrain deltas.');
-      }
-    };
-
-    await Promise.all(PAYLOAD_PARTS.map((partId) => verifyPart(partId)));
-
-    // 4. Only mark hasFullSync: true once all 4 parts are written and verified on the server
-    await syncSaveMetaToCloud(user, meta, true, { throwOnQuota: true });
+    writePart('core', { core: coreState, capturedAt: meta.updatedAt });
+    writePart('buildings', { items: packedBuildings });
+    writePart('trains', { items: packedTrains });
+    writePart('deltas', { changes });
+    batch.update(ref, { ...metadata, hasFullSync: true, updatedAt: serverTimestamp() });
+    await batch.commit();
   })();
 
   inFlightFullSyncs.set(lockKey, run);
@@ -563,7 +458,7 @@ export async function syncFullSaveToCloud(
   }
 }
 
-export async function loadFullSaveFromCloud(user: User, slotId: string): Promise<GameState> {
+export async function loadFullSaveFromCloud(user: User, slotId: string): Promise<{ state: GameState; capturedAt?: number }> {
   const uid = sanitizeDocId(user.uid);
   const cleanSlot = sanitizeDocId(slotId);
 
@@ -585,6 +480,11 @@ export async function loadFullSaveFromCloud(user: User, slotId: string): Promise
 
   if (!coreSnap.exists() || !bldSnap.exists() || !trnSnap.exists() || !dltSnap.exists()) {
     throw new Error('Cloud world payload is incomplete or missing for this save slot.');
+  }
+
+  const nonces = [coreSnap, bldSnap, trnSnap, dltSnap].map((part) => part.data().syncNonce);
+  if (new Set(nonces).size !== 1) {
+    throw new Error('Cloud save contains parts from different versions.');
   }
 
   const coreData = coreSnap.data().core as Record<string, unknown>;
@@ -732,7 +632,7 @@ export async function loadFullSaveFromCloud(user: User, slotId: string): Promise
     pollutionGrid: new Array(world.width * world.height).fill(0),
   };
 
-  return migrateGameState(state);
+  return { state: migrateGameState(state), capturedAt: coreSnap.data().capturedAt };
 }
 
 export async function listCloudSaveMetas(user: User): Promise<SaveSlotMeta[]> {

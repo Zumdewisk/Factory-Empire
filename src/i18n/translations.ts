@@ -370,6 +370,8 @@ export const TRANSLATIONS = {
     savedLocallyCloudFailedPrefix: 'Saved locally, but cloud sync failed:',
     cloudSyncFailedWarning: 'Could not verify all world data in the cloud. Try again when online.',
     cloudSyncQuotaWarning: 'Cloud storage quota reached. Saved locally in this browser.',
+    leaveWithoutSaving: 'Saving failed. Leave without saving?',
+    autoSaveLocalFailedAlert: 'Auto-save failed. Check free space or export your world before leaving.',
     autoSaveCloudFailedAlert: 'Auto-save stored locally, but cloud backup could not be verified.',
 
     // Save Modal
@@ -1016,6 +1018,8 @@ export const TRANSLATIONS = {
     savedLocallyCloudFailedPrefix: 'Sparad lokalt, men molnsynkronisering misslyckades:',
     cloudSyncFailedWarning: 'Kunde inte verifiera all världsdata i molnet. Försök igen när du är online.',
     cloudSyncQuotaWarning: 'Molnkvoten är fylld. Sparad lokalt i denna webbläsare.',
+    leaveWithoutSaving: 'Sparningen misslyckades. Vill du lämna utan att spara?',
+    autoSaveLocalFailedAlert: 'Det gick inte att spara automatiskt. Kontrollera ledigt utrymme eller exportera världen innan du lämnar spelet.',
     autoSaveCloudFailedAlert: 'Automatisk sparning sparades lokalt, men molnsäkerhetskopian kunde inte verifieras.',
 
     // Save Modal
