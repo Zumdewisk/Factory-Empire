@@ -1,4 +1,3 @@
-import { initializeAds, requestReward, showingRewardAd } from './rewardAd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { soundEngine } from './audio/soundEngine';
@@ -501,10 +500,6 @@ export default function App() {
     saveSettings(settings);
   }, [settings]);
 
-  useEffect(() => {
-    initializeAds(settings.muted, import.meta.env.PROD);
-  }, [settings.muted]);
-
   // Reset active session if user logs out
   useEffect(() => {
     if (authReady && !user) {
@@ -527,7 +522,7 @@ export default function App() {
       lastTs = ts;
 
       const st = stateRef.current;
-      if (!showingRewardAd && st.simSpeed > 0 && dt > 0) {
+      if (st.simSpeed > 0 && dt > 0) {
         stepRealtimeSimulation(st, dt);
         if (st.unlockedTechs.length > prevUnlockedCount) {
           prevUnlockedCount = st.unlockedTechs.length;
@@ -1551,14 +1546,6 @@ export default function App() {
 
           {activeView === 'dashboard' && (
             <DashboardView
-              onReward={(choice, finish) => requestReward(choice,
-                () => stateRef.current === state,
-                active => soundEngine.setAdMuted(active),
-                () => {
-                  if (choice === 'cash') state.economy.money += 50000;
-                  else state.researchPoints += 80;
-                  forceHudRefresh();
-                }, finish)}
               state={state}
               onNavigate={(view) => {
                 soundEngine.playClick();
