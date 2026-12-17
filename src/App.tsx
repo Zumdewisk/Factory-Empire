@@ -163,7 +163,7 @@ export default function App() {
 
   const [, setHudTick] = useState(0);
   const [activeView, setActiveView] = useState<WorkspaceView>('city');
-  const [activeBuildDefId, setActiveBuildDefId] = useState<string | null>(null);
+  const [activeBuildDefId, setBuildSelection] = useState<string | null>(null);
   const [heldShiftSide, setHeldShiftSide] = useState<'left' | 'right' | null>(null);
   const heldShiftsRef = useRef<Set<'left' | 'right'>>(new Set());
   const [buildRotation, setBuildRotation] = useState<Direction>(1);
@@ -183,7 +183,9 @@ export default function App() {
   const [selectedTileCoords, setSelectedTileCoords] = useState<{ x: number; y: number } | null>(
     null
   );
-  const [overlayMode, setOverlayMode] = useState<OverlayMode>('none');
+  const [manualOverlay, setManualOverlay] = useState<OverlayMode>('none');
+  const [buildOverlay, setBuildOverlay] = useState<OverlayMode | null>(null);
+  const overlayMode = buildOverlay ?? manualOverlay;
   const [utilityDialog, setUtilityDialog] = useState<UtilityDialog>('none');
   const [menuSettingsOpen, setMenuSettingsOpen] = useState(false);
   const [inspectedPlotId, setInspectedPlotId] = useState<string | null>(null);
@@ -283,17 +285,27 @@ export default function App() {
     setBuildDockCollapsed((c) => !c);
   }, []);
 
+  // The dock and eyedropper share this selection path. Cancelling a tool
+  // restores the player's last manual map layer.
+  const setActiveBuildDefId = useCallback((id: string | null) => {
+    const def = id ? BUILDINGS[id] : undefined;
+    const layer = def?.isPowerLine ? 'power' : def?.isWaterPipe ? 'water' : null;
+    setBuildSelection(id);
+    setBuildOverlay(layer);
+    if (layer) markTutorialSignal('usedUtilityOverlay');
+  }, [markTutorialSignal]);
+
   const handleSelectDockBuilding = useCallback((defId: string | null) => {
     soundEngine.playClick();
     setActiveBuildDefId(defId);
-  }, []);
+  }, [setActiveBuildDefId]);
 
   const handleSetToolMode = useCallback((mode: 'build' | 'demolish' | 'relocate' | 'eyedropper') => {
     soundEngine.playClick();
     setToolMode(mode);
     setRelocatingBuildingId(null);
     if (mode !== 'build') setActiveBuildDefId(null);
-  }, []);
+  }, [setActiveBuildDefId]);
 
   const handleSellMarketItem = useCallback(
     (itemId: ItemId, qty: number) => {
@@ -416,7 +428,7 @@ export default function App() {
     const bName = getBuildingName(defId, settings.language);
     pushAlert(stateRef.current, 'info', sv ? `Kopierade ${bName}` : `Copied ${bName}`);
     forceHudRefresh();
-  }, [forceHudRefresh, settings.language]);
+  }, [forceHudRefresh, settings.language, setActiveBuildDefId]);
 
   const pushUndoOp = useCallback((op: UndoOp, batchId?: number) => {
     const stack = undoStackRef.current;
@@ -749,7 +761,7 @@ export default function App() {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [screen, activeView, utilityDialog, settings.keyBindings, toggleAllMenus, forceHudRefresh, handleUndo, markTutorialSignal]);
+  }, [screen, activeView, utilityDialog, settings.keyBindings, toggleAllMenus, forceHudRefresh, handleUndo, markTutorialSignal, setActiveBuildDefId]);
 
   const startNewGame = (config: NewGameConfig) => {
     soundEngine.init();
@@ -1248,7 +1260,8 @@ export default function App() {
             onZoomCamera={handleZoomCamera}
             onToggleMenus={toggleAllMenus}
             onSetOverlay={(mode) => {
-              setOverlayMode(mode);
+              setBuildOverlay(null);
+              setManualOverlay(mode);
               if (mode === 'power' || mode === 'water') {
                 markTutorialSignal('usedUtilityOverlay');
               }
