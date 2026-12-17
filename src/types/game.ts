@@ -744,6 +744,10 @@ export interface SaveSlotMeta {
   era: number;
   updatedAt: number;
   isAutoSave: boolean;
+  // Local outbox state, never sent as Firestore metadata.
+  capturedAt?: number;
+  pendingUpload?: boolean;
+  revision?: string;
   hasFullSync?: boolean;
   syncSource?: 'local' | 'cloud' | 'synced' | 'incomplete';
 }

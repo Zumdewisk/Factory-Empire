@@ -1,16 +1,18 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Cloud, CloudOff, Download, Edit3, HardDrive, Save, Trash2, Upload, X } from 'lucide-react';
+import { useSaveSlots } from '../hooks/useSaveSlots';
 import { useAuth } from '../contexts/AuthContext';
-import { deleteCloudSaveMeta, isQuotaError, renameCloudSave, syncFullSaveToCloud } from '../firebase';
+import { deleteCloudSaveMeta, isQuotaError, renameCloudSave } from '../firebase';
 import { useI18n } from '../i18n/translations';
 import {
   deleteSaveSlot,
   exportSaveAsJson,
-  listMergedSaveSlots,
   loadMergedSaveSlot,
   parseImportedSaveJson,
   renameSaveSlot,
   saveGameToSlot,
+  syncCheckpoint,
+  syncLocalSlot,
 } from '../storage/saveManager';
 import { GameState, SaveSlotMeta } from '../types/game';
 
@@ -29,7 +31,7 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
 }) => {
   const { t } = useI18n();
   const { user } = useAuth();
-  const [slots, setSlots] = useState<SaveSlotMeta[]>([]);
+  const { slots, refresh, unavailable } = useSaveSlots(user);
   const [newName, setNewName] = useState<string>(state.saveName || 'Sector Alpha');
   const [pendingOverwriteId, setPendingOverwriteId] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -37,19 +39,6 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [busySlotId, setBusySlotId] = useState<string | null>(null);
   const [isSavingNew, setIsSavingNew] = useState(false);
-
-  const refresh = useCallback(async () => {
-    try {
-      const list = await listMergedSaveSlots(user);
-      setSlots(list);
-    } catch {
-      setError('Unable to access save storage.');
-    }
-  }, [user]);
-
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
 
   const handleSaveNew = async () => {
     const cleanName =
@@ -61,7 +50,7 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
       const { meta, snapshot } = await saveGameToSlot(state, id, cleanName, false, user?.uid);
       if (user && user.emailVerified) {
         try {
-          await syncFullSaveToCloud(user, meta, snapshot);
+          await syncCheckpoint(user, { meta, snapshot });
           onNotify('success', `${t('savedLocallyAndCloud')}: "${cleanName}"`);
         } catch (cloudErr) {
           const msg = isQuotaError(cloudErr)
@@ -85,11 +74,11 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
     setBusySlotId(slot.id);
     setError(null);
     try {
-      const { meta, snapshot } = await saveGameToSlot(state, slot.id, slot.name, false, user?.uid);
+      const { meta, snapshot } = await saveGameToSlot(state, slot.id, slot.name, slot.isAutoSave, user?.uid);
       setPendingOverwriteId(null);
       if (user && user.emailVerified) {
         try {
-          await syncFullSaveToCloud(user, meta, snapshot);
+          await syncCheckpoint(user, { meta, snapshot });
           onNotify('success', `${t('savedLocallyAndCloud')}: "${slot.name}"`);
         } catch (cloudErr) {
           const msg = isQuotaError(cloudErr)
@@ -104,6 +93,21 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
       await refresh();
     } catch {
       setError('Failed to overwrite save slot.');
+    } finally {
+      setBusySlotId(null);
+    }
+  };
+
+  const handleSync = async (slot: SaveSlotMeta) => {
+    if (!user) return;
+    setBusySlotId(slot.id);
+    setError(null);
+    try {
+      await syncLocalSlot(user, slot.id);
+      onNotify('success', `${t('savedLocallyAndCloud')}: "${slot.name}"`);
+      await refresh();
+    } catch (err) {
+      setError(isQuotaError(err) ? t('cloudSyncQuotaWarning') : t('cloudSyncFailedWarning'));
     } finally {
       setBusySlotId(null);
     }
@@ -194,9 +198,9 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
         </div>
 
         <div className="p-5 space-y-4 overflow-y-auto">
-          {error && (
+          {(error || unavailable) && (
             <div className="p-3 rounded-lg bg-deck border border-failure text-xs text-ice">
-              {error}
+              {error || t('cloudListUnavailable')}
             </div>
           )}
 
@@ -307,6 +311,15 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
                       </>
                     ) : (
                       <>
+                        {user?.emailVerified && slot.ownerId === user.uid && slot.syncSource === 'local' && (
+                          <button
+                            onClick={() => handleSync(slot)}
+                            disabled={busySlotId === slot.id}
+                            className="px-2 py-1.5 bg-raised text-signal text-xs cursor-pointer disabled:opacity-60"
+                          >
+                            {t('syncSave')}
+                          </button>
+                        )}
                         <button
                           onClick={() => setPendingOverwriteId(slot.id)}
                           disabled={busySlotId === slot.id}

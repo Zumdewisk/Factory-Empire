@@ -58,10 +58,10 @@ import {
   TutorialLocateKind,
   TutorialSignals,
 } from './engine/tutorial';
-import { isQuotaError, syncFullSaveToCloud } from './firebase';
+import { isQuotaError } from './firebase';
 import { getBuildingName, getStoreRetailerNames } from './i18n/gameContent';
 import { LanguageProvider, matchesControlEvent, TRANSLATIONS } from './i18n/translations';
-import { loadSettings, saveGameToSlot, saveSettings } from './storage/saveManager';
+import { loadSettings, retryPendingSaves, saveCheckpoint, saveSettings, syncCheckpoint } from './storage/saveManager';
 import {
   AppLanguage,
   BuildingInstance,
@@ -108,11 +108,17 @@ export default function App() {
 
   const [settings, setSettings] = useState<GameSettings>(() => loadSettings());
 
-  const saveActiveGameLocally = useCallback(async () => {
+  const saveActiveGame = useCallback(async () => {
     if (screen !== 'playing') return;
     if (!user || !stateRef.current) throw new Error('No active save target');
     const st = stateRef.current;
-    await saveGameToSlot(st, `autosave_${st.mode}`, st.saveName, true, user.uid);
+    const checkpoint = await saveCheckpoint(st, user.uid);
+    if (!user.emailVerified) return;
+    try {
+      await syncCheckpoint(user, checkpoint);
+    } catch (cloudError) {
+      return { cloudError };
+    }
   }, [screen, user]);
 
   const {
@@ -123,7 +129,7 @@ export default function App() {
     dismissUpdate,
   } = usePWAUpdate({
     isSafeToReload: screen === 'menu',
-    onSaveBeforeReload: saveActiveGameLocally,
+    onSaveBeforeReload: async () => { await saveActiveGame(); },
   });
   const languageRef = useRef(settings.language);
   languageRef.current = settings.language;
@@ -549,73 +555,51 @@ export default function App() {
     return () => cancelAnimationFrame(raf);
   }, [user, screen, forceHudRefresh]);
 
-  const saveCheckpoint = useCallback(async () => {
-    try {
-      await saveActiveGameLocally();
-      return true;
-    } catch {
-      const dict = TRANSLATIONS[languageRef.current] || TRANSLATIONS.en;
-      pushAlert(stateRef.current, 'warning', dict.autoSaveLocalFailedAlert);
-      forceHudRefresh();
-      return false;
-    }
-  }, [saveActiveGameLocally, forceHudRefresh]);
+  useEffect(() => {
+    if (!user?.emailVerified) return;
+    const retry = () => void retryPendingSaves(user).catch(() => {});
+    retry();
+    window.addEventListener('online', retry);
+    window.addEventListener('focus', retry);
+    return () => {
+      window.removeEventListener('online', retry);
+      window.removeEventListener('focus', retry);
+    };
+  }, [user, user?.emailVerified]);
 
   useEffect(() => {
     if (!user || screen !== 'playing') return;
     let cancelled = false;
-    let cloudSyncInFlight = false;
     let notifiedCloudFailure = false;
-    const intervalMs = Math.max(30000, settings.autoSaveIntervalSec * 1000);
-
     const runAutoSave = async () => {
-      const st = stateRef.current;
+      const dict = TRANSLATIONS[languageRef.current] || TRANSLATIONS.en;
       try {
-        const { meta, snapshot } = await saveGameToSlot(
-          st,
-          `autosave_${st.mode}`,
-          `${st.saveName}`,
-          true,
-          user.uid
-        );
-        if (cancelled || !user.emailVerified || cloudSyncInFlight) return;
-        cloudSyncInFlight = true;
-        try {
-          await syncFullSaveToCloud(user, meta, snapshot);
-          notifiedCloudFailure = false;
-        } catch (err) {
-          if (!notifiedCloudFailure && !cancelled) {
-            notifiedCloudFailure = true;
-            const dict = TRANSLATIONS[languageRef.current] || TRANSLATIONS.en;
-            pushAlert(
-              stateRef.current,
-              'warning',
-              isQuotaError(err) ? dict.cloudSyncQuotaWarning : dict.autoSaveCloudFailedAlert
-            );
-            forceHudRefresh();
-          }
-        } finally {
-          cloudSyncInFlight = false;
-        }
-      } catch {
-        if (!cancelled) {
-          const dict = TRANSLATIONS[languageRef.current] || TRANSLATIONS.en;
-          pushAlert(st, 'warning', dict.autoSaveLocalFailedAlert);
+        const failed = await saveActiveGame();
+        if (cancelled) return;
+        if (failed && !notifiedCloudFailure) {
+          pushAlert(stateRef.current, 'warning',
+            isQuotaError(failed.cloudError) ? dict.cloudSyncQuotaWarning : dict.autoSaveCloudFailedAlert);
           forceHudRefresh();
         }
+        notifiedCloudFailure = Boolean(failed);
+      } catch {
+        if (cancelled) return;
+        pushAlert(stateRef.current, 'warning', dict.autoSaveLocalFailedAlert);
+        forceHudRefresh();
       }
     };
-
-    const stopBackgroundSave = onGameBackground(() => void saveCheckpoint());
+    const stopBackgroundSave = onGameBackground(runAutoSave);
     const timer = window.setInterval(() => {
-      void runAutoSave();
-    }, intervalMs);
+      // The hide handler already captured this session. A background tab
+      // must not keep publishing over another device's progress.
+      if (!document.hidden) void runAutoSave();
+    }, Math.max(30000, settings.autoSaveIntervalSec * 1000));
     return () => {
       cancelled = true;
       stopBackgroundSave();
       window.clearInterval(timer);
     };
-  }, [user, screen, settings.autoSaveIntervalSec, forceHudRefresh, saveCheckpoint]);
+  }, [user, screen, settings.autoSaveIntervalSec, forceHudRefresh, saveActiveGame]);
 
   // Keyboard shortcuts using customizable keyBindings
   useEffect(() => {
@@ -1093,8 +1077,14 @@ export default function App() {
       : null;
 
   const canLeaveGame = async () => {
-    if (screen !== 'playing' || await saveCheckpoint()) return true;
-    return window.confirm(TRANSLATIONS[languageRef.current].leaveWithoutSaving);
+    if (screen !== 'playing') return true;
+    const dict = TRANSLATIONS[languageRef.current] || TRANSLATIONS.en;
+    try {
+      const failed = await saveActiveGame();
+      return !failed || window.confirm(dict.leaveWithLocalSave);
+    } catch {
+      return window.confirm(dict.leaveWithoutSaving);
+    }
   };
 
   const handleLogout = async () => {

@@ -154,6 +154,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setIsBusy(true);
     try {
       await auth.currentUser.reload();
+      await auth.currentUser.getIdToken(true);
       setUser(auth.currentUser);
       if (auth.currentUser.emailVerified) {
         await ensureUserProfile(auth.currentUser).catch(() => {});

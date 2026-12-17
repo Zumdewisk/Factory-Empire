@@ -1,5 +1,5 @@
 import { Emblem, Wordmark } from './Identity';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   ArrowLeft,
   Cloud,
@@ -20,6 +20,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
+import { useSaveSlots } from '../hooks/useSaveSlots';
 import { useAuth } from '../contexts/AuthContext';
 import { CHALLENGES } from '../data/campaigns';
 import { CURRENT_GAME_VERSION, LATEST_RELEASE } from '../data/releaseNotes';
@@ -30,7 +31,6 @@ import { useI18n } from '../i18n/translations';
 import {
   deleteSaveSlot,
   getLastSeenGameVersion,
-  listMergedSaveSlots,
   loadMergedSaveSlot,
   parseImportedSaveJson,
   setLastSeenGameVersion,
@@ -44,7 +44,6 @@ import {
   NewGameConfig,
   ResourceAbundance,
   SandboxOptions,
-  SaveSlotMeta,
 } from '../types/game';
 
 interface MainMenuProps {
@@ -106,7 +105,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
 
   const [view, setView] = useState<MenuView>('hub');
   const [newTab, setNewTab] = useState<NewGameModeTab>('campaign');
-  const [saves, setSaves] = useState<SaveSlotMeta[]>([]);
+  const { slots: saves, refresh: refreshSaves, unavailable } = useSaveSlots(user);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -129,16 +128,6 @@ export const MainMenu: React.FC<MainMenuProps> = ({
     unlockAllTech: true,
     unlimitedStorage: false,
   });
-
-  const refreshSaves = useCallback(() => {
-    return listMergedSaveSlots(user)
-      .then(setSaves)
-      .catch(() => setSaves([]));
-  }, [user]);
-
-  useEffect(() => {
-    void refreshSaves();
-  }, [refreshSaves]);
 
   const handleCloseReleaseNotes = useCallback(() => {
     setLastSeenGameVersion(CURRENT_GAME_VERSION);
@@ -297,16 +286,16 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               </div>
             )}
 
-            {(authNotice || authError || loadError) && (
+            {(authNotice || authError || loadError || unavailable) && (
               <div
                 className={`mb-4 p-2.5 border-2 text-xs flex items-center gap-2 bg-base ${
-                  authError || loadError
+                  authError || loadError || unavailable
                     ? 'border-failure text-ice'
                     : 'border-success text-ice'
                 }`}
               >
                 {(authError || loadError) && <ShieldAlert className="w-4 h-4 text-failure" />}
-                <span>{authError || loadError || authNotice}</span>
+                <span>{authError || loadError || (unavailable ? t('cloudListUnavailable') : authNotice)}</span>
               </div>
             )}
 

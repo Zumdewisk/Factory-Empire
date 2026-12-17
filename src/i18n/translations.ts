@@ -363,6 +363,8 @@ export const TRANSLATIONS = {
     cloudSyncBadge: 'Cloud Synced',
     localOnlyBadge: 'Local',
     incompleteCloudBadge: 'Incomplete Cloud',
+    cloudListUnavailable: 'Cloud saves unavailable. Showing local saves only.',
+    syncSave: 'Sync',
     syncingCloud: 'Syncing world...',
     loadingCloud: 'Downloading world from cloud...',
     savedLocallyAndCloud: 'Saved & cloud-synced sector',
@@ -371,6 +373,7 @@ export const TRANSLATIONS = {
     cloudSyncFailedWarning: 'Could not verify all world data in the cloud. Try again when online.',
     cloudSyncQuotaWarning: 'Cloud storage quota reached. Saved locally in this browser.',
     leaveWithoutSaving: 'Saving failed. Leave without saving?',
+    leaveWithLocalSave: 'Saved on this device only. Reopen the game here when online to sync before switching devices. Leave anyway?',
     autoSaveLocalFailedAlert: 'Auto-save failed. Check free space or export your world before leaving.',
     autoSaveCloudFailedAlert: 'Auto-save stored locally, but cloud backup could not be verified.',
 
@@ -1011,6 +1014,8 @@ export const TRANSLATIONS = {
     cloudSyncBadge: 'Molnsynkad',
     localOnlyBadge: 'Lokal',
     incompleteCloudBadge: 'Ofullständig molnfil',
+    cloudListUnavailable: 'Molnsparningar är inte tillgängliga. Visar bara lokala sparfiler.',
+    syncSave: 'Synka',
     syncingCloud: 'Synkar värld...',
     loadingCloud: 'Hämtar värld från molnet...',
     savedLocallyAndCloud: 'Sparad och molnsynkad',
@@ -1019,6 +1024,7 @@ export const TRANSLATIONS = {
     cloudSyncFailedWarning: 'Kunde inte verifiera all världsdata i molnet. Försök igen när du är online.',
     cloudSyncQuotaWarning: 'Molnkvoten är fylld. Sparad lokalt i denna webbläsare.',
     leaveWithoutSaving: 'Sparningen misslyckades. Vill du lämna utan att spara?',
+    leaveWithLocalSave: 'Sparat endast på denna enhet. Öppna spelet här igen med internet för att synka innan du byter enhet. Vill du lämna ändå?',
     autoSaveLocalFailedAlert: 'Det gick inte att spara automatiskt. Kontrollera ledigt utrymme eller exportera världen innan du lämnar spelet.',
     autoSaveCloudFailedAlert: 'Automatisk sparning sparades lokalt, men molnsäkerhetskopian kunde inte verifieras.',
 

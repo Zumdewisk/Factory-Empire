@@ -12,14 +12,15 @@ import {
   User,
 } from 'firebase/auth';
 import {
+  Bytes,
   collection,
-  deleteDoc,
   doc,
   getDoc,
   getDocFromServer,
   getDocs,
+  onSnapshot,
+  type QuerySnapshot,
   getFirestore,
-  limit,
   query,
   runTransaction,
   writeBatch,
@@ -249,7 +250,6 @@ export async function ensureUserProfile(user: User): Promise<void> {
     } catch (error) {
       if (isQuotaError(error)) {
         console.warn('Firestore write quota limit reached; proceeding in local mode.');
-        ensuredProfiles.add(uid);
         return;
       }
       handleFirestoreError(error, OperationType.WRITE, path);
@@ -309,6 +309,7 @@ function packBuildingForCloud(b: BuildingInstance): Record<string, unknown> {
     activeTicks: b.activeTicks,
   };
   if (b.missingItem) rec.missingItem = b.missingItem;
+  if (b.residentWorkAssignments) rec.residentWorkAssignments = b.residentWorkAssignments;
   if (b.assignedResidents !== undefined) rec.assignedResidents = b.assignedResidents;
   if (b.effectiveHousingCapacity !== undefined) rec.effectiveHousingCapacity = b.effectiveHousingCapacity;
   if (b.undergroundPairId) rec.undergroundPairId = b.undergroundPairId;
@@ -325,10 +326,27 @@ function packBuildingForCloud(b: BuildingInstance): Record<string, unknown> {
   if (Object.keys(b.outputInventory || {}).length > 0) rec.outputInventory = stripUndefined(b.outputInventory);
   if (Object.keys(b.storageInventory || {}).length > 0) rec.storageInventory = stripUndefined(b.storageInventory);
   if (b.beltItems && b.beltItems.length > 0) rec.beltItems = stripUndefined(b.beltItems);
-  return rec;
+  return stripUndefined(rec);
 }
 
 type PayloadPartId = 'core' | 'buildings' | 'trains' | 'deltas';
+
+// Large factories can exceed Firestore's 1 MiB per-document limit.
+// Keep ordinary worlds in the original format and compress only large parts.
+async function packPart(body: Record<string, unknown>, force = false) {
+  const blob = new Blob([JSON.stringify(body)]);
+  if (!force && blob.size < 640_000) return body;
+  const stream = blob.stream().pipeThrough(new CompressionStream('gzip'));
+  const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+  return { gzip: Bytes.fromUint8Array(bytes) };
+}
+
+async function unpackPart(data: Record<string, unknown>) {
+  if (!(data.gzip instanceof Bytes)) return data;
+  const stream = new Blob([data.gzip.toUint8Array().slice()]).stream()
+    .pipeThrough(new DecompressionStream('gzip'));
+  return JSON.parse(await new Response(stream).text()) as Record<string, unknown>;
+}
 
 export async function syncFullSaveToCloud(
   user: User,
@@ -404,6 +422,8 @@ export async function syncFullSaveToCloud(
       utilities: state.utilities,
       logistics: state.logistics,
       market: state.market,
+      couriers: state.couriers || [],
+      pendingRailSales: state.pendingRailSales ?? 0,
       unlockedTechs: state.unlockedTechs,
       activeTechId: state.activeTechId,
       researchPoints: state.researchPoints,
@@ -431,21 +451,34 @@ export async function syncFullSaveToCloud(
     }
 
     const packedTrains: Record<string, TrainEntity> = stripUndefined(state.trains || {});
-    const syncNonce = `${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    const syncNonce = meta.revision || crypto.randomUUID();
 
-    // Firestore acknowledges the whole batch or leaves the prior version intact.
-    const batch = writeBatch(db);
-    const writePart = (partId: PayloadPartId, body: Record<string, unknown>) => {
-      batch.set(doc(ref, 'payload', partId), {
-        ownerId: uid, slotId, partId, syncNonce, ...body, updatedAt: serverTimestamp(),
-      });
-    };
-    writePart('core', { core: coreState, capturedAt: meta.updatedAt });
-    writePart('buildings', { items: packedBuildings });
-    writePart('trains', { items: packedTrains });
-    writePart('deltas', { changes });
-    batch.update(ref, { ...metadata, hasFullSync: true, updatedAt: serverTimestamp() });
-    await batch.commit();
+    const [buildings, trains, deltas] = await Promise.all([
+      packPart({ items: packedBuildings }), packPart({ items: packedTrains }), packPart({ changes }),
+    ]);
+    // Older clients must fail to load a compressed world instead of silently
+    // treating its packed buildings or trains as empty.
+    const compressed = [buildings, trains, deltas].some(part => 'gzip' in part);
+    const core = await packPart({ core: coreState }, compressed);
+
+    // Compare capture times inside the commit. A retry from a disconnected
+    // device must never overwrite a later save already uploaded elsewhere.
+    await runTransaction(db, async (transaction) => {
+      const current = await transaction.get(doc(ref, 'payload', 'core'));
+      const capturedAt = current.data()?.capturedAt;
+      if (capturedAt > meta.updatedAt) throw new Error('A newer cloud save exists.');
+      if (capturedAt === meta.updatedAt && current.data()?.syncNonce === syncNonce) return;
+      const writePart = (partId: PayloadPartId, body: Record<string, unknown>) => {
+        transaction.set(doc(ref, 'payload', partId), {
+          ownerId: uid, slotId, partId, syncNonce, ...body, updatedAt: serverTimestamp(),
+        });
+      };
+      writePart('core', { ...core, capturedAt: meta.updatedAt });
+      writePart('buildings', buildings);
+      writePart('trains', trains);
+      writePart('deltas', deltas);
+      transaction.update(ref, { ...metadata, hasFullSync: true, updatedAt: serverTimestamp() });
+    });
   })();
 
   inFlightFullSyncs.set(lockKey, run);
@@ -487,7 +520,11 @@ export async function loadFullSaveFromCloud(user: User, slotId: string): Promise
     throw new Error('Cloud save contains parts from different versions.');
   }
 
-  const coreData = coreSnap.data().core as Record<string, unknown>;
+  const [corePart, buildingsPart, trainsPart, deltasPart] = await Promise.all([
+    unpackPart(coreSnap.data()), unpackPart(bldSnap.data()),
+    unpackPart(trnSnap.data()), unpackPart(dltSnap.data()),
+  ]);
+  const coreData = corePart.core as Record<string, unknown>;
   const seed = String(coreData.seed || 'IRONVALLEY');
   const rawSavedW = Number(coreData.width || 0);
   const rawSavedH = Number(coreData.height || 0);
@@ -507,7 +544,7 @@ export async function loadFullSaveFromCloud(user: User, slotId: string): Promise
     !hasExpansion && oldW < world.width && oldH < world.height;
   const pad = isLegacyPreExpansion ? EXPANSION_RING_PAD : 0;
 
-  const changes = (dltSnap.exists() ? dltSnap.data().changes : []) as TileDeltaEntry[];
+  const changes = deltasPart.changes as TileDeltaEntry[];
   for (const ch of changes || []) {
     let targetIndex = ch.i;
     if (isLegacyPreExpansion) {
@@ -526,7 +563,7 @@ export async function loadFullSaveFromCloud(user: User, slotId: string): Promise
     if (ch.e !== undefined) t.elevation = ch.e;
   }
 
-  const rawBuildings = (bldSnap.exists() ? bldSnap.data().items : {}) as Record<
+  const rawBuildings = buildingsPart.items as Record<
     string,
     Partial<BuildingInstance>
   >;
@@ -553,6 +590,7 @@ export async function loadFullSaveFromCloud(user: User, slotId: string): Promise
       hasWater: Boolean(raw.hasWater ?? true),
       assignedWorkers: Number(raw.assignedWorkers || 0),
       assignedResidents: raw.assignedResidents,
+      residentWorkAssignments: raw.residentWorkAssignments,
       effectiveHousingCapacity: raw.effectiveHousingCapacity,
       producedTotal: Number(raw.producedTotal || 0),
       producedLastMin: Number(raw.producedLastMin || 0),
@@ -594,7 +632,7 @@ export async function loadFullSaveFromCloud(user: User, slotId: string): Promise
     }
   }
 
-  const rawTrains = (trnSnap.exists() ? trnSnap.data().items : {}) as Record<string, TrainEntity>;
+  const rawTrains = trainsPart.items as Record<string, TrainEntity>;
   const trains: Record<string, TrainEntity> = {};
   for (const [tid, tr] of Object.entries(rawTrains || {})) {
     trains[tid] = isLegacyPreExpansion
@@ -626,7 +664,7 @@ export async function loadFullSaveFromCloud(user: User, slotId: string): Promise
     tiles: world.tiles,
     buildings,
     trains,
-    couriers: [],
+    couriers: coreTyped.couriers || [],
     alerts: shiftedAlerts || [],
     expansion: coreTyped.expansion || world.expansion,
     pollutionGrid: new Array(world.width * world.height).fill(0),
@@ -635,38 +673,43 @@ export async function loadFullSaveFromCloud(user: User, slotId: string): Promise
   return { state: migrateGameState(state), capturedAt: coreSnap.data().capturedAt };
 }
 
-export async function listCloudSaveMetas(user: User): Promise<SaveSlotMeta[]> {
+function savesQuery(uid: string) {
+  return query(collection(db, 'users', uid, 'saves'), where('ownerId', '==', uid));
+}
+
+function cloudSlots(uid: string, snap: QuerySnapshot): SaveSlotMeta[] {
+  return snap.docs.map((d) => {
+    const data = d.data();
+    return {
+      id: d.id,
+      ownerId: uid,
+      name: String(data.name || 'Saved Empire'),
+      mode: data.mode || 'campaign',
+      seed: String(data.seed || 'IRONVALLEY'),
+      mapSize: data.mapSize || 'medium',
+      simTimeSec: Number(data.simTimeSec || 0),
+      money: Number(data.money || 0),
+      population: Number(data.population || 0),
+      era: Number(data.era || 1),
+      updatedAt: data.updatedAt?.toMillis ? data.updatedAt.toMillis() : Date.now(),
+      isAutoSave: Boolean(data.isAutoSave),
+      hasFullSync: Boolean(data.hasFullSync),
+      syncSource: 'cloud',
+    } as SaveSlotMeta;
+  });
+}
+
+export async function listCloudSaveMetas(user: User) {
   const uid = sanitizeDocId(user.uid);
-  const path = `users/${uid}/saves`;
-  try {
-    const q = query(
-      collection(db, 'users', uid, 'saves'),
-      where('ownerId', '==', uid),
-      limit(50)
-    );
-    const snap = await getDocs(q);
-    return snap.docs.map((d) => {
-      const data = d.data();
-      return {
-        id: d.id,
-        ownerId: uid,
-        name: String(data.name || 'Saved Empire'),
-        mode: data.mode || 'campaign',
-        seed: String(data.seed || 'IRONVALLEY'),
-        mapSize: data.mapSize || 'medium',
-        simTimeSec: Number(data.simTimeSec || 0),
-        money: Number(data.money || 0),
-        population: Number(data.population || 0),
-        era: Number(data.era || 1),
-        updatedAt: data.updatedAt?.toMillis ? data.updatedAt.toMillis() : Date.now(),
-        isAutoSave: Boolean(data.isAutoSave),
-        hasFullSync: Boolean(data.hasFullSync),
-        syncSource: 'cloud',
-      } as SaveSlotMeta;
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, path);
-  }
+  return cloudSlots(uid, await getDocs(savesQuery(uid)));
+}
+
+export function watchCloudSaves(user: User, update: (slots: SaveSlotMeta[] | null) => void) {
+  const uid = sanitizeDocId(user.uid);
+  return onSnapshot(savesQuery(uid), { includeMetadataChanges: true }, (snap) => {
+    if (snap.metadata.hasPendingWrites) return;
+    update(snap.metadata.fromCache ? null : cloudSlots(uid, snap));
+  }, () => update(null));
 }
 
 export async function renameCloudSave(user: User, slotId: string, newName: string): Promise<void> {
@@ -693,27 +736,12 @@ export async function deleteCloudSaveMeta(user: User, slotId: string): Promise<v
   if (!user.emailVerified) return;
   const uid = sanitizeDocId(user.uid);
   const cleanSlot = sanitizeDocId(slotId);
-  const parts: ('core' | 'buildings' | 'trains' | 'deltas')[] = ['core', 'buildings', 'trains', 'deltas'];
-  await Promise.all(
-    parts.map(async (partId) => {
-      const p = `users/${uid}/saves/${cleanSlot}/payload/${partId}`;
-      try {
-        await deleteDoc(doc(db, 'users', uid, 'saves', cleanSlot, 'payload', partId));
-      } catch (error) {
-        if (!isQuotaError(error)) {
-          handleFirestoreError(error, OperationType.DELETE, p);
-        }
-      }
-    })
-  );
-  const path = `users/${uid}/saves/${cleanSlot}`;
-  try {
-    await deleteDoc(doc(db, 'users', uid, 'saves', cleanSlot));
-  } catch (error) {
-    if (isQuotaError(error)) {
-      console.warn('Firestore write quota limit reached for delete; local save removed.');
-      return;
-    }
-    handleFirestoreError(error, OperationType.DELETE, path);
+  await inFlightFullSyncs.get(`${uid}/${cleanSlot}`)?.catch(() => {});
+  const ref = doc(db, 'users', uid, 'saves', cleanSlot);
+  const batch = writeBatch(db);
+  for (const part of ['core', 'buildings', 'trains', 'deltas']) {
+    batch.delete(doc(ref, 'payload', part));
   }
+  batch.delete(ref);
+  await batch.commit();
 }

@@ -152,3 +152,24 @@ test('background saves once per hide and handles pagehide without visibilitychan
     Reflect.deleteProperty(globalThis, 'window');
   }
 });
+
+test('autosaves stay separate per world and reuse their slot after reload', async () => {
+  const { indexedDB } = await import('fake-indexeddb');
+  Object.assign(globalThis, { indexedDB });
+  const { saveCheckpoint, listSaveSlots, loadGameFromSlot, syncLocalSlot } =
+    await import('../src/storage/saveManager');
+  const state = game();
+  state.saveId = 'save_1';
+  const first = await saveCheckpoint(state, 'pat');
+  state.saveId = 'save_2';
+  await saveCheckpoint(state, 'pat');
+  const reloaded = await loadGameFromSlot(first.meta.id);
+  reloaded.economy.money = 8844;
+  const again = await saveCheckpoint(reloaded, 'pat');
+  assert.equal(again.meta.id, first.meta.id);
+  assert.notEqual(again.meta.revision, first.meta.revision);
+  assert.equal((await listSaveSlots('pat')).length, 2);
+  assert.equal((await loadGameFromSlot(first.meta.id)).economy.money, 8844);
+  const other = {uid: 'other', emailVerified: true} as import('firebase/auth').User;
+  await assert.rejects(syncLocalSlot(other, first.meta.id), /unavailable/);
+});

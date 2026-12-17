@@ -1,7 +1,7 @@
 import type { User } from 'firebase/auth';
 import { isUnshiftedCorruptedSave, migrateGameState } from '../engine/landExpansion';
 import { SAVE_FORMAT_VERSION } from '../engine/simulation';
-import { listCloudSaveMetas, loadFullSaveFromCloud } from '../firebase';
+import { listCloudSaveMetas, loadFullSaveFromCloud, syncFullSaveToCloud } from '../firebase';
 import { GameSettings, GameState, KeyBindings, SaveSlotMeta } from '../types/game';
 
 const DB_NAME = 'factory-empire-db';
@@ -198,6 +198,8 @@ function makeMeta(
     population: Math.floor(state.population.total),
     era: state.currentEra,
     updatedAt: Date.now(),
+    pendingUpload: Boolean(ownerId),
+    revision: crypto.randomUUID(),
     isAutoSave,
   };
 }
@@ -211,7 +213,6 @@ export async function saveGameToSlot(
 ): Promise<{ meta: SaveSlotMeta; snapshot: GameState }> {
   // Capture before yielding to the simulation. Both stores must see the same tick.
   const snapshot = structuredClone(state);
-  const db = connection ?? await openDB();
   const scopedId = ownerId && !slotId.startsWith(`${ownerId}__`) ? `${ownerId}__${slotId}` : slotId;
   const payload: GameState = {
     ...snapshot,
@@ -220,6 +221,7 @@ export async function saveGameToSlot(
     saveName: slotName,
   };
   const meta = makeMeta(payload, scopedId, slotName, isAutoSave, ownerId);
+  const db = connection ?? await openDB();
 
   return new Promise((resolve, reject) => {
     const tx = db.transaction([STORE_SAVES, STORE_META], 'readwrite');
@@ -229,6 +231,95 @@ export async function saveGameToSlot(
     tx.onabort = () => reject(tx.error);
     tx.onerror = () => reject(tx.error);
   });
+}
+
+// Keep a stable autosave for each world, including previously loaded autosaves.
+export function saveCheckpoint(state: GameState, uid: string) {
+  const prefix = `${uid}__`;
+  const id = state.saveId?.startsWith(prefix) ? state.saveId.slice(prefix.length) : state.saveId;
+  const slot = id?.startsWith('autosave_') ? id : `autosave_${id || state.mode}`;
+  return saveGameToSlot(state, slot, state.saveName, true, uid);
+}
+
+type Checkpoint = Awaited<ReturnType<typeof saveGameToSlot>>;
+const uploads = new Map<string, Promise<void>>();
+
+async function upload(user: User, { meta, snapshot }: Checkpoint) {
+  await syncFullSaveToCloud(user, meta, snapshot);
+  const db = await openDB();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_META, 'readwrite');
+    const store = tx.objectStore(STORE_META);
+    const current = store.get(meta.id);
+    current.onsuccess = () => {
+      // An older acknowledgement cannot clear a newer save or undo deletion.
+      if (current.result?.revision === meta.revision) {
+        store.put({ ...current.result, pendingUpload: false, hasFullSync: true });
+      }
+    };
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+export async function syncCheckpoint(user: User, checkpoint: Checkpoint) {
+  const { meta } = checkpoint;
+  if (!user.emailVerified || meta.ownerId !== user.uid || !meta.revision) {
+    throw new Error('No verified save owner');
+  }
+  if (globalThis.navigator?.onLine === false) throw new Error('Offline');
+  const key = meta.revision;
+  let task = uploads.get(key);
+  if (!task) {
+    task = upload(user, checkpoint).finally(() => uploads.delete(key));
+    uploads.set(key, task);
+  }
+  // Firestore may wait indefinitely while disconnected. Keep the durable
+  // pending flag until acknowledgement even when the UI stops waiting.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([task, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Cloud save not confirmed')), 8000);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// A user can also explicitly upload local saves written before the outbox existed.
+export async function syncLocalSlot(user: User, id: string, pendingOnly = false) {
+  if (!user.emailVerified) throw new Error('Email verification required');
+  const db = await openDB();
+  const tx = db.transaction([STORE_SAVES, STORE_META], 'readwrite');
+  const store = tx.objectStore(STORE_META);
+  const current = store.get(id);
+  const saved = tx.objectStore(STORE_SAVES).get(id);
+  let checkpoint: Checkpoint | undefined;
+  await new Promise<void>((resolve, reject) => {
+    saved.onsuccess = () => {
+      const meta: SaveSlotMeta | undefined = current.result;
+      if (!meta || meta.ownerId !== user.uid || (pendingOnly && !meta.pendingUpload)) return;
+      if (!validateSaveData(saved.result?.data)) return;
+      if (!meta.pendingUpload || !meta.revision) {
+        meta.pendingUpload = true;
+        meta.revision = crypto.randomUUID();
+        store.put(meta);
+      }
+      checkpoint = { meta, snapshot: saved.result.data };
+    };
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error);
+  });
+  if (checkpoint) return syncCheckpoint(user, checkpoint);
+  if (!pendingOnly) throw new Error('Local save unavailable');
+}
+
+export async function retryPendingSaves(user: User) {
+  if (!user.emailVerified || globalThis.navigator?.onLine === false) return;
+  for (const meta of await listSaveSlots(user.uid)) {
+    if (!meta.pendingUpload || meta.ownerId !== user.uid) continue;
+    await syncLocalSlot(user, meta.id, true).catch(() => {});
+  }
 }
 
 export async function listSaveSlots(ownerId?: string): Promise<SaveSlotMeta[]> {
@@ -293,7 +384,8 @@ export async function renameSaveSlot(slotId: string, newName: string): Promise<v
       const m = mReq.result as SaveSlotMeta | undefined;
       if (m) {
         m.name = newName;
-        m.updatedAt = Date.now();
+        // A rename must not make an older snapshot look newer than cloud progress.
+        if (m.pendingUpload) m.revision = crypto.randomUUID();
         metaStore.put(m);
       }
     };
@@ -323,6 +415,7 @@ export async function cacheCloudSaveLocally(
   };
   const meta: SaveSlotMeta = {
     ...cloudMeta,
+    capturedAt,
     hasFullSync: true,
     syncSource: 'synced',
   };
@@ -339,7 +432,8 @@ export async function cacheCloudSaveLocally(
     // capture time inside the same transaction that would replace that save.
     const current = metadata.get(cloudMeta.id);
     current.onsuccess = () => {
-      if (!(current.result?.updatedAt > capturedAt)) return cache();
+      const localTime = current.result?.capturedAt ?? current.result?.updatedAt;
+      if (!(localTime > capturedAt)) return cache();
       const local = saves.get(cloudMeta.id);
       local.onsuccess = () => {
         const data = local.result?.data;
@@ -353,7 +447,7 @@ export async function cacheCloudSaveLocally(
   });
 }
 
-export async function listMergedSaveSlots(user: User | null): Promise<SaveSlotMeta[]> {
+export async function listMergedSaveSlots(user: User | null, remote?: SaveSlotMeta[]): Promise<SaveSlotMeta[]> {
   const localSlots = await listSaveSlots(user?.uid).catch(() => [] as SaveSlotMeta[]);
   if (!user || !user.emailVerified) {
     return localSlots.map((s) => ({ ...s, syncSource: 'local' as const }));
@@ -361,7 +455,7 @@ export async function listMergedSaveSlots(user: User | null): Promise<SaveSlotMe
 
   let cloudSlots: SaveSlotMeta[] = [];
   try {
-    cloudSlots = await listCloudSaveMetas(user);
+    cloudSlots = remote ?? await listCloudSaveMetas(user);
   } catch {
     return localSlots.map((s) => ({ ...s, syncSource: 'local' as const }));
   }
@@ -379,7 +473,7 @@ export async function listMergedSaveSlots(user: User | null): Promise<SaveSlotMe
         hasFullSync: verifiedCloud,
         syncSource: verifiedCloud ? 'cloud' : 'incomplete',
       });
-    } else if (verifiedCloud && cloud.updatedAt > existing.updatedAt + 2000) {
+    } else if (verifiedCloud && cloud.updatedAt > existing.updatedAt) {
       merged.set(cloud.id, {
         ...cloud,
         hasFullSync: true,
@@ -389,7 +483,7 @@ export async function listMergedSaveSlots(user: User | null): Promise<SaveSlotMe
       merged.set(cloud.id, {
         ...existing,
         hasFullSync: verifiedCloud,
-        syncSource: verifiedCloud && cloud.updatedAt >= existing.updatedAt ? 'synced' : 'local',
+        syncSource: verifiedCloud && !existing.pendingUpload && cloud.updatedAt === existing.updatedAt ? 'synced' : 'local',
       });
     }
   }
