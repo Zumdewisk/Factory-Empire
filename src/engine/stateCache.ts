@@ -3,6 +3,11 @@ import { BuildingInstance, Direction, GameState, GraphicsQuality } from '../type
 
 export interface RenderEffectsConfig {
   quality: GraphicsQuality;
+  wallTime?: number;
+  fewerParticles?: boolean;
+  noFlashes?: boolean;
+  showCouriers?: boolean;
+  reducedMotion?: boolean;
   showShadows: boolean;
   showBuildingDetails: boolean;
   showParticlesAndSmoke: boolean;

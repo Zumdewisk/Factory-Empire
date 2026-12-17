@@ -58,7 +58,10 @@ export const DEFAULT_SETTINGS: GameSettings = {
   showAnimatedMachinery: true,
   showCouriers: true,
   showFloatingTexts: true,
-  showGridLines: true,
+  showGridLines: false,
+  reducedMotion: typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
+  fewerParticles: false,
+  noFlashes: false,
   showBottlenecks: true,
   autoSaveIntervalSec: 90,
   hotbarSlots: [...DEFAULT_HOTBAR_SLOTS],
@@ -79,6 +82,7 @@ export function loadSettings(): GameSettings {
       parsed?.graphicsQuality === 'ultra_low' ||
       parsed?.graphicsQuality === 'performance' ||
       parsed?.graphicsQuality === 'high' ||
+      parsed?.graphicsQuality === 'ultra' ||
       parsed?.graphicsQuality === 'balanced'
         ? parsed.graphicsQuality
         : 'balanced';

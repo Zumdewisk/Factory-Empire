@@ -1,3 +1,4 @@
+import { getRenderEffectsConfig } from './stateCache';
 import { drawChimney } from './buildingRenderer';
 import { BuildingDesignContext } from './designPrimitives';
 
@@ -183,7 +184,7 @@ export function drawEra8Machine(d: BuildingDesignContext): number | null {
       // Slag/waste tailings chute on front-left
       drawLocalBox(-1.05, 0.56, -0.45, 0.88, 0, 6, '#5E6873', '#434B54', '#2E343B', 'metal');
       if (showParticles) {
-        const pulse = (Math.sin(timeSec * 5) + 1) * 0.5;
+        const pulse = (Math.sin((getRenderEffectsConfig().noFlashes ? 0 : timeSec) * 5) + 1) * 0.5;
         ctx.fillStyle = `rgba(134, 184, 138, ${0.5 + 0.5 * pulse})`;
         ctx.beginPath();
         ctx.arc(mainH.t11.x, mainH.t11.y - 3 * z, 2.6 * z, 0, Math.PI * 2);
@@ -288,7 +289,7 @@ export function drawEra8Machine(d: BuildingDesignContext): number | null {
       drawLocalBox(-0.85, -0.85, 0.85, 0.85, 9.5, 3, '#3B5369', '#2A3B4C', '#1D2936', 'metal');
 
       const cCenter = isoPt(0, 0, 21);
-      const pulseScale = animRunning ? 1 + Math.sin(timeSec * 4.5) * 0.14 : 0.9;
+      const pulseScale = animRunning ? 1 + Math.sin((getRenderEffectsConfig().noFlashes ? 0 : timeSec) * 4.5) * 0.14 : 0.9;
 
       // 4 angled harmonic emitter pylons + thin laser alignment beams converging on crystal
       const pylons = [
@@ -513,7 +514,7 @@ export function drawEra8Machine(d: BuildingDesignContext): number | null {
         ctx.beginPath();
         ctx.arc(jx, jy, 2.5 * z, 0, Math.PI * 2);
         ctx.fill();
-        if (showParticles && Math.sin(timeSec * 15 + phaseOffset) > 0.65) {
+        if (showParticles && !getRenderEffectsConfig().noFlashes && Math.sin(timeSec * 15 + phaseOffset) > 0.65) {
           ctx.fillStyle = '#F7D278';
           ctx.beginPath();
           ctx.arc(tx, ty, 2.1 * z, 0, Math.PI * 2);
@@ -615,7 +616,7 @@ export function drawEra8Machine(d: BuildingDesignContext): number | null {
       // Pulsing plasma containment halo around central pressure vessel
       if (showParticles) {
         const coreCtr = isoPt(0, 0.45, 32);
-        const pulse = 0.5 + Math.sin(timeSec * 4) * 0.25;
+        const pulse = 0.5 + Math.sin((getRenderEffectsConfig().noFlashes ? 0 : timeSec) * 4) * 0.25;
         ctx.strokeStyle = `rgba(110, 224, 216, ${pulse})`;
         ctx.lineWidth = Math.max(1.5, 2.2 * z);
         ctx.beginPath();

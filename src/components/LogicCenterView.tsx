@@ -280,7 +280,7 @@ const ExplorerRecipeButton = React.memo<ExplorerRecipeButtonProps>(
       type="button"
       onClick={() => onSelect(rec)}
       className={`w-full text-left px-4 py-2.5 transition-colors cursor-pointer ${
-        active ? 'bg-[#3e2d26]' : 'hover:bg-[#3e2d26]/50'
+        active ? 'bg-raised' : 'hover:bg-raised/50'
       }`}
     >
       <div className="flex items-center justify-between gap-2">
@@ -288,26 +288,26 @@ const ExplorerRecipeButton = React.memo<ExplorerRecipeButtonProps>(
           <ItemIcon itemId={itemId} size={16} className="shrink-0" />
           <span
             className={`text-xs font-medium truncate ${
-              active ? 'text-[#f2b632]' : 'text-[#f6e7cb]'
+              active ? 'text-signal' : 'text-ice'
             }`}
           >
             {getItemName(itemId, lang)}
           </span>
         </div>
-        <span className="font-mono-num text-[11px] text-[#e4a124] shrink-0">
+        <span className="font-mono-num text-[11px] text-signal shrink-0">
           {eraPrefix} {era}
         </span>
       </div>
 
-      <div className="flex items-center justify-between gap-2 mt-1 text-[11px] text-[#937a65]">
+      <div className="flex items-center justify-between gap-2 mt-1 text-[11px] text-dim">
         <span className="truncate">
           {buildingName} · {recipeName}
         </span>
         <span className="font-mono-num shrink-0">
           {unlocked ? (
-            <span className="text-[#c6b092]">{stock}</span>
+            <span className="text-mist">{stock}</span>
           ) : (
-            <span className="text-[#d9624d]">{lockedLabel}</span>
+            <span className="text-failure">{lockedLabel}</span>
           )}
         </span>
       </div>
@@ -353,17 +353,17 @@ const RecipeTableRow = React.memo<RecipeTableRowProps>(
   }) => (
     <tr
       onClick={() => onInspectRow(row.rec)}
-      className="hover:bg-[#3e2d26]/60 cursor-pointer transition-colors"
+      className="hover:bg-raised/60 cursor-pointer transition-colors"
     >
-      <td className="py-2.5 px-3 font-mono-num text-[#937a65]">{idx + 1}</td>
+      <td className="py-2.5 px-3 font-mono-num text-dim">{idx + 1}</td>
       <td className="py-2.5 px-3 whitespace-nowrap">
         <div className="flex items-center gap-2">
           <ItemIcon itemId={row.itemId} size={18} className="shrink-0" />
           <div>
-            <div className="font-medium text-[#f6e7cb]">
+            <div className="font-medium text-ice">
               {row.outQty}× {getItemName(row.itemId, lang)}
             </div>
-            <div className="text-[11px] text-[#937a65]">
+            <div className="text-[11px] text-dim">
               {row.categoryLabel}
               {row.retailText ? ` · ${row.retailText}` : ''}
             </div>
@@ -371,24 +371,24 @@ const RecipeTableRow = React.memo<RecipeTableRowProps>(
         </div>
       </td>
       <td className="py-2.5 px-3 whitespace-nowrap">
-        <div className="text-[#f6e7cb] font-medium">{row.buildingName}</div>
-        <div className="text-[11px] text-[#937a65]">
+        <div className="text-ice font-medium">{row.buildingName}</div>
+        <div className="text-[11px] text-dim">
           {row.recipeName} · {eraPrefix} {row.era}
         </div>
       </td>
-      <td className="py-2.5 px-3 font-mono-num text-[11px] text-[#c6b092] min-w-[260px]">
+      <td className="py-2.5 px-3 font-mono-num text-[11px] text-mist min-w-[260px]">
         {row.fullFormula}
       </td>
-      <td className="py-2.5 px-3 text-right font-mono-num text-[#e4a124] whitespace-nowrap">
+      <td className="py-2.5 px-3 text-right font-mono-num text-signal whitespace-nowrap">
         <div>
           {row.rec.durationSec}s · {row.rateMin}/m
         </div>
         {row.rec.requiresWater && (
-          <div className="text-[10px] text-[#937a65]">{requiresWaterLabel}</div>
+          <div className="text-[10px] text-dim">{requiresWaterLabel}</div>
         )}
       </td>
       <td className="py-2.5 px-3 text-right font-mono-num whitespace-nowrap">
-        <span className={row.unlocked ? 'text-[#9ac96b]' : 'text-[#d9624d]'}>
+        <span className={row.unlocked ? 'text-success' : 'text-failure'}>
           {row.unlocked ? unlockedLabel : lockedLabel}
         </span>
       </td>
@@ -557,28 +557,28 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
   };
 
   return (
-    <div className="h-full w-full overflow-y-auto bg-[#18110e] p-5 md:p-6">
+    <div className="h-full w-full overflow-y-auto bg-base p-5 md:p-6">
       <div className="max-w-7xl mx-auto space-y-5">
         {/* Header */}
-        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#6e574e] pb-4">
+        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-line pb-4">
           <div>
-            <div className="font-mono-num text-[11px] uppercase tracking-wider text-[#937a65]">
+            <div className="font-mono-num text-[11px] uppercase tracking-wider text-dim">
               {t('logicKicker')}
             </div>
-            <h1 className="font-stencil text-xl font-bold tracking-wider uppercase text-[#f2b632] mt-0.5">
+            <h1 className="font-stencil text-xl font-bold tracking-wider uppercase text-signal mt-0.5">
               {t('logicTitle')}
             </h1>
           </div>
           <div className="flex flex-wrap items-center gap-5 text-xs font-mono-num">
-            <span className="text-[#c6b092]">
-              {t('chainRecipesLabel')}: <span className="text-[#f6e7cb]">{RECIPES.length}</span>
+            <span className="text-mist">
+              {t('chainRecipesLabel')}: <span className="text-ice">{RECIPES.length}</span>
             </span>
-            <span className="text-[#c6b092]">
-              {t('chainItemsLabel')}: <span className="text-[#f6e7cb]">{ITEM_LIST.length}</span>
+            <span className="text-mist">
+              {t('chainItemsLabel')}: <span className="text-ice">{ITEM_LIST.length}</span>
             </span>
-            <span className="text-[#c6b092]">
+            <span className="text-mist">
               {t('chainUnlockedRecipes')}:{' '}
-              <span className="text-[#9ac96b]">
+              <span className="text-success">
                 {unlockedRecipeCount}/{RECIPES.length}
               </span>
             </span>
@@ -586,16 +586,16 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
         </div>
 
         {/* Filter, Search & View Mode Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-[#251b17] border border-[#6e574e] rounded-sm px-3.5 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-deck border border-line rounded-lg px-3.5 py-2.5">
           <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[260px]">
-            <div className="flex items-center border border-[#6e574e] rounded-sm overflow-hidden text-[11px] shrink-0">
+            <div className="flex items-center border border-line rounded-lg overflow-hidden text-[11px] shrink-0">
               <button
                 type="button"
                 onClick={() => setViewMode('explorer')}
                 className={`px-2.5 py-1.5 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                   viewMode === 'explorer'
-                    ? 'bg-[#3e2d26] text-[#f2b632] font-semibold'
-                    : 'bg-[#18110e] text-[#c6b092] hover:text-[#f6e7cb]'
+                    ? 'bg-raised text-signal font-semibold'
+                    : 'bg-base text-mist hover:text-ice'
                 }`}
               >
                 <LayoutGrid className="w-3.5 h-3.5" />
@@ -606,8 +606,8 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
                 onClick={() => setViewMode('tree')}
                 className={`px-2.5 py-1.5 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                   viewMode === 'tree'
-                    ? 'bg-[#3e2d26] text-[#f2b632] font-semibold'
-                    : 'bg-[#18110e] text-[#c6b092] hover:text-[#f6e7cb]'
+                    ? 'bg-raised text-signal font-semibold'
+                    : 'bg-base text-mist hover:text-ice'
                 }`}
               >
                 <GitBranch className="w-3.5 h-3.5" />
@@ -618,8 +618,8 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
                 onClick={() => setViewMode('table')}
                 className={`px-2.5 py-1.5 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                   viewMode === 'table'
-                    ? 'bg-[#3e2d26] text-[#f2b632] font-semibold'
-                    : 'bg-[#18110e] text-[#c6b092] hover:text-[#f6e7cb]'
+                    ? 'bg-raised text-signal font-semibold'
+                    : 'bg-base text-mist hover:text-ice'
                 }`}
               >
                 <ListFilter className="w-3.5 h-3.5" />
@@ -628,19 +628,19 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
             </div>
 
             <div className="relative flex-1 min-w-[190px] max-w-sm">
-              <Search className="w-3.5 h-3.5 text-[#937a65] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 text-dim absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={t('chainSearchPlaceholder')}
-                className="w-full bg-[#18110e] border border-[#6e574e] rounded-sm pl-8 pr-3 py-1.5 text-xs text-[#f6e7cb] placeholder:text-[#937a65] focus:outline-none focus:border-[#f2b632]"
+                className="w-full bg-base border border-line rounded-lg pl-8 pr-3 py-1.5 text-xs text-ice placeholder:text-dim focus:outline-none focus:border-signal"
               />
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex flex-wrap items-center border border-[#6e574e] rounded-sm overflow-hidden text-[11px]">
+            <div className="flex flex-wrap items-center border border-line rounded-lg overflow-hidden text-[11px]">
               {(
                 [
                   { id: 'all', label: t('all') },
@@ -657,8 +657,8 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
                   onClick={() => setFilterCat(cat.id)}
                   className={`px-2.5 py-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                     filterCat === cat.id
-                      ? 'bg-[#3e2d26] text-[#f2b632] font-semibold'
-                      : 'bg-[#18110e] text-[#c6b092] hover:text-[#f6e7cb]'
+                      ? 'bg-raised text-signal font-semibold'
+                      : 'bg-base text-mist hover:text-ice'
                   }`}
                 >
                   {cat.label}
@@ -669,10 +669,10 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
             <button
               type="button"
               onClick={() => setOnlyUnlocked((v) => !v)}
-              className={`px-3 py-1.5 rounded-sm border text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              className={`px-3 py-1.5 rounded-lg border text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                 onlyUnlocked
-                  ? 'bg-[#3e2d26] border-[#f2b632] text-[#f2b632]'
-                  : 'bg-[#18110e] border-[#6e574e] text-[#c6b092] hover:text-[#f6e7cb]'
+                  ? 'bg-raised border-signal text-signal'
+                  : 'bg-base border-line text-mist hover:text-ice'
               }`}
             >
               {onlyUnlocked ? t('chainUnlockedOnly') : t('chainAllRecipes')}
@@ -685,21 +685,21 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
         ) : viewMode === 'table' ? (
           <div className="space-y-5">
             {/* Complete Recipes & Chains Table */}
-            <div className="bg-[#2f201a] border border-[#6e574e] rounded-sm overflow-hidden">
-              <div className="px-4 py-2.5 bg-[#251b17] border-b border-[#6e574e] flex items-center justify-between text-xs font-medium text-[#c6b092]">
+            <div className="bg-panel border border-line rounded-lg overflow-hidden">
+              <div className="px-4 py-2.5 bg-deck border-b border-line flex items-center justify-between text-xs font-medium text-mist">
                 <span>{t('chainModeTable')}</span>
-                <span className="font-mono-num text-[11px] text-[#937a65]">
+                <span className="font-mono-num text-[11px] text-dim">
                   {filteredRecipes.length}/{RECIPES.length}
                 </span>
               </div>
 
               {filteredRecipes.length === 0 ? (
                 <div className="p-8 text-center space-y-3">
-                  <p className="text-xs text-[#c6b092]">{t('chainNoSearchMatch')}</p>
+                  <p className="text-xs text-mist">{t('chainNoSearchMatch')}</p>
                   <button
                     type="button"
                     onClick={resetFilters}
-                    className="px-3 py-1.5 rounded-sm bg-[#3e2d26] hover:bg-[#4a372f] border border-[#6e574e] text-xs text-[#f6e7cb] cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg bg-raised hover:bg-raised border border-line text-xs text-ice cursor-pointer"
                   >
                     {t('chainClearFilters')}
                   </button>
@@ -707,7 +707,7 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
-                    <thead className="bg-[#18110e]/60 border-b border-[#6e574e] text-[#c6b092]">
+                    <thead className="bg-base/60 border-b border-line text-mist">
                       <tr>
                         <th className="py-2.5 px-3 font-medium w-10">#</th>
                         <th className="py-2.5 px-3 font-medium">{t('chainOutputCol')}</th>
@@ -717,7 +717,7 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
                         <th className="py-2.5 px-3 font-medium text-right">{t('chainStatusCol')}</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#6e574e]/60">
+                    <tbody className="divide-y divide-line/60">
                       {tableRows.map((row, idx) => (
                         <RecipeTableRow
                           key={row.rec.id}
@@ -738,16 +738,16 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
             </div>
 
             {/* Power, Water & Research Facilities Reference */}
-            <div className="bg-[#2f201a] border border-[#6e574e] rounded-sm overflow-hidden">
-              <div className="px-4 py-2.5 bg-[#251b17] border-b border-[#6e574e] flex items-center justify-between text-xs font-medium text-[#c6b092]">
+            <div className="bg-panel border border-line rounded-lg overflow-hidden">
+              <div className="px-4 py-2.5 bg-deck border-b border-line flex items-center justify-between text-xs font-medium text-mist">
                 <span>{t('chainUtilitiesTitle')}</span>
-                <span className="font-mono-num text-[11px] text-[#937a65]">
+                <span className="font-mono-num text-[11px] text-dim">
                   {UTILITY_FACILITY_IDS.length}
                 </span>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-[#18110e]/60 border-b border-[#6e574e] text-[#c6b092]">
+                  <thead className="bg-base/60 border-b border-line text-mist">
                     <tr>
                       <th className="py-2 px-3 font-medium">{t('chainFacilityCol')}</th>
                       <th className="py-2 px-3 font-medium">{t('chainUtilityInputs')}</th>
@@ -756,7 +756,7 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
                       <th className="py-2 px-3 font-medium text-right">{t('chainStatusCol')}</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#6e574e]/60">
+                  <tbody className="divide-y divide-line/60">
                     {UTILITY_FACILITY_IDS.map((bId) => {
                       const bDef = BUILDINGS[bId];
                       if (!bDef) return null;
@@ -776,19 +776,19 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
                       if (bDef.researchPerMin) outParts.push(`${bDef.researchPerMin} RP/min`);
 
                       return (
-                        <tr key={bId} className="hover:bg-[#3e2d26]/40">
-                          <td className="py-2 px-3 font-medium text-[#f6e7cb]">
+                        <tr key={bId} className="hover:bg-raised/40">
+                          <td className="py-2 px-3 font-medium text-ice">
                             {getBuildingName(bId, lang)}
                           </td>
-                          <td className="py-2 px-3 text-[#c6b092]">{reqText}</td>
-                          <td className="py-2 px-3 font-mono-num text-[#9ac96b]">
+                          <td className="py-2 px-3 text-mist">{reqText}</td>
+                          <td className="py-2 px-3 font-mono-num text-success">
                             {outParts.join(' · ')}
                           </td>
-                          <td className="py-2 px-3 text-right font-mono-num text-[#e4a124]">
+                          <td className="py-2 px-3 text-right font-mono-num text-signal">
                             {bDef.eraRequired}
                           </td>
                           <td className="py-2 px-3 text-right font-mono-num">
-                            <span className={unlocked ? 'text-[#9ac96b]' : 'text-[#d9624d]'}>
+                            <span className={unlocked ? 'text-success' : 'text-failure'}>
                               {unlocked ? t('unlocked') : t('locked')}
                             </span>
                           </td>
@@ -804,27 +804,27 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
           /* 2-Pane Chain Explorer Workstation (All 51 Recipes) */
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             {/* Left Complete Recipe Directory (All 51) */}
-            <div className="lg:col-span-4 bg-[#2f201a] border border-[#6e574e] rounded-sm overflow-hidden">
-              <div className="px-4 py-2.5 bg-[#251b17] border-b border-[#6e574e] flex items-center justify-between text-xs font-medium text-[#c6b092]">
+            <div className="lg:col-span-4 bg-panel border border-line rounded-lg overflow-hidden">
+              <div className="px-4 py-2.5 bg-deck border-b border-line flex items-center justify-between text-xs font-medium text-mist">
                 <span>{t('chainProducersTitle')}</span>
-                <span className="font-mono-num text-[11px] text-[#937a65]">
+                <span className="font-mono-num text-[11px] text-dim">
                   {filteredRecipes.length}/{RECIPES.length}
                 </span>
               </div>
 
               {filteredRecipes.length === 0 ? (
                 <div className="p-6 text-center space-y-3">
-                  <p className="text-xs text-[#c6b092]">{t('chainNoSearchMatch')}</p>
+                  <p className="text-xs text-mist">{t('chainNoSearchMatch')}</p>
                   <button
                     type="button"
                     onClick={resetFilters}
-                    className="px-3 py-1.5 rounded-sm bg-[#3e2d26] hover:bg-[#4a372f] border border-[#6e574e] text-xs text-[#f6e7cb] cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg bg-raised hover:bg-raised border border-line text-xs text-ice cursor-pointer"
                   >
                     {t('chainClearFilters')}
                   </button>
                 </div>
               ) : (
-                <div className="max-h-[72vh] overflow-y-auto divide-y divide-[#6e574e]/60">
+                <div className="max-h-[72vh] overflow-y-auto divide-y divide-line/60">
                   {filteredRecipes.map((rec) => {
                     const outObj = rec.outputs[0];
                     const item = ITEMS[outObj.itemId];
@@ -856,13 +856,13 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
             </div>
 
             {/* Right Production Chain Workstation */}
-            <div className="lg:col-span-8 bg-[#2f201a] border border-[#6e574e] rounded-sm overflow-hidden">
+            <div className="lg:col-span-8 bg-panel border border-line rounded-lg overflow-hidden">
               {/* Selected Item Header */}
-              <div className="px-5 py-4 border-b border-[#6e574e] bg-[#251b17] flex flex-wrap items-start justify-between gap-3">
+              <div className="px-5 py-4 border-b border-line bg-deck flex flex-wrap items-start justify-between gap-3">
                 <div className="space-y-1 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono-num text-[#c6b092]">
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono-num text-mist">
                     <ItemIcon itemId={selectedItem.id} size={18} className="shrink-0" />
-                    <span className="text-[#e4a124]">{categoryLabels[selectedItem.category]}</span>
+                    <span className="text-signal">{categoryLabels[selectedItem.category]}</span>
                     <span aria-hidden="true">·</span>
                     <span>
                       {t('unitPrice')} $
@@ -873,23 +873,23 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
                       {t('inStock')}: {state.globalStock[selectedItem.id] || 0}
                     </span>
                   </div>
-                  <h2 className="font-tech text-lg font-semibold text-[#f6e7cb]">
+                  <h2 className="font-tech text-lg font-semibold text-ice">
                     {getItemName(selectedItem.id, lang)}
-                    <span className="text-sm font-normal text-[#c6b092] ml-2">
+                    <span className="text-sm font-normal text-mist ml-2">
                       ({BUILDINGS[selectedRecipe.buildingId]
                         ? getBuildingName(selectedRecipe.buildingId, lang)
                         : selectedRecipe.buildingId}
                       )
                     </span>
                   </h2>
-                  <p className="text-xs text-[#c6b092] leading-relaxed">
+                  <p className="text-xs text-mist leading-relaxed">
                     {getItemDesc(selectedItem.id, lang)}
                   </p>
 
                   {retailBuildings.length > 0 && (
-                    <div className="text-xs text-[#c6b092] pt-1">
-                      <span className="text-[#e4a124] font-medium">{t('chainSoldInLabel')}: </span>
-                      <span className="text-[#f6e7cb]">
+                    <div className="text-xs text-mist pt-1">
+                      <span className="text-signal font-medium">{t('chainSoldInLabel')}: </span>
+                      <span className="text-ice">
                         {retailBuildings.map((rb) => getBuildingName(rb.id, lang)).join(' · ')}
                       </span>
                     </div>
@@ -899,9 +899,9 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
                     const fueledPlants = FUELED_PLANTS_MAP[selectedItem.id] || EMPTY_BUILDINGS;
                     if (fueledPlants.length === 0) return null;
                     return (
-                      <div className="text-xs text-[#c6b092] pt-0.5">
-                        <span className="text-[#e4a124] font-medium">{t('chainAlsoFuels')}: </span>
-                        <span className="text-[#f6e7cb]">
+                      <div className="text-xs text-mist pt-0.5">
+                        <span className="text-signal font-medium">{t('chainAlsoFuels')}: </span>
+                        <span className="text-ice">
                           {fueledPlants.map((p) => getBuildingName(p.id, lang)).join(' · ')}
                         </span>
                       </div>
@@ -912,18 +912,18 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
 
               <div className="p-5 space-y-5">
                 {/* Full Untruncated Formula Summary */}
-                <div className="bg-[#18110e] border border-[#6e574e] rounded-sm p-3.5 space-y-1.5">
-                  <div className="font-mono-num text-[10px] uppercase tracking-wider text-[#937a65]">
+                <div className="bg-base border border-line rounded-lg p-3.5 space-y-1.5">
+                  <div className="font-mono-num text-[10px] uppercase tracking-wider text-dim">
                     {t('chainFormulaTitle')}
                   </div>
-                  <div className="text-xs md:text-sm font-mono-num text-[#f6e7cb] leading-relaxed break-words">
+                  <div className="text-xs md:text-sm font-mono-num text-ice leading-relaxed break-words">
                     {formulaText}
                   </div>
                 </div>
 
                 {/* Producing Recipes Selector & Specs */}
                 <div className="space-y-2">
-                  <div className="text-xs font-medium text-[#c6b092]">
+                  <div className="text-xs font-medium text-mist">
                     {t('chainProducersTitle')} ({producingRecipes.length})
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
@@ -943,19 +943,19 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
                           key={rec.id}
                           type="button"
                           onClick={() => selectRecipe(rec)}
-                          className={`text-left p-3 rounded-sm border transition-colors cursor-pointer ${
+                          className={`text-left p-3 rounded-lg border transition-colors cursor-pointer ${
                             isActive
-                              ? 'bg-[#3e2d26] border-[#f2b632]'
-                              : 'bg-[#251b17] border-[#6e574e] hover:border-[#937a65]'
+                              ? 'bg-raised border-signal'
+                              : 'bg-deck border-line hover:border-dim'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-semibold text-[#f6e7cb]">
+                            <span className="text-xs font-semibold text-ice">
                               {bDef ? getBuildingName(bDef.id, lang) : rec.buildingId}
                             </span>
                             <span
                               className={`flex items-center gap-1 font-mono-num text-[11px] ${
-                                unlocked ? 'text-[#9ac96b]' : 'text-[#d9624d]'
+                                unlocked ? 'text-success' : 'text-failure'
                               }`}
                             >
                               {unlocked ? (
@@ -967,12 +967,12 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
                             </span>
                           </div>
 
-                          <div className="text-[11px] text-[#c6b092] mt-1">
+                          <div className="text-[11px] text-mist mt-1">
                             {getRecipeName(rec.id, lang)}
                           </div>
 
-                          <div className="mt-2 pt-2 border-t border-[#6e574e]/60 text-[11px] font-mono-num space-y-1">
-                            <div className="text-[#f6e7cb]">
+                          <div className="mt-2 pt-2 border-t border-line/60 text-[11px] font-mono-num space-y-1">
+                            <div className="text-ice">
                               {rec.inputs.length === 0
                                 ? t('chainRawDeposit')
                                 : rec.inputs
@@ -980,8 +980,8 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
                                     .join(' + ')}{' '}
                               → {outQty}× {getItemName(selectedItem.id, lang)}
                             </div>
-                            <div className="text-[#937a65] flex flex-wrap items-center gap-x-2">
-                              <span className="text-[#e4a124]">
+                            <div className="text-dim flex flex-wrap items-center gap-x-2">
+                              <span className="text-signal">
                                 {rec.durationSec}s ({rateMin}/min)
                               </span>
                               {(rec.requiresWater || (bDef?.waterDemandL || 0) > 0) && (
@@ -998,7 +998,7 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
                               )}
                             </div>
                             {reqTech && TECH_MAP[reqTech] && (
-                              <div className="text-[#c6b092]">
+                              <div className="text-mist">
                                 {t('prerequisites')}: {getTechName(reqTech, lang)}
                               </div>
                             )}
@@ -1011,13 +1011,13 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
 
                 {/* Full Multi-Stage Visual Production Chain */}
                 <div className="space-y-2">
-                  <div className="text-xs font-medium text-[#c6b092]">{t('chainFlowTitle')}</div>
-                  <div className="bg-[#18110e] border border-[#6e574e] rounded-sm p-4 overflow-x-auto">
+                  <div className="text-xs font-medium text-mist">{t('chainFlowTitle')}</div>
+                  <div className="bg-base border border-line rounded-lg p-4 overflow-x-auto">
                     <div className="flex items-stretch gap-3 min-w-max">
                       {chainStages.map((stageNodes, stageIdx) => (
                         <React.Fragment key={stageIdx}>
                           <div className="flex flex-col justify-center gap-2.5 w-52 shrink-0">
-                            <div className="font-mono-num text-[10px] uppercase tracking-wider text-[#937a65] border-b border-[#6e574e] pb-1">
+                            <div className="font-mono-num text-[10px] uppercase tracking-wider text-dim border-b border-line pb-1">
                               {t('chainStageCol')} {stageIdx + 1}
                             </div>
                             {stageNodes.map((node) => {
@@ -1026,13 +1026,13 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
                               return (
                                 <div
                                   key={`${node.itemId}_${node.recipe.id}`}
-                                  className={`p-2.5 rounded-sm border ${
+                                  className={`p-2.5 rounded-lg border ${
                                     isTarget
-                                      ? 'bg-[#3e2d26] border-[#f2b632]'
-                                      : 'bg-[#2f201a] border-[#6e574e]'
+                                      ? 'bg-raised border-signal'
+                                      : 'bg-panel border-line'
                                   }`}
                                 >
-                                  <div className="flex items-center justify-between gap-1.5 text-[11px] font-mono-num text-[#e4a124]">
+                                  <div className="flex items-center justify-between gap-1.5 text-[11px] font-mono-num text-signal">
                                     <span className="truncate">
                                       {getBuildingName(node.building.id, lang)}
                                     </span>
@@ -1040,16 +1040,16 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
                                   </div>
 
                                   {node.inputs.length > 0 ? (
-                                    <div className="mt-1.5 space-y-0.5 text-[11px] text-[#c6b092]">
+                                    <div className="mt-1.5 space-y-0.5 text-[11px] text-mist">
                                       {node.inputs.map((inp) => (
                                         <div key={inp.itemId} className="flex items-center gap-1">
-                                          <span className="font-mono-num text-[#937a65]">
+                                          <span className="font-mono-num text-dim">
                                             {inp.qty}×
                                           </span>
                                           <button
                                             type="button"
                                             onClick={() => selectItem(inp.itemId)}
-                                            className="text-left text-[#c6b092] hover:text-[#f2b632] hover:underline cursor-pointer truncate"
+                                            className="text-left text-mist hover:text-signal hover:underline cursor-pointer truncate"
                                           >
                                             {getItemName(inp.itemId, lang)}
                                           </button>
@@ -1057,12 +1057,12 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
                                       ))}
                                     </div>
                                   ) : (
-                                    <div className="mt-1.5 text-[11px] text-[#937a65]">
+                                    <div className="mt-1.5 text-[11px] text-dim">
                                       {t('chainRawDeposit')}
                                     </div>
                                   )}
 
-                                  <div className="mt-2 pt-1.5 border-t border-[#6e574e]/60 flex items-center justify-between gap-1.5">
+                                  <div className="mt-2 pt-1.5 border-t border-line/60 flex items-center justify-between gap-1.5">
                                     <button
                                       type="button"
                                       onClick={() => selectItem(node.itemId)}
@@ -1070,19 +1070,19 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
                                     >
                                       <span
                                         className="w-2 h-2 shrink-0"
-                                        style={{ backgroundColor: targetItem?.color || '#f2b632' }}
+                                        style={{ backgroundColor: targetItem?.color || 'var(--color-signal)' }}
                                       />
                                       <span
                                         className={`text-xs font-semibold truncate ${
                                           isTarget
-                                            ? 'text-[#f2b632]'
-                                            : 'text-[#f6e7cb] group-hover:text-[#f2b632]'
+                                            ? 'text-signal'
+                                            : 'text-ice group-hover:text-signal'
                                         }`}
                                       >
                                         {node.outputQty}× {getItemName(node.itemId, lang)}
                                       </span>
                                     </button>
-                                    <span className="font-mono-num text-[10px] text-[#937a65] shrink-0">
+                                    <span className="font-mono-num text-[10px] text-dim shrink-0">
                                       {node.ratePerMin}/m
                                     </span>
                                   </div>
@@ -1092,7 +1092,7 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
                           </div>
 
                           {(stageIdx < chainStages.length - 1 || retailBuildings.length > 0) && (
-                            <div className="flex items-center justify-center px-0.5 text-[#937a65] shrink-0">
+                            <div className="flex items-center justify-center px-0.5 text-dim shrink-0">
                               <ArrowRight className="w-4 h-4" />
                             </div>
                           )}
@@ -1101,20 +1101,20 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
 
                       {retailBuildings.length > 0 && (
                         <div className="flex flex-col justify-center gap-2.5 w-48 shrink-0">
-                          <div className="font-mono-num text-[10px] uppercase tracking-wider text-[#937a65] border-b border-[#6e574e] pb-1">
+                          <div className="font-mono-num text-[10px] uppercase tracking-wider text-dim border-b border-line pb-1">
                             {t('chainRetailStage')}
                           </div>
-                          <div className="p-2.5 rounded-sm border border-[#e4a124]/60 bg-[#2f201a] space-y-1.5">
-                            <div className="text-[11px] text-[#e4a124] font-medium">
+                          <div className="p-2.5 rounded-lg border border-signal/60 bg-panel space-y-1.5">
+                            <div className="text-[11px] text-signal font-medium">
                               {t('chainSoldInLabel')}
                             </div>
                             {retailBuildings.map((rb) => (
                               <div
                                 key={rb.id}
-                                className="text-xs font-medium text-[#f6e7cb] flex items-center justify-between gap-2"
+                                className="text-xs font-medium text-ice flex items-center justify-between gap-2"
                               >
                                 <span className="truncate">{getBuildingName(rb.id, lang)}</span>
-                                <span className="font-mono-num text-[10px] text-[#937a65] shrink-0">
+                                <span className="font-mono-num text-[10px] text-dim shrink-0">
                                   {t('eraPrefix')} {rb.eraRequired}
                                 </span>
                               </div>
@@ -1128,12 +1128,12 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
 
                 {/* Stage-by-Stage Table */}
                 <div className="space-y-2">
-                  <div className="text-xs font-medium text-[#c6b092]">
+                  <div className="text-xs font-medium text-mist">
                     {t('chainBreakdownTitle')}
                   </div>
-                  <div className="border border-[#6e574e] rounded-sm overflow-x-auto bg-[#251b17]">
+                  <div className="border border-line rounded-lg overflow-x-auto bg-deck">
                     <table className="w-full text-left text-xs">
-                      <thead className="border-b border-[#6e574e] text-[#c6b092] bg-[#18110e]/60">
+                      <thead className="border-b border-line text-mist bg-base/60">
                         <tr>
                           <th className="py-2 px-3 font-medium">{t('chainStageCol')}</th>
                           <th className="py-2 px-3 font-medium">{t('chainFacilityCol')}</th>
@@ -1145,35 +1145,35 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
                           </th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#6e574e]/60">
+                      <tbody className="divide-y divide-line/60">
                         {chainNodes.map((node) => (
                           <tr
                             key={`row_${node.itemId}_${node.recipe.id}`}
-                            className="hover:bg-[#3e2d26]/50"
+                            className="hover:bg-raised/50"
                           >
-                            <td className="py-2 px-3 font-mono-num text-[#937a65]">
+                            <td className="py-2 px-3 font-mono-num text-dim">
                               {node.stage + 1}
                             </td>
-                            <td className="py-2 px-3 text-[#f6e7cb] font-medium">
+                            <td className="py-2 px-3 text-ice font-medium">
                               {getBuildingName(node.building.id, lang)}
                               {node.alternateCount > 1 && (
-                                <span className="block text-[10px] text-[#937a65] font-normal">
+                                <span className="block text-[10px] text-dim font-normal">
                                   {t('chainAlternateNote')}
                                 </span>
                               )}
                             </td>
-                            <td className="py-2 px-3 text-[#c6b092]">
+                            <td className="py-2 px-3 text-mist">
                               {node.inputs.length === 0 ? (
-                                <span className="text-[#937a65]">{t('chainRawDeposit')}</span>
+                                <span className="text-dim">{t('chainRawDeposit')}</span>
                               ) : (
                                 <div className="flex flex-wrap gap-x-2 gap-y-0.5">
                                   {node.inputs.map((inp, idx) => (
                                     <React.Fragment key={inp.itemId}>
-                                      {idx > 0 && <span className="text-[#937a65]">+</span>}
+                                      {idx > 0 && <span className="text-dim">+</span>}
                                       <button
                                         type="button"
                                         onClick={() => selectItem(inp.itemId)}
-                                        className="font-mono-num text-[#f6e7cb] hover:text-[#f2b632] hover:underline cursor-pointer"
+                                        className="font-mono-num text-ice hover:text-signal hover:underline cursor-pointer"
                                       >
                                         {inp.qty}× {getItemName(inp.itemId, lang)}
                                       </button>
@@ -1186,17 +1186,17 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
                               <button
                                 type="button"
                                 onClick={() => selectItem(node.itemId)}
-                                className="font-mono-num text-[#9ac96b] hover:underline cursor-pointer"
+                                className="font-mono-num text-success hover:underline cursor-pointer"
                               >
                                 {node.outputQty}× {getItemName(node.itemId, lang)}
                               </button>
                             </td>
-                            <td className="py-2 px-3 text-right font-mono-num text-[#e4a124] whitespace-nowrap">
+                            <td className="py-2 px-3 text-right font-mono-num text-signal whitespace-nowrap">
                               {node.recipe.durationSec}s · {node.ratePerMin}/m
                             </td>
                             <td className="py-2 px-3 text-right font-mono-num whitespace-nowrap">
                               <span
-                                className={node.unlocked ? 'text-[#9ac96b]' : 'text-[#d9624d]'}
+                                className={node.unlocked ? 'text-success' : 'text-failure'}
                               >
                                 {node.unlocked ? t('unlocked') : t('locked')}
                               </span>
@@ -1209,10 +1209,10 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
                 </div>
 
                 {/* Downstream Usage */}
-                <div className="space-y-2 border-t border-[#6e574e] pt-4">
-                  <div className="text-xs font-medium text-[#c6b092]">{t('chainUsedInTitle')}</div>
+                <div className="space-y-2 border-t border-line pt-4">
+                  <div className="text-xs font-medium text-mist">{t('chainUsedInTitle')}</div>
                   {downstreamRecipes.length === 0 ? (
-                    <p className="text-xs text-[#937a65]">{t('chainNotUsedFurther')}</p>
+                    <p className="text-xs text-dim">{t('chainNotUsedFurther')}</p>
                   ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       {downstreamRecipes.map((rec) => {
@@ -1225,23 +1225,23 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
                             key={`down_${rec.id}`}
                             type="button"
                             onClick={() => selectRecipe(rec)}
-                            className="flex items-center justify-between gap-2 p-2.5 rounded-sm bg-[#251b17] border border-[#6e574e] hover:border-[#f2b632] text-left cursor-pointer transition-colors"
+                            className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-deck border border-line hover:border-signal text-left cursor-pointer transition-colors"
                           >
                             <div className="flex items-center gap-2 min-w-0">
                               <span
                                 className="w-2 h-2 shrink-0"
-                                style={{ backgroundColor: outItem?.color || '#f2b632' }}
+                                style={{ backgroundColor: outItem?.color || 'var(--color-signal)' }}
                               />
                               <div className="min-w-0">
-                                <div className="text-xs font-medium text-[#f6e7cb] truncate">
+                                <div className="text-xs font-medium text-ice truncate">
                                   {getItemName(outItemId, lang)}
                                 </div>
-                                <div className="text-[11px] text-[#937a65] truncate">
+                                <div className="text-[11px] text-dim truncate">
                                   {bDef ? getBuildingName(bDef.id, lang) : rec.buildingId}
                                 </div>
                               </div>
                             </div>
-                            <ArrowRight className="w-3.5 h-3.5 text-[#937a65] shrink-0" />
+                            <ArrowRight className="w-3.5 h-3.5 text-dim shrink-0" />
                           </button>
                         );
                       })}

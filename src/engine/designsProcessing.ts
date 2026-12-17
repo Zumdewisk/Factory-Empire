@@ -1,3 +1,4 @@
+import { getRenderEffectsConfig } from './stateCache';
 import { drawChimney, shadeHex } from './buildingRenderer';
 import { BuildingDesignContext } from './designPrimitives';
 
@@ -14,6 +15,7 @@ export function drawProcessingOrManufacturing(d: BuildingDesignContext): number 
     outline,
     isoPt,
     drawLocalPoly,
+    drawLocalWallPanel,
     drawLocalBox,
     drawLocalGable,
     drawLocalSawtooth,
@@ -239,9 +241,15 @@ export function drawProcessingOrManufacturing(d: BuildingDesignContext): number 
     case 'machinery_factory': {
       // 3x2 Heavy Machine Works: Steel assembly bay + external overhead bridge gantry crane + gear/steel yard
       drawPadBase('#3D444D', '#5F6B78');
-      const bay = drawLocalBox(-1.35, -0.82, 0.45, 0.82, 0, 18, '#6C7A89', '#4B5561', '#363E47', 'metal', outline);
-      const roofY = drawLocalSawtooth(-1.35, -0.82, 0.45, 0.82, 18, 3, 6.5, '#54606E', '#8AB4CC', true);
+      const bay = drawLocalBox(-1.35, -0.82, 0.45, 0.82, 0, 18, '#6C7A89', '#96A9B6', '#536c83', 'metal', outline);
+      const roofY = drawLocalSawtooth(-1.35, -0.82, 0.45, 0.82, 18, 3, 6.5, '#3b6985', '#B4E6F3', true);
 
+      for(let k=0;k<6;k++){
+        const u=-1.24+k*.27;
+        drawLocalWallPanel(u,.825,u+.2,.825,7,14,running?'#ffc758':'#5e93ab','#1b364b');
+        drawLocalWallPanel(u,.825,u+.2,.825,11,12,running?'#ffebae':'#9bc7d7');
+      }
+      drawLocalPipe([[-1.28,.86,0],[-1.28,.86,16],[.34,.86,16],[.34,.86,0]],2.5,'#bc5a2a','#ffbb77');
       // Dual exhaust stacks on rear bay
       const chA = isoPt(-1.05, -0.62, 20);
       const chB = isoPt(-0.45, -0.62, 20);
@@ -331,74 +339,6 @@ export function drawProcessingOrManufacturing(d: BuildingDesignContext): number 
       );
 
       return Math.min(hall.topY, roofY) - 10 * z;
-    }
-
-    case 'tool_workshop': {
-      // Blacksmith & Tool Forge: Stone/timber smithy + glowing hearth chimney + grinding wheel + anvil & racks
-      drawPadBase('#4E4741', '#756A61');
-      const smithy = drawLocalBox(-0.84, -0.82, 0.14, 0.24, 0, 14, '#8A7A6D', '#645A52', '#4A423C', 'brick', outline);
-      const peakY = drawLocalGable(-0.86, -0.84, 0.16, 0.26, 14, 7.5, '#6E4C3E', '#645A52', true);
-
-      // Stone forge chimney on back-left
-      const chimPt = isoPt(-0.6, -0.58, 17);
-      drawChimney(ctx, chimPt.x, chimPt.y, 4.8, 15, z, running, timeSec, b.x + 0.7, '#4F443E');
-
-      // Open front-right forge apron with glowing quench hearth & rotating grindstone
-      drawLocalBox(0.22, -0.56, 0.78, -0.06, 0, 8, '#544B46', '#3D3733', '#2B2724', 'stone');
-      if (showParticles) {
-        const glow = isoPt(0.5, -0.06, 5);
-        ctx.fillStyle = `rgba(240, 145, 52, ${0.65 + Math.sin(timeSec * 8) * 0.25})`;
-        ctx.beginPath();
-        ctx.arc(glow.x, glow.y, 3.2 * z, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Spinning grindstone wheel on wooden frame
-      const grCtr = isoPt(0.48, 0.48, 7.5);
-      drawLocalBox(0.28, 0.34, 0.68, 0.62, 0, 4.5, '#7C5436', '#5C3D26', '#422B1A', 'wood');
-      ctx.save();
-      ctx.translate(grCtr.x, grCtr.y);
-      ctx.rotate(animRunning ? timeSec * 5 : 0);
-      ctx.fillStyle = '#9EA6AE';
-      ctx.strokeStyle = '#242A30';
-      ctx.lineWidth = Math.max(0.8, 1.0 * z);
-      ctx.beginPath();
-      ctx.arc(0, 0, 4.2 * z, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-
-      // Tool & timber rack in front-left
-      drawLocalCrate(-0.56, 0.56, 0, 0.28, 4.5, '#8D5B36');
-      drawLocalBox(-0.24, 0.44, 0.08, 0.74, 0, 3.5, '#7A8694', '#5A6470', '#3E454E', 'metal');
-
-      return Math.min(smithy.topY, peakY, chimPt.y - 16 * z) - 6 * z;
-    }
-
-    case 'furniture_factory': {
-      // Joinery & Cabinetry Works: Timber workshop + exterior sawdust cyclone + drying shed + stacked lumber
-      drawPadBase('#524436', '#7A634C');
-      const hall = drawLocalBox(-0.84, -0.82, 0.24, 0.34, 0, 15, '#A86E48', '#7D5134', '#5C3B26', 'wood', outline);
-      const peakY = drawLocalGable(-0.86, -0.84, 0.26, 0.36, 15, 7.5, '#8A5636', '#7D5134', true, '#4D2F1C');
-
-      // Sawdust extraction pipe & collector cyclone on right
-      const cycPt = drawCylinderAt(0.58, -0.34, 0, 6.2, 3.4, 21, '#8C96A1', '#C49A57', 4);
-      drawLocalPipe(
-        [
-          [0.2, -0.34, 13],
-          [0.58, -0.34, 17],
-        ],
-        2.2,
-        '#9AA6B2',
-        '#CED6DE'
-      );
-
-      // Stacked finished timber planks & furniture crates on front apron
-      drawLocalBox(-0.74, 0.46, -0.22, 0.78, 0, 4, '#C78F56', '#9C683E', '#784E2D', 'wood');
-      drawLocalCrate(0.18, 0.56, 0, 0.28, 5, '#B57B4C');
-      drawLocalCrate(0.56, 0.52, 0, 0.3, 6, '#9C683E');
-
-      return Math.min(hall.topY, peakY, cycPt.y - 25 * z) - 6 * z;
     }
 
     case 'construction_materials_factory': {
@@ -717,7 +657,7 @@ export function drawProcessingOrManufacturing(d: BuildingDesignContext): number 
         ctx.lineTo(wrist.x + 1.6 * z, wrist.y + 2.2 * z);
         ctx.stroke();
 
-        if (showParticles && Math.sin(timeSec * 14 + phaseOffset) > 0.72) {
+        if (showParticles && !getRenderEffectsConfig().noFlashes && Math.sin(timeSec * 14 + phaseOffset) > 0.72) {
           ctx.fillStyle = '#FFE082';
           ctx.beginPath();
           ctx.arc(wrist.x, wrist.y + 2.2 * z, 2.2 * z, 0, Math.PI * 2);

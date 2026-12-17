@@ -215,7 +215,7 @@ const ProductionTreeEdgesSvg = React.memo<ProductionTreeEdgesSvgProps>(
         const cx2 = x2 - COL_GAP * 0.45;
 
         const isHighlighted = selectedItemId === edge.toKey || selectedItemId === edge.fromKey;
-        const strokeCol = isHighlighted ? '#f2b632' : '#6e574e';
+        const strokeCol = isHighlighted ? 'var(--color-signal)' : 'var(--color-line)';
         const midX = (x1 + x2) / 2;
         const midY = (y1 + y2) / 2;
 
@@ -244,7 +244,7 @@ const ProductionTreeEdgesSvg = React.memo<ProductionTreeEdgesSvgProps>(
               textAnchor="middle"
               fontSize="10"
               fontFamily="IBM Plex Mono, monospace"
-              fill={isHighlighted ? '#f2b632' : '#e4a124'}
+              fill={isHighlighted ? 'var(--color-signal)' : 'var(--color-signal)'}
             >
               {edge.qty}×
             </text>
@@ -285,37 +285,37 @@ const TreeNodeCard = React.memo<TreeNodeCardProps>(
           width: `${NODE_W}px`,
           height: `${NODE_H}px`,
         }}
-        className={`absolute text-left p-2.5 rounded-sm border transition-colors flex flex-col justify-between cursor-pointer ${
+        className={`absolute text-left p-2.5 rounded-lg border transition-colors flex flex-col justify-between cursor-pointer ${
           isSelected
-            ? 'bg-[#3e2d26] border-[#f2b632]'
+            ? 'bg-raised border-signal'
             : isRoot
-            ? 'bg-[#2f201a] border-[#e4a124]'
-            : 'bg-[#251b17] border-[#6e574e] hover:border-[#937a65]'
+            ? 'bg-panel border-signal'
+            : 'bg-deck border-line hover:border-dim'
         }`}
       >
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <ItemIcon itemId={node.itemId} size={22} className="shrink-0" />
             <div className="min-w-0">
-              <div className="text-xs font-semibold text-[#f6e7cb] truncate">
+              <div className="text-xs font-semibold text-ice truncate">
                 {getItemName(node.itemId, lang)}
               </div>
-              <div className="text-[10px] text-[#e4a124] truncate">
+              <div className="text-[10px] text-signal truncate">
                 {bDef ? getBuildingName(bDef.id, lang) : rawDepositLabel}
               </div>
             </div>
           </div>
-          <span className="font-mono-num text-[10px] text-[#937a65] shrink-0">
+          <span className="font-mono-num text-[10px] text-dim shrink-0">
             S{node.stage + 1}
           </span>
         </div>
 
-        <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[#6e574e]/60 font-mono-num text-[10px]">
-          <span className="text-[#9ac96b]">
+        <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-line/60 font-mono-num text-[10px]">
+          <span className="text-success">
             {outQty}× / {node.recipe ? `${node.recipe.durationSec}s` : '—'}
           </span>
-          <span className="text-[#c6b092]">{rateMin > 0 ? `${rateMin}/m` : ''}</span>
-          <span className="text-[#f6e7cb]">
+          <span className="text-mist">{rateMin > 0 ? `${rateMin}/m` : ''}</span>
+          <span className="text-ice">
             {inStockLabel}: {stock}
           </span>
         </div>
@@ -413,10 +413,10 @@ export const ProductionTreeView: React.FC<ProductionTreeViewProps> = ({ state })
   return (
     <div className="space-y-4">
       {/* Final Product Quick Selectors + Filters */}
-      <div className="bg-[#251b17] border border-[#6e574e] rounded-sm p-3.5 space-y-3">
+      <div className="bg-deck border border-line rounded-lg p-3.5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-mono-num text-[10px] uppercase tracking-wider text-[#937a65] mr-1">
+            <span className="font-mono-num text-[10px] uppercase tracking-wider text-dim mr-1">
               {t('treeFinalProducts')}:
             </span>
             {FINAL_PRODUCT_ITEMS.map((itemId) => {
@@ -426,10 +426,10 @@ export const ProductionTreeView: React.FC<ProductionTreeViewProps> = ({ state })
                   key={itemId}
                   type="button"
                   onClick={() => selectRoot(itemId)}
-                  className={`px-2.5 py-1.5 rounded-sm border text-xs flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  className={`px-2.5 py-1.5 rounded-lg border text-xs flex items-center gap-1.5 cursor-pointer transition-colors ${
                     active
-                      ? 'bg-[#3e2d26] border-[#f2b632] text-[#f2b632] font-semibold'
-                      : 'bg-[#18110e] border-[#6e574e] text-[#f6e7cb] hover:border-[#e4a124]'
+                      ? 'bg-raised border-signal text-signal font-semibold'
+                      : 'bg-base border-line text-ice hover:border-signal'
                   }`}
                 >
                   <ItemIcon itemId={itemId} size={15} />
@@ -442,13 +442,13 @@ export const ProductionTreeView: React.FC<ProductionTreeViewProps> = ({ state })
           {/* Search & Dropdown filters */}
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative w-44">
-              <Search className="w-3.5 h-3.5 text-[#937a65] absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 text-dim absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={t('treeSearchPlaceholder')}
-                className="w-full bg-[#18110e] border border-[#6e574e] rounded-sm pl-7 pr-2 py-1 text-xs text-[#f6e7cb] placeholder:text-[#937a65] focus:outline-none focus:border-[#f2b632]"
+                className="w-full bg-base border border-line rounded-lg pl-7 pr-2 py-1 text-xs text-ice placeholder:text-dim focus:outline-none focus:border-signal"
               />
             </div>
 
@@ -461,7 +461,7 @@ export const ProductionTreeView: React.FC<ProductionTreeViewProps> = ({ state })
                   selectRoot(REGION_ROOT_ITEMS[val]);
                 }
               }}
-              className="bg-[#18110e] border border-[#6e574e] rounded-sm px-2 py-1 text-xs text-[#f6e7cb] focus:outline-none focus:border-[#f2b632]"
+              className="bg-base border border-line rounded-lg px-2 py-1 text-xs text-ice focus:outline-none focus:border-signal"
             >
               <option value="all">{t('treeAllRegions')}</option>
               {EXPANSION_REGIONS.map((reg) => (
@@ -474,7 +474,7 @@ export const ProductionTreeView: React.FC<ProductionTreeViewProps> = ({ state })
             <select
               value={machineFilter}
               onChange={(e) => setMachineFilter(e.target.value)}
-              className="bg-[#18110e] border border-[#6e574e] rounded-sm px-2 py-1 text-xs text-[#f6e7cb] focus:outline-none focus:border-[#f2b632]"
+              className="bg-base border border-line rounded-lg px-2 py-1 text-xs text-ice focus:outline-none focus:border-signal"
             >
               <option value="all">{t('treeAllMachines')}</option>
               {EXPANSION_MACHINES.map((m) => (
@@ -487,7 +487,7 @@ export const ProductionTreeView: React.FC<ProductionTreeViewProps> = ({ state })
             <select
               value={rootItemId}
               onChange={(e) => selectRoot(e.target.value as ItemId)}
-              className="bg-[#18110e] border border-[#6e574e] rounded-sm px-2 py-1 text-xs text-[#e4a124] max-w-[200px] focus:outline-none focus:border-[#f2b632]"
+              className="bg-base border border-line rounded-lg px-2 py-1 text-xs text-signal max-w-[200px] focus:outline-none focus:border-signal"
             >
               {selectableItems.map((it) => (
                 <option key={it.id} value={it.id}>
@@ -502,14 +502,14 @@ export const ProductionTreeView: React.FC<ProductionTreeViewProps> = ({ state })
       {/* Main Split: Graph Canvas + Node Inspector */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
         {/* Interactive Node Graph Canvas */}
-        <div className="xl:col-span-8 bg-[#18110e] border border-[#6e574e] rounded-sm overflow-hidden flex flex-col min-h-[540px]">
-          <div className="px-3.5 py-2 bg-[#251b17] border-b border-[#6e574e] flex items-center justify-between gap-2 text-xs">
+        <div className="xl:col-span-8 bg-base border border-line rounded-lg overflow-hidden flex flex-col min-h-[540px]">
+          <div className="px-3.5 py-2 bg-deck border-b border-line flex items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2">
               <ItemIcon itemId={rootItemId} size={16} />
-              <span className="font-tech font-semibold text-[#f6e7cb]">
+              <span className="font-tech font-semibold text-ice">
                 {getItemName(rootItemId, lang)}
               </span>
-              <span className="font-mono-num text-[11px] text-[#937a65]">
+              <span className="font-mono-num text-[11px] text-dim">
                 · {graph.nodes.length} {t('treeNodesLabel')} · {graph.maxStage + 1} {t('treeStagesLabel')}
               </span>
             </div>
@@ -518,16 +518,16 @@ export const ProductionTreeView: React.FC<ProductionTreeViewProps> = ({ state })
               <button
                 type="button"
                 onClick={() => setZoom((z) => Math.max(0.45, +(z - 0.12).toFixed(2)))}
-                className="p-1 rounded-sm bg-[#18110e] hover:bg-[#3e2d26] border border-[#6e574e] text-[#c6b092] hover:text-[#f6e7cb] cursor-pointer"
+                className="p-1 rounded-lg bg-base hover:bg-raised border border-line text-mist hover:text-ice cursor-pointer"
                 title={t('zoomOutTitle')}
               >
                 <Minus className="w-3.5 h-3.5" />
               </button>
-              <span className="px-2 text-[#f6e7cb]">{Math.round(zoom * 100)}%</span>
+              <span className="px-2 text-ice">{Math.round(zoom * 100)}%</span>
               <button
                 type="button"
                 onClick={() => setZoom((z) => Math.min(1.6, +(z + 0.12).toFixed(2)))}
-                className="p-1 rounded-sm bg-[#18110e] hover:bg-[#3e2d26] border border-[#6e574e] text-[#c6b092] hover:text-[#f6e7cb] cursor-pointer"
+                className="p-1 rounded-lg bg-base hover:bg-raised border border-line text-mist hover:text-ice cursor-pointer"
                 title={t('zoomInTitle')}
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -535,7 +535,7 @@ export const ProductionTreeView: React.FC<ProductionTreeViewProps> = ({ state })
               <button
                 type="button"
                 onClick={resetView}
-                className="p-1 rounded-sm bg-[#18110e] hover:bg-[#3e2d26] border border-[#6e574e] text-[#c6b092] hover:text-[#f6e7cb] cursor-pointer ml-1"
+                className="p-1 rounded-lg bg-base hover:bg-raised border border-line text-mist hover:text-ice cursor-pointer ml-1"
                 title={t('treeResetView')}
               >
                 <RotateCcw className="w-3.5 h-3.5" />
@@ -546,7 +546,7 @@ export const ProductionTreeView: React.FC<ProductionTreeViewProps> = ({ state })
                   setZoom(0.62);
                   setPan({ x: 10, y: 10 });
                 }}
-                className="p-1 rounded-sm bg-[#18110e] hover:bg-[#3e2d26] border border-[#6e574e] text-[#c6b092] hover:text-[#f6e7cb] cursor-pointer"
+                className="p-1 rounded-lg bg-base hover:bg-raised border border-line text-mist hover:text-ice cursor-pointer"
                 title={t('treeFitView')}
               >
                 <Maximize2 className="w-3.5 h-3.5" />
@@ -625,21 +625,21 @@ export const ProductionTreeView: React.FC<ProductionTreeViewProps> = ({ state })
         </div>
 
         {/* Right Node Details & Live Balance Panel */}
-        <div className="xl:col-span-4 bg-[#2f201a] border border-[#6e574e] rounded-sm p-4 space-y-4">
+        <div className="xl:col-span-4 bg-panel border border-line rounded-lg p-4 space-y-4">
           {activeNode && (
             <>
-              <div className="flex items-start gap-3 border-b border-[#6e574e] pb-3">
-                <div className="w-10 h-10 rounded-sm bg-[#18110e] border border-[#6e574e] flex items-center justify-center shrink-0">
+              <div className="flex items-start gap-3 border-b border-line pb-3">
+                <div className="w-10 h-10 rounded-lg bg-base border border-line flex items-center justify-center shrink-0">
                   <ItemIcon itemId={activeNode.itemId} size={26} />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="font-mono-num text-[10px] uppercase tracking-wider text-[#937a65]">
+                  <div className="font-mono-num text-[10px] uppercase tracking-wider text-dim">
                     {t('chainStageCol')} {activeNode.stage + 1}
                   </div>
-                  <h3 className="font-tech text-base font-semibold text-[#f6e7cb] truncate">
+                  <h3 className="font-tech text-base font-semibold text-ice truncate">
                     {getItemName(activeNode.itemId, lang)}
                   </h3>
-                  <div className="text-xs text-[#e4a124]">
+                  <div className="text-xs text-signal">
                     {activeBuilding
                       ? getBuildingName(activeBuilding.id, lang)
                       : t('chainRawDeposit')}
@@ -649,24 +649,24 @@ export const ProductionTreeView: React.FC<ProductionTreeViewProps> = ({ state })
               </div>
 
               {/* Live Production & Stock Metrics */}
-              <div className="grid grid-cols-2 gap-2 bg-[#251b17] border border-[#6e574e] rounded-sm p-2.5 text-xs font-mono-num">
+              <div className="grid grid-cols-2 gap-2 bg-deck border border-line rounded-lg p-2.5 text-xs font-mono-num">
                 <div>
-                  <div className="text-[10px] text-[#937a65]">{t('inStock')}</div>
-                  <div className="text-[#f6e7cb] font-semibold">
+                  <div className="text-[10px] text-dim">{t('inStock')}</div>
+                  <div className="text-ice font-semibold">
                     {state.globalStock[activeNode.itemId] || 0}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-[#937a65]">{t('treeActiveMachines')}</div>
-                  <div className="text-[#f6e7cb] font-semibold">{activeBuiltCount}</div>
+                  <div className="text-[10px] text-dim">{t('treeActiveMachines')}</div>
+                  <div className="text-ice font-semibold">{activeBuiltCount}</div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-[#937a65]">{t('treeGlobalProd')}</div>
-                  <div className="text-[#9ac96b]">{prodRate.toFixed(1)}/m</div>
+                  <div className="text-[10px] text-dim">{t('treeGlobalProd')}</div>
+                  <div className="text-success">{prodRate.toFixed(1)}/m</div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-[#937a65]">{t('treeGlobalCons')}</div>
-                  <div className="text-[#e4a124]">{consRate.toFixed(1)}/m</div>
+                  <div className="text-[10px] text-dim">{t('treeGlobalCons')}</div>
+                  <div className="text-signal">{consRate.toFixed(1)}/m</div>
                 </div>
               </div>
 
@@ -679,28 +679,28 @@ export const ProductionTreeView: React.FC<ProductionTreeViewProps> = ({ state })
                   state.unlockedTechs.includes(reqTech);
                 return (
                   <div className="space-y-2">
-                    <div className="bg-[#18110e] border border-[#6e574e] rounded-sm p-2.5 text-[11px] font-mono-num flex flex-wrap items-center justify-between gap-2 text-[#c6b092]">
+                    <div className="bg-base border border-line rounded-lg p-2.5 text-[11px] font-mono-num flex flex-wrap items-center justify-between gap-2 text-mist">
                       <span>
                         {t('treeCycleTime')}:{' '}
-                        <span className="text-[#f6e7cb]">{activeRecipe.durationSec}s</span>
+                        <span className="text-ice">{activeRecipe.durationSec}s</span>
                       </span>
                       <span>
                         {t('power')}:{' '}
-                        <span className="text-[#e4a124]">{activeBuilding.powerDemandMW} MW</span>
+                        <span className="text-signal">{activeBuilding.powerDemandMW} MW</span>
                       </span>
                       <span>
                         Lv5:{' '}
-                        <span className="text-[#9ac96b]">
+                        <span className="text-success">
                           {getMachineSpeedMultiplier(activeBuilding, 5)}×
                         </span>
                       </span>
                     </div>
                     {reqTech && (
                       <div
-                        className={`px-2.5 py-1.5 rounded-sm border text-[11px] flex items-center justify-between gap-2 ${
+                        className={`px-2.5 py-1.5 rounded-lg border text-[11px] flex items-center justify-between gap-2 ${
                           techUnlocked
-                            ? 'bg-[#251b17] border-[#9ac96b]/60 text-[#9ac96b]'
-                            : 'bg-[#251b17] border-[#e4a124]/60 text-[#e4a124]'
+                            ? 'bg-deck border-success/60 text-success'
+                            : 'bg-deck border-signal/60 text-signal'
                         }`}
                       >
                         <span className="flex items-center gap-1.5 truncate">
@@ -724,9 +724,9 @@ export const ProductionTreeView: React.FC<ProductionTreeViewProps> = ({ state })
 
               {/* Required Inputs with live stock deficit indicators */}
               <div className="space-y-2">
-                <div className="text-xs font-medium text-[#c6b092]">{t('inputsLabel')}</div>
+                <div className="text-xs font-medium text-mist">{t('inputsLabel')}</div>
                 {activeNode.inputs.length === 0 ? (
-                  <div className="text-xs text-[#937a65] bg-[#251b17] border border-[#6e574e] rounded-sm p-2.5">
+                  <div className="text-xs text-dim bg-deck border border-line rounded-lg p-2.5">
                     {t('chainRawDeposit')}
                   </div>
                 ) : (
@@ -739,21 +739,21 @@ export const ProductionTreeView: React.FC<ProductionTreeViewProps> = ({ state })
                           key={inp.itemId}
                           type="button"
                           onClick={() => setSelectedItemId(inp.itemId)}
-                          className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-sm border text-xs cursor-pointer transition-colors ${
+                          className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border text-xs cursor-pointer transition-colors ${
                             missing
-                              ? 'bg-[#251b17] border-[#e4a124]/60 hover:border-[#f2b632]'
-                              : 'bg-[#251b17] border-[#6e574e] hover:border-[#f2b632]'
+                              ? 'bg-deck border-signal/60 hover:border-signal'
+                              : 'bg-deck border-line hover:border-signal'
                           }`}
                         >
                           <div className="flex items-center gap-2 min-w-0">
                             <ItemIcon itemId={inp.itemId} size={18} />
-                            <span className="text-[#f6e7cb] truncate">
+                            <span className="text-ice truncate">
                               {inp.qty}× {getItemName(inp.itemId, lang)}
                             </span>
                           </div>
                           <div className="flex items-center gap-1.5 font-mono-num text-[11px] shrink-0">
-                            {missing && <AlertTriangle className="w-3 h-3 text-[#f2b632]" />}
-                            <span className={missing ? 'text-[#e4a124]' : 'text-[#9ac96b]'}>
+                            {missing && <AlertTriangle className="w-3 h-3 text-signal" />}
+                            <span className={missing ? 'text-signal' : 'text-success'}>
                               {have}/{inp.qty}
                             </span>
                           </div>
@@ -766,20 +766,20 @@ export const ProductionTreeView: React.FC<ProductionTreeViewProps> = ({ state })
 
               {/* Outputs (including byproducts) */}
               <div className="space-y-2">
-                <div className="text-xs font-medium text-[#c6b092]">{t('outputsLabel')}</div>
+                <div className="text-xs font-medium text-mist">{t('outputsLabel')}</div>
                 <div className="space-y-1.5">
                   {activeNode.outputs.map((out) => (
                     <div
                       key={out.itemId}
-                      className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-sm bg-[#251b17] border border-[#6e574e] text-xs"
+                      className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-deck border border-line text-xs"
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <ItemIcon itemId={out.itemId} size={18} />
-                        <span className="text-[#f6e7cb] truncate">
+                        <span className="text-ice truncate">
                           {out.qty}× {getItemName(out.itemId, lang)}
                         </span>
                       </div>
-                      <span className="font-mono-num text-[11px] text-[#e4a124]">
+                      <span className="font-mono-num text-[11px] text-signal">
                         ${(state.market[out.itemId]?.currentPrice || ITEMS[out.itemId]?.basePrice || 0).toLocaleString()}
                       </span>
                     </div>
@@ -788,10 +788,10 @@ export const ProductionTreeView: React.FC<ProductionTreeViewProps> = ({ state })
               </div>
 
               {/* Downstream Recipes */}
-              <div className="space-y-2 border-t border-[#6e574e] pt-3">
-                <div className="text-xs font-medium text-[#c6b092]">{t('chainUsedInTitle')}</div>
+              <div className="space-y-2 border-t border-line pt-3">
+                <div className="text-xs font-medium text-mist">{t('chainUsedInTitle')}</div>
                 {downstreamUsage.length === 0 ? (
-                  <p className="text-xs text-[#937a65]">{t('chainNotUsedFurther')}</p>
+                  <p className="text-xs text-dim">{t('chainNotUsedFurther')}</p>
                 ) : (
                   <div className="space-y-1.5 max-h-40 overflow-y-auto">
                     {downstreamUsage.map((rec) => {
@@ -802,15 +802,15 @@ export const ProductionTreeView: React.FC<ProductionTreeViewProps> = ({ state })
                           key={rec.id}
                           type="button"
                           onClick={() => selectRoot(outId)}
-                          className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-sm bg-[#251b17] border border-[#6e574e] hover:border-[#f2b632] text-xs cursor-pointer"
+                          className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-deck border border-line hover:border-signal text-xs cursor-pointer"
                         >
                           <div className="flex items-center gap-2 min-w-0">
                             <ItemIcon itemId={outId} size={16} />
-                            <span className="text-[#f6e7cb] truncate">
+                            <span className="text-ice truncate">
                               {getItemName(outId, lang)}
                             </span>
                           </div>
-                          <ArrowRight className="w-3.5 h-3.5 text-[#937a65] shrink-0" />
+                          <ArrowRight className="w-3.5 h-3.5 text-dim shrink-0" />
                         </button>
                       );
                     })}

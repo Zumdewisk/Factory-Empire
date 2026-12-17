@@ -46,35 +46,35 @@ export const JobPrioritiesView: React.FC<JobPrioritiesViewProps> = ({
   };
 
   return (
-    <div className="h-full w-full overflow-y-auto bg-[#18110e] p-5 md:p-6">
+    <div className="h-full w-full overflow-y-auto bg-base p-5 md:p-6">
       <div className="max-w-5xl mx-auto space-y-5">
-        <div className="border-b border-[#6e574e] pb-4">
-          <div className="font-mono-num text-[11px] uppercase tracking-wider text-[#937a65]">
+        <div className="border-b border-line pb-4">
+          <div className="font-mono-num text-[11px] uppercase tracking-wider text-dim">
             {t('missKicker')}
           </div>
-          <h1 className="font-stencil text-xl font-bold tracking-wider uppercase text-[#f2b632] mt-0.5">
+          <h1 className="font-stencil text-xl font-bold tracking-wider uppercase text-signal mt-0.5">
             {t('jobPriorityTitle')}
           </h1>
         </div>
 
-        <section className="bg-[#2f201a] border border-[#6e574e] rounded-sm p-4 space-y-3">
+        <section className="bg-panel border border-line rounded-lg p-4 space-y-3">
           <div className="flex items-start gap-2.5">
-            <BriefcaseBusiness className="w-4 h-4 mt-0.5 text-[#f2b632]" />
-            <p className="text-xs text-[#c6b092]">{t('jobPriorityDescription')}</p>
+            <BriefcaseBusiness className="w-4 h-4 mt-0.5 text-signal" />
+            <p className="text-xs text-mist">{t('jobPriorityDescription')}</p>
           </div>
           {jobOrder.length > 0 ? (
-            <div className="divide-y divide-[#6e574e]/60 border-y border-[#6e574e]">
+            <div className="divide-y divide-line/60 border-y border-line">
               {jobOrder.map((defId, index) => {
                 const counts = jobCounts.get(defId)!;
                 const name =
                   defId === COURIER_JOB_ID ? t('courierJobName') : getBuildingName(defId, lang);
                 return (
                   <div key={defId} className="flex items-center gap-3 py-2.5">
-                    <span className="w-6 text-center font-mono-num text-xs text-[#937a65]">
+                    <span className="w-6 text-center font-mono-num text-xs text-dim">
                       {index + 1}
                     </span>
-                    <span className="min-w-0 flex-1 text-sm text-[#f6e7cb]">{name}</span>
-                    <span className="min-w-[4rem] text-right font-mono-num text-sm text-[#e4a124]">
+                    <span className="min-w-0 flex-1 text-sm text-ice">{name}</span>
+                    <span className="min-w-[4rem] text-right font-mono-num text-sm text-signal">
                       {counts.assigned}/{counts.required}
                     </span>
                     <div className="flex gap-1">
@@ -84,7 +84,7 @@ export const JobPrioritiesView: React.FC<JobPrioritiesViewProps> = ({
                         title={t('moveJobUp')}
                         disabled={index === 0}
                         onClick={() => moveJob(index, -1)}
-                        className="p-1 rounded-sm border border-[#6e574e] bg-[#251b17] text-[#c6b092] hover:bg-[#3e2d26] hover:text-[#f2b632] hover:border-[#f2b632] disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                        className="p-1 rounded-lg border border-line bg-deck text-mist hover:bg-raised hover:text-signal hover:border-signal disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer transition-colors"
                       >
                         <ArrowUp className="w-3.5 h-3.5" />
                       </button>
@@ -94,7 +94,7 @@ export const JobPrioritiesView: React.FC<JobPrioritiesViewProps> = ({
                         title={t('moveJobDown')}
                         disabled={index === jobOrder.length - 1}
                         onClick={() => moveJob(index, 1)}
-                        className="p-1 rounded-sm border border-[#6e574e] bg-[#251b17] text-[#c6b092] hover:bg-[#3e2d26] hover:text-[#f2b632] hover:border-[#f2b632] disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                        className="p-1 rounded-lg border border-line bg-deck text-mist hover:bg-raised hover:text-signal hover:border-signal disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer transition-colors"
                       >
                         <ArrowDown className="w-3.5 h-3.5" />
                       </button>
@@ -104,7 +104,7 @@ export const JobPrioritiesView: React.FC<JobPrioritiesViewProps> = ({
               })}
             </div>
           ) : (
-            <p className="border-y border-[#6e574e] py-3 text-xs text-[#937a65]">
+            <p className="border-y border-line py-3 text-xs text-dim">
               {t('noPrioritizableJobs')}
             </p>
           )}

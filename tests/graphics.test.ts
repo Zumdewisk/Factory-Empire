@@ -1,0 +1,150 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { advanceCamera, focusCamera, stopCamera, zoomCamera } from '../src/engine/cameraMotion';
+import { sampleMotion, markConstruction } from '../src/engine/visualMotion';
+import { insertItemIntoBuilding, stepBeltsMotion } from '../src/engine/logistics';
+import { placeBuilding, validatePlacement } from '../src/engine/placement';
+import { createNewGameState } from '../src/engine/simulation';
+import { placementMessage } from '../src/i18n/placementMessage';
+import type { CameraState, Direction } from '../src/types/game';
+
+function sandbox() {
+  return createNewGameState({
+    mode: 'sandbox',
+    mapSize: 'small',
+    seed: 'IRONVALLEY',
+    difficulty: 'balanced',
+    abundance: 'standard',
+    startingMoney: 30000,
+    initialSpeed: 1,
+    startingEra: 1,
+    enableTutorial: false,
+    sandboxOptions: {
+      instantBuild: true,
+      unlockAllTech: true,
+      unlimitedMoney: false,
+      unlimitedStorage: false,
+    },
+  });
+}
+
+function camera(rotation: Direction = 0): CameraState {
+  return { x: 38, y: 36, zoom: 1, rotation };
+}
+
+test('zoom keeps the pointer over the same ground point at every rotation', () => {
+  const expected = [
+    [4, 2],
+    [2, -4],
+    [-4, -2],
+    [-2, 4],
+  ];
+  for (const r of [0, 1, 2, 3] as const) {
+    const c = camera(r);
+    const [dx, dy] = expected[r];
+    zoomCamera(c, 2, 64, 96);
+    for (let i = 0; i < 60; i++) {
+      advanceCamera(c, 1 / 60, 96, 96);
+      assert.ok(Math.abs(c.x + dx / c.zoom - 38 - dx) < 1e-8);
+      assert.ok(Math.abs(c.y + dy / c.zoom - 36 - dy) < 1e-8);
+    }
+    assert.equal(c.zoom, 2);
+    assert.equal(advanceCamera(c, 0.01, 96, 96), false);
+  }
+});
+
+test('focus clamps to the map, respects reduced motion and can be interrupted', () => {
+  const c = camera();
+  focusCamera(c, -5, 150);
+  advanceCamera(c, 1 / 60, 96, 96, true);
+  assert.deepEqual(c, { x: 0, y: 95, zoom: 1.35, rotation: 0 });
+  zoomCamera(c, 10);
+  advanceCamera(c, 1 / 60, 96, 96);
+  assert.ok(c.zoom > 1.35 && c.zoom < 2.2);
+  stopCamera(c);
+  assert.equal(advanceCamera(c, 1, 96, 96), false);
+  zoomCamera(c, 0.01);
+  advanceCamera(c, 1 / 60, 96, 96, true);
+  assert.equal(c.zoom, 0.4);
+});
+
+test('the production clock advances across wrap, pauses and stalls without changing the save', () => {
+  const b = sandbox().buildings.b_1;
+  b.status = 'running';
+  b.recipeId = 'test';
+  b.craftProgress = 0.94;
+  const start = sampleMotion(b, 0, 20).machineTime;
+  b.craftProgress = 0.06;
+  b.producedTotal++;
+  const snapshot = structuredClone(b);
+  const mid = sampleMotion(b, 0.1, 20.1);
+  assert.ok(mid.phase < 0.001 || mid.phase > 0.999);
+  assert.equal(mid.produced, 0.1);
+  const paused = { ...mid };
+  assert.deepEqual(sampleMotion(b, 0.1, 34), paused);
+  const t = sampleMotion(b, 0.2, 34.1).machineTime;
+  assert.ok(Math.abs(t - start - 0.48) < 1e-8);
+  assert.deepEqual(b, snapshot);
+  b.status = 'missing_input';
+  assert.equal(sampleMotion(b, 0.6, 34.5).machineTime, t);
+  assert.equal(sampleMotion(b, 0.9, 34.8).machineTime, t);
+});
+
+test('consecutive craft ticks advance at high speed, assembly effects are per instance', () => {
+  const b = sandbox().buildings.b_1;
+  b.status = 'running';
+  b.recipeId = 'test';
+  sampleMotion(b, 0, 0);
+  for (let i = 1; i <= 5; i++) {
+    b.craftProgress = 0.1 * i;
+    assert.ok(Math.abs(sampleMotion(b, 0.32 * i, i).phase - b.craftProgress) < 1e-8);
+  }
+  b.level++;
+  assert.equal(sampleMotion(b, 1.6, 6).upgrade, 6);
+  assert.equal(sampleMotion(b, 1.6, 7).upgrade, 6);
+  const loaded = structuredClone(b);
+  assert.equal(sampleMotion(loaded, 1.6, 8).upgrade, -Infinity);
+  markConstruction(loaded, 1.6, 9);
+  assert.equal(sampleMotion(loaded, 1.6, 9.1).upgrade, 9);
+  b.level--;
+  assert.equal(sampleMotion(b, 1.6, 10).upgrade, -Infinity);
+});
+
+test('an isolated belt carries real cargo, blocks and feeds a new neighbour', () => {
+  const s = sandbox();
+  const tile = s.tiles.find(
+    ({ x, y }) =>
+      x > 39 &&
+      x < 54 &&
+      y > 39 &&
+      y < 54 &&
+      [0, 1, 2].every((dx) => validatePlacement(s, 'conveyor_belt', x + dx, y, 1).valid)
+  );
+  assert.ok(tile);
+  const { x, y } = tile;
+  const belt = placeBuilding(s, 'conveyor_belt', x, y, 1).building;
+  assert.ok(belt);
+  assert.ok(insertItemIntoBuilding(belt, 'copper_ore', 0));
+  const before = belt.beltItems[0].progress;
+  stepBeltsMotion(s, 0.05, 1);
+  assert.equal(belt.status, 'running');
+  assert.ok(belt.beltItems[0].progress > before);
+  for (let i = 2; i < 30; i++) stepBeltsMotion(s, 0.05, i);
+  assert.equal(belt.status, 'blocked');
+  const next = placeBuilding(s, 'conveyor_belt', x + 1, y, 1).building;
+  assert.ok(next);
+  stepBeltsMotion(s, 0.05, 30);
+  assert.equal(next.beltItems[0].itemId, 'copper_ore');
+  assert.equal(belt.beltItems.length, 0);
+});
+
+test('placement messages preserve validation details in Swedish and English', () => {
+  const reason = 'Insufficient funds: need $90, have $10';
+  assert.equal(placementMessage(reason, 'en'), reason);
+  assert.equal(placementMessage(reason, 'sv'), 'Kostar $90. Du har $10');
+  assert.equal(
+    placementMessage('Must be placed on iron or copper deposit', 'sv'),
+    'Kräver järnmalm eller kopparmalm'
+  );
+  assert.equal(placementMessage('Requires technology: example research', 'sv'), 'Kräver example_research');
+});

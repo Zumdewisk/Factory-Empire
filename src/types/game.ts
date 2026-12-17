@@ -608,7 +608,7 @@ export type ControlAction =
 
 export type KeyBindings = Record<ControlAction, string>;
 
-export type GraphicsQuality = 'ultra_low' | 'performance' | 'balanced' | 'high';
+export type GraphicsQuality = 'ultra_low' | 'performance' | 'balanced' | 'high' | 'ultra';
 export type ResolutionScaleOption = 'auto' | 0.65 | 0.8 | 1.0 | 1.5;
 
 export interface GameSettings {
@@ -620,6 +620,9 @@ export interface GameSettings {
   uiVolume: number;
   muted: boolean;
   uiScale: number; // 0.85 .. 1.15
+  reducedMotion?: boolean;
+  fewerParticles?: boolean;
+  noFlashes?: boolean;
   graphicsQuality?: GraphicsQuality;
   resolutionScale?: ResolutionScaleOption;
   showShadows?: boolean;

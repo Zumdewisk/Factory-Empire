@@ -19,21 +19,21 @@ export const PWAInstallModal: React.FC<PWAInstallModalProps> = ({
   const { lang, t } = useI18n();
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#18110e]/85 backdrop-blur-[2px] flex items-center justify-center p-4 select-none">
-      <div className="relative w-full max-w-lg border-4 border-[#1b1412] bg-[#2f201a] text-[#f6e7cb] shadow-2xl flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-50 bg-base/85 backdrop-blur-[2px] flex items-center justify-center p-4 select-none">
+      <div className="relative w-full max-w-lg border-4 border-base bg-panel text-ice shadow-2xl flex flex-col overflow-hidden">
         {/* Metal crossbar header */}
-        <div className="h-11 menu-rail-metal border-b-4 border-[#1a1311] px-4 flex items-center justify-between">
+        <div className="h-11 menu-rail-metal border-b-4 border-base px-4 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <span className="w-3 h-3 rounded-full bg-[#3a2c26] border border-[#68544c] flex items-center justify-center">
-              <span className="w-1.5 h-[1.5px] bg-[#140e0c] rotate-45 block" />
+            <span className="w-3 h-3 rounded-full bg-raised border border-line flex items-center justify-center">
+              <span className="w-1.5 h-[1.5px] bg-base rotate-45 block" />
             </span>
-            <span className="font-stencil font-bold tracking-widest text-sm text-[#f0ba3e] uppercase">
+            <span className="font-stencil font-bold tracking-widest text-sm text-signal uppercase">
               {lang === 'sv' ? 'INSTALLERA FACTORY EMPIRE' : 'INSTALL FACTORY EMPIRE'}
             </span>
           </div>
           <button
             onClick={onClose}
-            className="w-7 h-7 flex items-center justify-center bg-[#34241e] hover:bg-[#4a342c] border border-[#68544c] text-[#f0ba3e] cursor-pointer"
+            className="w-7 h-7 flex items-center justify-center bg-deck hover:bg-raised border border-line text-signal cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -41,17 +41,17 @@ export const PWAInstallModal: React.FC<PWAInstallModalProps> = ({
 
         {/* Content */}
         <div className="p-5 space-y-4">
-          <div className="flex items-center gap-4 bg-[#18110f] border border-[#3c2a23] p-3.5">
+          <div className="flex items-center gap-4 bg-base border border-deck p-3.5">
             <img
               src="/pwa-192x192.png"
               alt="Factory Empire"
-              className="w-14 h-14 rounded-md border border-[#eaa828]/50 shadow-md shrink-0"
+              className="w-14 h-14 rounded-md border border-signal/50 shadow-md shrink-0"
             />
             <div className="min-w-0">
-              <h3 className="font-stencil font-bold text-base text-[#f0ba3e] uppercase tracking-wide">
+              <h3 className="font-stencil font-bold text-base text-signal uppercase tracking-wide">
                 Factory Empire PWA
               </h3>
-              <p className="text-xs text-[#c6b092] mt-0.5 leading-relaxed">
+              <p className="text-xs text-mist mt-0.5 leading-relaxed">
                 {lang === 'sv'
                   ? 'Fristående skrivbordsapp för Windows, ChromeOS & webbläsare med offline-cache och blixtsnabb uppstart.'
                   : 'Standalone desktop application for Windows, ChromeOS & modern browsers with offline caching and instant launch.'}
@@ -66,40 +66,40 @@ export const PWAInstallModal: React.FC<PWAInstallModalProps> = ({
                 onPromptInstall();
                 onClose();
               }}
-              className="w-full py-3 px-4 bg-[#eaa828] hover:bg-[#f0ba3e] text-[#1a120c] font-stencil font-bold tracking-wider uppercase border-2 border-[#b57a14] flex items-center justify-center gap-2.5 transition-transform active:translate-y-[1px] cursor-pointer"
+              className="w-full py-3 px-4 bg-signal hover:bg-signal text-ink font-stencil font-bold tracking-wider uppercase border-2 border-sun flex items-center justify-center gap-2.5 transition-transform active:translate-y-[1px] cursor-pointer"
             >
-              <Download className="w-5 h-5 text-[#1a120c]" />
+              <Download className="w-5 h-5 text-ink" />
               <span>{lang === 'sv' ? 'Installera Nu (Ett Klick)' : 'Install Now (One Click)'}</span>
             </button>
           )}
 
           {/* Platform specific instructions */}
-          <div className="bg-[#18110f] border border-[#3c2a23] p-4 space-y-3 text-xs">
-            <div className="font-mono-num uppercase tracking-wider text-[11px] text-[#e8c67a] flex items-center gap-2">
+          <div className="bg-base border border-deck p-4 space-y-3 text-xs">
+            <div className="font-mono-num uppercase tracking-wider text-[11px] text-sun flex items-center gap-2">
               {platform === 'chromeos' ? (
                 <>
-                  <Laptop className="w-4 h-4 text-[#eaa828]" />
+                  <Laptop className="w-4 h-4 text-signal" />
                   <span>Chromebook / ChromeOS</span>
                 </>
               ) : platform === 'windows' ? (
                 <>
-                  <Monitor className="w-4 h-4 text-[#eaa828]" />
+                  <Monitor className="w-4 h-4 text-signal" />
                   <span>Windows 10 / Windows 11</span>
                 </>
               ) : platform === 'ios' ? (
                 <>
-                  <Smartphone className="w-4 h-4 text-[#eaa828]" />
+                  <Smartphone className="w-4 h-4 text-signal" />
                   <span>Apple iOS (Safari)</span>
                 </>
               ) : (
                 <>
-                  <Monitor className="w-4 h-4 text-[#eaa828]" />
+                  <Monitor className="w-4 h-4 text-signal" />
                   <span>Google Chrome / Microsoft Edge</span>
                 </>
               )}
             </div>
 
-            <ol className="list-decimal list-inside space-y-2 text-[#c6b6ad] leading-relaxed">
+            <ol className="list-decimal list-inside space-y-2 text-mist leading-relaxed">
               {platform === 'windows' && (
                 <>
                   <li>
@@ -183,7 +183,7 @@ export const PWAInstallModal: React.FC<PWAInstallModalProps> = ({
           </div>
 
           <div className="flex items-center justify-between pt-1">
-            <div className="flex items-center gap-2 text-[11px] text-[#9ac96b]">
+            <div className="flex items-center gap-2 text-[11px] text-success">
               <CheckCircle className="w-3.5 h-3.5 shrink-0" />
               <span>
                 {lang === 'sv'
@@ -193,7 +193,7 @@ export const PWAInstallModal: React.FC<PWAInstallModalProps> = ({
             </div>
             <button
               onClick={onClose}
-              className="px-4 py-1.5 bg-[#3a2d28] hover:bg-[#4e3d36] border border-[#6e574e] text-xs font-mono-num uppercase tracking-wider text-[#f0ba3e] cursor-pointer"
+              className="px-4 py-1.5 bg-panel hover:bg-hovered border border-line text-xs font-mono-num uppercase tracking-wider text-signal cursor-pointer"
             >
               {lang === 'sv' ? 'Stäng' : 'Close'}
             </button>

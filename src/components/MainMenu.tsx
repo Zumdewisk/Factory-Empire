@@ -1,3 +1,4 @@
+import { Emblem, Wordmark } from './Identity';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ArrowLeft,
@@ -67,70 +68,27 @@ const RANDOM_SEEDS = [
   'FOUNDRYBAY',
 ];
 
-const RivetBolt: React.FC = () => (
-  <span className="w-3.5 h-3.5 rounded-full bg-[#2b211e] border border-[#68544c] flex items-center justify-center shrink-0">
-    <span className="w-2 h-[1.5px] bg-[#140e0c] rotate-45 block" />
-  </span>
-);
-
-interface BrassPlateButtonProps {
+interface MenuActionProps {
   label: string;
   sublabel?: string;
-  chamfer?: 'left' | 'right';
-  variant?: 'brass' | 'iron';
   disabled?: boolean;
   onClick: () => void;
   icon?: React.ReactNode;
 }
 
-const BrassPlateButton: React.FC<BrassPlateButtonProps> = ({
+const MenuAction: React.FC<MenuActionProps> = ({
   label,
   sublabel,
-  chamfer = 'left',
-  variant = 'brass',
-  disabled,
-  onClick,
-  icon,
-}) => {
-  const clip = chamfer === 'left' ? 'plate-chamfer-left' : 'plate-chamfer-right';
-  const surface = variant === 'brass' ? 'plate-brass-surface' : 'plate-iron-surface';
-  const textColor = variant === 'brass' ? 'text-[#472c12]' : 'text-[#e8c67a]';
-
-  return (
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={onClick}
-      className={`group relative w-full p-[4px] bg-[#211815] border-2 border-[#6e574e] ${clip} transition-transform active:translate-y-[1px] disabled:opacity-50 cursor-pointer`}
-    >
-      <div
-        className={`relative w-full py-3.5 px-6 ${clip} ${surface} border-t-2 border-white/35 border-b-2 border-black/35 flex items-center justify-center gap-3`}
-      >
-        {/* Subtle riveted corner dots */}
-        <span className="w-1.5 h-1.5 rounded-full bg-[#5c3a1a]/60 absolute top-2 left-4" />
-        <span className="w-1.5 h-1.5 rounded-full bg-[#5c3a1a]/60 absolute bottom-2 right-4" />
-
-        {icon && <span className={`${textColor} shrink-0`}>{icon}</span>}
-        <div className="text-center leading-none">
-          <div
-            className={`font-stencil font-bold text-2xl sm:text-[26px] tracking-wider uppercase ${textColor}`}
-          >
-            {label}
-          </div>
-          {sublabel && (
-            <div
-              className={`font-mono-num text-[10px] uppercase tracking-wider mt-1 ${
-                variant === 'brass' ? 'text-[#5b3818]/90' : 'text-[#c6b092]'
-              }`}
-            >
-              {sublabel}
-            </div>
-          )}
-        </div>
-      </div>
-    </button>
-  );
-};
+  disabled, onClick, icon,
+}) => (
+  <button type="button" disabled={disabled} onClick={onClick} className="menu-action">
+    {icon}
+    <span>{label}{sublabel && <small>{sublabel}</small>}</span>
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" width="18" aria-hidden="true">
+      <path d="m7 5 5 5-5 5" strokeWidth="2"/>
+    </svg>
+  </button>
+);
 
 export const MainMenu: React.FC<MainMenuProps> = ({
   onStartNewGame,
@@ -293,21 +251,10 @@ export const MainMenu: React.FC<MainMenuProps> = ({
     user?.displayName || user?.email?.split('@')[0] || 'Industrialist';
 
   return (
-    <div className="h-screen w-screen bg-[#18110e] text-[#f6e7cb] flex items-center justify-center p-2 sm:p-5 overflow-y-auto">
-      {/* Heavy Industrial Cabinet Container */}
-      <div
-        className={`relative w-full ${
-          view === 'hub' ? 'max-w-2xl' : 'max-w-5xl'
-        } border-4 border-[#1b1412] bg-[#2f201a] flex flex-col overflow-hidden`}
-      >
-        {/* Top Heavy Iron Crossbar */}
-        <div className="h-11 menu-rail-metal border-b-4 border-[#1b1412] px-4 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <RivetBolt />
-            <span className="font-stencil font-bold tracking-widest text-sm sm:text-base text-[#f2b632] uppercase truncate">
-              FACTORY EMPIRE
-            </span>
-          </div>
+    <div className={`valley-screen ${view === 'hub' ? 'hub' : 'setup'}`}>
+      <section className="menu-frame">
+        <header className="menu-header">
+          {view === 'hub' ? <Wordmark/> : <div className="flex items-center gap-2 font-stencil text-signal"><Emblem/> FACTORY EMPIRE</div>}
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -317,44 +264,32 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               }}
               title={t('whatsNewVersionTip')}
               aria-label={`${t('whatsNewTitle')} v${CURRENT_GAME_VERSION}`}
-              className="px-2 py-0.5 bg-[#1b1412] hover:bg-[#3e2d26] border border-[#6e574e] hover:border-[#f2b632] font-mono-num text-[11px] text-[#e4a124] hover:text-[#f2b632] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-2 py-0.5 bg-base hover:bg-raised border border-line hover:border-signal font-mono-num text-[11px] text-signal hover:text-signal transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               v{CURRENT_GAME_VERSION}
             </button>
-            <span className="font-mono-num text-[11px] text-[#c6b092] truncate hidden sm:inline">
+            <span className="font-mono-num text-[11px] text-mist truncate hidden sm:inline">
               {displayName}
             </span>
-            <RivetBolt />
           </div>
-        </div>
-
-        {/* Middle Frame: Left Chain Rail + Center Steel Slatted Wall + Right Chain Rail */}
-        <div className="flex flex-1 min-h-[460px]">
-          {/* Left Riveted Iron Rail with Chain Shaft */}
-          <div className="hidden sm:flex w-10 menu-rail-metal border-r-4 border-[#1a1311] flex-col items-center justify-between py-3 shrink-0">
-            <RivetBolt />
-            <div className="w-5 flex-1 my-3 border-2 border-[#1a1311] menu-chain-shaft" />
-            <RivetBolt />
-          </div>
-
-          {/* Center Horizontal Slatted Steel / Rust Panel */}
-          <div className="flex-1 menu-steel-wall p-5 sm:p-8 flex flex-col justify-center">
+        </header>
+        <div className="menu-body">
             {/* Unverified Email / Alerts */}
             {user && !user.emailVerified && (
-              <div className="mb-4 p-2.5 bg-[#1b1412] border-2 border-[#e4a124] text-xs text-[#f6e7cb] flex flex-wrap items-center justify-between gap-2">
+              <div className="mb-4 p-2.5 bg-base border-2 border-signal text-xs text-ice flex flex-wrap items-center justify-between gap-2">
                 <span>{t('verifyEmailBanner')}</span>
                 <div className="flex items-center gap-1.5">
                   <button
                     onClick={resendVerificationEmail}
                     disabled={isBusy}
-                    className="px-2.5 py-1 bg-[#3e2d26] hover:bg-[#4e3d36] border border-[#6e574e] text-[#f6e7cb] text-[11px] cursor-pointer"
+                    className="px-2.5 py-1 bg-raised hover:bg-hovered border border-line text-ice text-[11px] cursor-pointer"
                   >
                     {t('resend')}
                   </button>
                   <button
                     onClick={refreshAuthUser}
                     disabled={isBusy}
-                    className="px-2.5 py-1 bg-[#eaa828] text-[#24160b] font-bold text-[11px] cursor-pointer"
+                    className="px-2.5 py-1 bg-signal text-ink font-bold text-[11px] cursor-pointer"
                   >
                     {t('refresh')}
                   </button>
@@ -364,49 +299,45 @@ export const MainMenu: React.FC<MainMenuProps> = ({
 
             {(authNotice || authError || loadError) && (
               <div
-                className={`mb-4 p-2.5 border-2 text-xs flex items-center gap-2 bg-[#1b1412] ${
+                className={`mb-4 p-2.5 border-2 text-xs flex items-center gap-2 bg-base ${
                   authError || loadError
-                    ? 'border-[#d9624d] text-[#f6e7cb]'
-                    : 'border-[#9ac96b] text-[#f6e7cb]'
+                    ? 'border-failure text-ice'
+                    : 'border-success text-ice'
                 }`}
               >
-                {(authError || loadError) && <ShieldAlert className="w-4 h-4 text-[#d9624d]" />}
+                {(authError || loadError) && <ShieldAlert className="w-4 h-4 text-failure" />}
                 <span>{authError || loadError || authNotice}</span>
               </div>
             )}
 
-            {/* HUB MENU: Exact user choices in chunky chamfered brass metal plates */}
+
             {view === 'hub' && (
-              <div className="max-w-md w-full mx-auto space-y-3.5">
+              <div className="menu-actions">
                 {hasActiveSession && onResumeSession && (
-                  <BrassPlateButton
+                  <MenuAction
                     label={t('resumeGame')}
                     sublabel={t('returnActiveSector')}
-                    chamfer="right"
                     onClick={onResumeSession}
                     icon={<Play className="w-5 h-5" />}
                   />
                 )}
 
                 {!hasActiveSession && latestSave && (
-                  <BrassPlateButton
+                  <MenuAction
                     label={t('continueGame')}
                     sublabel={`${latestSave.name} · ${t('eraPrefix')} ${latestSave.era} · Pop ${latestSave.population}`}
-                    chamfer="right"
-                    variant="iron"
                     onClick={handleContinueLatest}
                     icon={<Play className="w-5 h-5" />}
                   />
                 )}
 
-                <BrassPlateButton
+                <MenuAction
                   label={t('newGame')}
-                  chamfer="left"
                   onClick={() => setView('new')}
                   icon={<PlusCircle className="w-5 h-5" />}
                 />
 
-                <BrassPlateButton
+                <MenuAction
                   label={t('loadGame')}
                   sublabel={
                     saves.length > 0
@@ -415,7 +346,6 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                         }`
                       : undefined
                   }
-                  chamfer="right"
                   onClick={() => {
                     setPendingDeleteId(null);
                     setLoadError(null);
@@ -425,19 +355,16 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   icon={<FolderOpen className="w-5 h-5" />}
                 />
 
-                <BrassPlateButton
+                <MenuAction
                   label={t('settings')}
-                  chamfer="left"
                   onClick={onOpenSettings}
                   icon={<Settings className="w-5 h-5" />}
                 />
 
                 {!isInstalled && (
-                  <BrassPlateButton
+                  <MenuAction
                     label={t('installApp')}
                     sublabel={t('installAppDesc')}
-                    chamfer="right"
-                    variant="iron"
                     onClick={() => {
                       if (canPrompt) {
                         void promptInstall();
@@ -445,13 +372,12 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                         setShowInstallGuide(true);
                       }
                     }}
-                    icon={<Download className="w-5 h-5 text-[#eaa828]" />}
+                    icon={<Download className="w-5 h-5 text-signal" />}
                   />
                 )}
 
-                <BrassPlateButton
+                <MenuAction
                   label={t('logOut')}
-                  chamfer={isInstalled ? 'right' : 'left'}
                   onClick={onLogout}
                   disabled={isBusy}
                   icon={<LogOut className="w-5 h-5" />}
@@ -462,16 +388,16 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             {/* NEW GAME CONFIGURATION */}
             {view === 'new' && (
               <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#1b1412] pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-base pb-3">
                   <button
                     onClick={() => setView('hub')}
-                    className="flex items-center gap-2 px-3 py-1.5 bg-[#3a2d28] hover:bg-[#4e3d36] border-2 border-[#6e574e] text-xs font-stencil font-bold uppercase tracking-wider text-[#f0ba3e] cursor-pointer"
+                    className="flex items-center gap-2 px-3 py-1.5 bg-panel hover:bg-hovered border-2 border-line text-xs font-stencil font-bold uppercase tracking-wider text-signal cursor-pointer"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
                     {t('back')}
                   </button>
 
-                  <div className="flex flex-wrap items-center border-2 border-[#1b1412] bg-[#1e1614]">
+                  <div className="flex flex-wrap items-center border-2 border-base bg-deck">
                     {(
                       [
                         { id: 'campaign', label: t('campaign'), icon: Compass },
@@ -487,8 +413,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                           onClick={() => setNewTab(item.id)}
                           className={`flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-stencil font-bold uppercase tracking-wider transition-colors cursor-pointer ${
                             active
-                              ? 'bg-[#eaa828] text-[#3a210c]'
-                              : 'text-[#c7b8ae] hover:text-[#f0ba3e]'
+                              ? 'bg-signal text-ink'
+                              : 'text-mist hover:text-signal'
                           }`}
                         >
                           <Icon className="w-3.5 h-3.5" />
@@ -500,10 +426,10 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 </div>
 
                 {(newTab === 'campaign' || newTab === 'sandbox') && (
-                  <div className="bg-[#1f1715]/90 border-2 border-[#4d3b34] p-5 space-y-4">
+                  <div className="bg-base/90 border-2 border-raised p-5 space-y-4">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <div>
-                        <label className="block text-[11px] font-mono-num uppercase text-[#c7b8ae] mb-1">
+                        <label className="block text-[11px] font-mono-num uppercase text-mist mb-1">
                           {t('worldSeed')}
                         </label>
                         <div className="flex gap-2">
@@ -511,7 +437,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                               type="text"
                               value={seed}
                               onChange={(e) => setSeed(e.target.value)}
-                              className="flex-1 bg-[#18110e] border-2 border-[#6e574e] px-3 py-1.5 text-xs font-mono-num text-[#f6e7cb] focus:outline-none focus:border-[#f2b632]"
+                              className="flex-1 bg-base border-2 border-line px-3 py-1.5 text-xs font-mono-num text-ice focus:outline-none focus:border-signal"
                               placeholder="Seed..."
                             />
                             <button
@@ -522,7 +448,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                                   )}`
                                 )
                               }
-                              className="px-3 py-1.5 bg-[#3e2d26] hover:bg-[#4e3d36] border-2 border-[#6e574e] text-xs text-[#f2b632] cursor-pointer"
+                              className="px-3 py-1.5 bg-raised hover:bg-hovered border-2 border-line text-xs text-signal cursor-pointer"
                               title="Random seed"
                             >
                               <RotateCcw className="w-3.5 h-3.5" />
@@ -531,7 +457,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                         </div>
 
                         <div>
-                          <label className="block text-[11px] font-mono-num uppercase text-[#c6b092] mb-1">
+                          <label className="block text-[11px] font-mono-num uppercase text-mist mb-1">
                             {t('mapSize')}
                           </label>
                           <div className="grid grid-cols-3 gap-2">
@@ -547,8 +473,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                                 onClick={() => setMapSize(s.id)}
                                 className={`py-1.5 px-2 text-xs font-mono-num border-2 cursor-pointer ${
                                   mapSize === s.id
-                                    ? 'bg-[#eaa828] border-[#f6c744] text-[#24160b] font-bold'
-                                    : 'bg-[#18110e] border-[#6e574e] text-[#c6b092] hover:text-[#f6e7cb]'
+                                    ? 'bg-signal border-sun text-ink font-bold'
+                                    : 'bg-base border-line text-mist hover:text-ice'
                                 }`}
                               >
                                 {s.label}
@@ -558,7 +484,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                         </div>
 
                         <div>
-                          <label className="block text-[11px] font-mono-num uppercase text-[#c6b092] mb-1">
+                          <label className="block text-[11px] font-mono-num uppercase text-mist mb-1">
                             {t('difficulty')}
                           </label>
                           <div className="grid grid-cols-3 gap-2">
@@ -574,8 +500,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                                 onClick={() => setDifficulty(d.id)}
                                 className={`py-1.5 px-2 text-xs border-2 cursor-pointer ${
                                   difficulty === d.id
-                                    ? 'bg-[#eaa828] border-[#f6c744] text-[#24160b] font-bold'
-                                    : 'bg-[#18110e] border-[#6e574e] text-[#c6b092] hover:text-[#f6e7cb]'
+                                    ? 'bg-signal border-sun text-ink font-bold'
+                                    : 'bg-base border-line text-mist hover:text-ice'
                                 }`}
                               >
                                 {d.label}
@@ -585,7 +511,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                         </div>
 
                         <div>
-                          <label className="block text-[11px] font-mono-num uppercase text-[#c6b092] mb-1">
+                          <label className="block text-[11px] font-mono-num uppercase text-mist mb-1">
                             {t('resourceDeposits')}
                           </label>
                           <div className="grid grid-cols-3 gap-2">
@@ -601,8 +527,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                                 onClick={() => setAbundance(a.id)}
                                 className={`py-1.5 px-2 text-xs border-2 cursor-pointer ${
                                   abundance === a.id
-                                    ? 'bg-[#eaa828] border-[#f6c744] text-[#24160b] font-bold'
-                                    : 'bg-[#18110e] border-[#6e574e] text-[#c6b092] hover:text-[#f6e7cb]'
+                                    ? 'bg-signal border-sun text-ink font-bold'
+                                    : 'bg-base border-line text-mist hover:text-ice'
                                 }`}
                               >
                                 {a.label}
@@ -613,13 +539,13 @@ export const MainMenu: React.FC<MainMenuProps> = ({
 
                       <div className="grid grid-cols-2 gap-3 md:col-span-2">
                         <div>
-                          <label className="block text-[11px] font-mono-num uppercase text-[#c6b092] mb-1">
+                          <label className="block text-[11px] font-mono-num uppercase text-mist mb-1">
                             {t('startingEra')}
                           </label>
                           <select
                             value={startingEra}
                             onChange={(e) => setStartingEra(Number(e.target.value))}
-                            className="w-full bg-[#18110e] border-2 border-[#6e574e] px-2 py-1.5 text-xs text-[#f6e7cb] focus:outline-none focus:border-[#f2b632]"
+                            className="w-full bg-base border-2 border-line px-2 py-1.5 text-xs text-ice focus:outline-none focus:border-signal"
                           >
                             {[1, 2, 3, 4, 5, 6, 7, 8].map((e) => (
                               <option key={e} value={e}>
@@ -629,13 +555,13 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                           </select>
                         </div>
                         <div>
-                          <label className="block text-[11px] font-mono-num uppercase text-[#c6b092] mb-1">
+                          <label className="block text-[11px] font-mono-num uppercase text-mist mb-1">
                             {t('speed')}
                           </label>
                           <select
                             value={initialSpeed}
                             onChange={(e) => setInitialSpeed(Number(e.target.value))}
-                            className="w-full bg-[#18110e] border-2 border-[#6e574e] px-2 py-1.5 text-xs text-[#f6e7cb] focus:outline-none focus:border-[#f2b632]"
+                            className="w-full bg-base border-2 border-line px-2 py-1.5 text-xs text-ice focus:outline-none focus:border-signal"
                           >
                             <option value={1}>{t('speedNormal')}</option>
                             <option value={2}>{t('speedFast')}</option>
@@ -646,17 +572,17 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                     </div>
 
                     {newTab === 'campaign' ? (
-                      <label className="flex items-center gap-2 text-xs text-[#e8d9bd] cursor-pointer">
+                      <label className="flex items-center gap-2 text-xs text-ice cursor-pointer">
                         <input
                           type="checkbox"
                           checked={enableTutorial}
                           onChange={(e) => setEnableTutorial(e.target.checked)}
-                          className="accent-[#eaa828] w-4 h-4"
+                          className="accent-signal w-4 h-4"
                         />
                         {t('includeTutorial')}
                       </label>
                     ) : (
-                      <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-[#4d3b34]">
+                      <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-raised">
                         {(
                           [
                             { key: 'unlimitedMoney', label: t('unlimitedMoney') },
@@ -667,7 +593,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                         ).map((opt) => (
                           <label
                             key={opt.key}
-                            className="flex items-center gap-2 text-xs text-[#e8d9bd] cursor-pointer"
+                            className="flex items-center gap-2 text-xs text-ice cursor-pointer"
                           >
                             <input
                               type="checkbox"
@@ -678,7 +604,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                                   [opt.key]: e.target.checked,
                                 }))
                               }
-                              className="accent-[#eaa828] w-4 h-4"
+                              className="accent-signal w-4 h-4"
                             />
                             {opt.label}
                           </label>
@@ -687,9 +613,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                     )}
 
                     <div className="max-w-xs pt-1">
-                      <BrassPlateButton
+                      <MenuAction
                         label={newTab === 'campaign' ? t('startCampaign') : t('launchSandbox')}
-                        chamfer="left"
                         onClick={newTab === 'campaign' ? launchCampaign : launchSandbox}
                       />
                     </div>
@@ -703,10 +628,10 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                       return (
                       <div
                         key={ch.id}
-                        className="bg-[#1f1715]/90 border-2 border-[#4d3b34] p-4 flex flex-col justify-between gap-3"
+                        className="bg-base/90 border-2 border-raised p-4 flex flex-col justify-between gap-3"
                       >
                         <div>
-                          <div className="flex items-center justify-between text-[11px] font-mono-num text-[#f0ba3e] mb-1">
+                          <div className="flex items-center justify-between text-[11px] font-mono-num text-signal mb-1">
                             <span>{chMeta.difficulty}</span>
                             <span>
                               {ch.mapSize.toUpperCase()} ·{' '}
@@ -715,20 +640,20 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                                 : t('untimed')}
                             </span>
                           </div>
-                          <h3 className="font-stencil font-bold text-base text-[#f6e7cb]">
+                          <h3 className="font-stencil font-bold text-base text-ice">
                             {chMeta.title}
                           </h3>
-                          <p className="text-xs text-[#c6b092] mt-1">{chMeta.description}</p>
+                          <p className="text-xs text-mist mt-1">{chMeta.description}</p>
                         </div>
-                        <div className="flex items-center justify-between pt-2 border-t border-[#6e574e]/60">
-                          <span className="text-xs font-mono-num text-[#c6b092]">
+                        <div className="flex items-center justify-between pt-2 border-t border-line/60">
+                          <span className="text-xs font-mono-num text-mist">
                             ${ch.startingMoney.toLocaleString()}
                           </span>
                           <button
                             onClick={() =>
                               launchChallenge(ch.id, ch.mapSize, ch.startingMoney)
                             }
-                            className="px-3.5 py-1.5 bg-[#eaa828] hover:bg-[#f6c744] text-[#3a210c] font-stencil font-bold text-xs uppercase cursor-pointer"
+                            className="px-3.5 py-1.5 bg-signal hover:bg-sun text-ink font-stencil font-bold text-xs uppercase cursor-pointer"
                           >
                             {t('start')}
                           </button>
@@ -744,60 +669,60 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             {/* LOAD GAME VIEW */}
             {view === 'load' && (
               <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#1b1412] pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-base pb-3">
                   <button
                     onClick={() => {
                       setPendingDeleteId(null);
                       setLoadError(null);
                       setView('hub');
                     }}
-                    className="flex items-center gap-2 px-3 py-1.5 bg-[#3a2d28] hover:bg-[#4e3d36] border-2 border-[#6e574e] text-xs font-stencil font-bold uppercase tracking-wider text-[#f0ba3e] cursor-pointer"
+                    className="flex items-center gap-2 px-3 py-1.5 bg-panel hover:bg-hovered border-2 border-line text-xs font-stencil font-bold uppercase tracking-wider text-signal cursor-pointer"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
                     {t('back')}
                   </button>
 
-                  <label className="flex items-center gap-2 px-3 py-1.5 bg-[#3a2d28] hover:bg-[#4e3d36] border-2 border-[#6e574e] text-xs font-stencil font-bold uppercase tracking-wider text-[#f0ba3e] cursor-pointer">
+                  <label className="flex items-center gap-2 px-3 py-1.5 bg-panel hover:bg-hovered border-2 border-line text-xs font-stencil font-bold uppercase tracking-wider text-signal cursor-pointer">
                     <Upload className="w-3.5 h-3.5" />
                     {t('importSaveJson')}
                     <input type="file" accept=".json" onChange={handleImportFile} className="hidden" />
                   </label>
                 </div>
 
-                <div className="bg-[#1f1715]/90 border-2 border-[#4d3b34] divide-y divide-[#4d3b34] max-h-[360px] overflow-y-auto">
+                <div className="bg-base/90 border-2 border-raised divide-y divide-raised max-h-[360px] overflow-y-auto">
                   {saves.length === 0 ? (
-                    <p className="text-xs text-[#c7b8ae] p-6 text-center">
+                    <p className="text-xs text-mist p-6 text-center">
                       {t('noSavedWorlds')}
                     </p>
                   ) : (
                     saves.map((s) => (
                       <div
                         key={s.id}
-                        className="p-3.5 flex flex-wrap items-center justify-between gap-3 hover:bg-[#2b201d]"
+                        className="p-3.5 flex flex-wrap items-center justify-between gap-3 hover:bg-raised"
                       >
                         <div>
-                          <div className="flex items-center gap-2 font-stencil font-bold text-sm text-[#f6e7cb]">
+                          <div className="flex items-center gap-2 font-stencil font-bold text-sm text-ice">
                             <span>
                               {s.name} {s.isAutoSave ? '(AUTO-SAVE)' : ''}
                             </span>
                             {s.hasFullSync && (s.syncSource === 'cloud' || s.syncSource === 'synced') ? (
-                              <span className="inline-flex items-center gap-1 font-mono-num text-[10px] font-normal text-[#9ac96b]">
+                              <span className="inline-flex items-center gap-1 font-mono-num text-[10px] font-normal text-success">
                                 <Cloud className="w-3 h-3" />
                                 {t('cloudSyncBadge')}
                               </span>
                             ) : s.syncSource === 'incomplete' ? (
-                              <span className="inline-flex items-center gap-1 font-mono-num text-[10px] font-normal text-[#e4a124]">
+                              <span className="inline-flex items-center gap-1 font-mono-num text-[10px] font-normal text-signal">
                                 <CloudOff className="w-3 h-3" />
                                 {t('incompleteCloudBadge')}
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1 font-mono-num text-[10px] font-normal text-[#937a65]">
+                              <span className="inline-flex items-center gap-1 font-mono-num text-[10px] font-normal text-dim">
                                 <HardDrive className="w-3 h-3" />
                                 {t('localOnlyBadge')}
                               </span>
                             )}
                           </div>
-                          <div className="text-[11px] text-[#c6b092] font-mono-num mt-0.5">
+                          <div className="text-[11px] text-mist font-mono-num mt-0.5">
                             {s.mode} · Seed {s.seed} · {t('eraPrefix')} {s.era} · Pop {s.population}{' '}
                             · ${s.money.toLocaleString()}
                           </div>
@@ -809,7 +734,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                                 type="button"
                                 disabled={deletingId === s.id}
                                 onClick={() => void handleDeleteSave(s.id)}
-                                className="px-3 py-1.5 bg-[#d9624d] hover:bg-[#e5735f] text-[#18110e] border-2 border-[#f08b78] font-stencil font-bold text-xs uppercase tracking-wider cursor-pointer disabled:opacity-50"
+                                className="px-3 py-1.5 bg-failure hover:bg-[#e5735f] text-base border-2 border-[#f08b78] font-stencil font-bold text-xs uppercase tracking-wider cursor-pointer disabled:opacity-50"
                               >
                                 {t('delete')}
                               </button>
@@ -817,7 +742,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                                 type="button"
                                 disabled={deletingId === s.id}
                                 onClick={() => setPendingDeleteId(null)}
-                                className="px-3 py-1.5 bg-[#3e2d26] hover:bg-[#4e3d36] border-2 border-[#6e574e] text-[#f6e7cb] font-stencil font-bold text-xs uppercase tracking-wider cursor-pointer disabled:opacity-50"
+                                className="px-3 py-1.5 bg-raised hover:bg-hovered border-2 border-line text-ice font-stencil font-bold text-xs uppercase tracking-wider cursor-pointer disabled:opacity-50"
                               >
                                 {t('cancel')}
                               </button>
@@ -841,7 +766,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                                     setLoadingSlotId(null);
                                   }
                                 }}
-                                className="px-4 py-1.5 bg-[#eaa828] hover:bg-[#f6c744] text-[#24160b] font-stencil font-bold text-xs uppercase tracking-wider cursor-pointer disabled:opacity-50"
+                                className="px-4 py-1.5 bg-signal hover:bg-sun text-ink font-stencil font-bold text-xs uppercase tracking-wider cursor-pointer disabled:opacity-50"
                               >
                                 {loadingSlotId === s.id ? t('loadingCloud') : t('loadWorld')}
                               </button>
@@ -850,7 +775,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                                 onClick={() => setPendingDeleteId(s.id)}
                                 title={t('delete')}
                                 aria-label={t('delete')}
-                                className="p-1.5 bg-[#18110e] hover:bg-[#d9624d] hover:text-[#18110e] border-2 border-[#d9624d]/60 text-[#d9624d] transition-colors cursor-pointer"
+                                className="p-1.5 bg-base hover:bg-failure hover:text-base border-2 border-failure/60 text-failure transition-colors cursor-pointer"
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>
@@ -865,17 +790,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             )}
           </div>
 
-          {/* Right Riveted Iron Rail with Chain Shaft */}
-          <div className="hidden sm:flex w-10 menu-rail-metal border-l-4 border-[#1a1311] flex-col items-center justify-between py-3 shrink-0">
-            <RivetBolt />
-            <div className="w-5 flex-1 my-3 border-2 border-[#1a1311] menu-chain-shaft" />
-            <RivetBolt />
-          </div>
-        </div>
-
-        {/* Bottom Industrial Hazard Caution Strip */}
-        <div className="h-5 menu-hazard-strip border-t-4 border-[#1a1311]" />
-      </div>
+      </section>
 
       {showReleaseNotes && (
         <ReleaseNotesModal release={LATEST_RELEASE} onClose={handleCloseReleaseNotes} />

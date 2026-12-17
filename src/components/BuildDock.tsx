@@ -1,3 +1,5 @@
+import { getRecipesForBuilding } from '../data/recipes';
+import { BuildingModel } from './BuildingModel';
 import React, { useCallback, useMemo, useState } from 'react';
 import {
   Building2,
@@ -73,10 +75,16 @@ const BuildDockCard = React.memo<BuildDockCardProps>(
     const { t } = useI18n();
     const bName = getBuildingName(def.id, lang);
     const bDesc = getBuildingDesc(def.id, lang);
+    const recipe = React.useMemo(()=>getRecipesForBuilding(def.id)[0],[def.id]);
+    const wasUnlocked=React.useRef(unlocked);
+    const reveal=unlocked && !wasUnlocked.current;
+    React.useEffect(()=>{wasUnlocked.current=unlocked},[unlocked]);
 
     return (
       <div
         role="button"
+        aria-disabled={!unlocked}
+        aria-pressed={selected}
         tabIndex={unlocked ? 0 : -1}
         onClick={() => {
           if (!unlocked) return;
@@ -96,104 +104,63 @@ const BuildDockCard = React.memo<BuildDockCardProps>(
                 def.techRequired ? getTechName(def.techRequired, lang) : ''
               }`
         }
-        className={`w-full text-left p-2.5 rounded-sm border transition-colors flex flex-col gap-1 ${
+        className={`build-card ${reveal?"unlocked":""} w-full text-left p-2.5 rounded-lg border transition-colors gap-1 ${
           !unlocked
-            ? 'bg-[#251b17] border-[#6e574e]/40 opacity-55 cursor-not-allowed'
+            ? 'bg-deck border-line/40 opacity-55 cursor-not-allowed'
             : selected
-            ? 'bg-[#3e2d26] border-[#f2b632] ring-1 ring-[#f2b632]/40 cursor-pointer'
+            ? 'bg-raised border-signal ring-1 ring-signal/40 cursor-pointer'
             : tutCardCue
-            ? 'bg-[#3e2d26]/90 border-[#f2b632] ring-1 ring-[#f2b632]/60 cursor-pointer'
-            : 'bg-[#2f201a] border-[#6e574e]/80 hover:border-[#f2b632]/70 hover:bg-[#3e2d26] cursor-pointer'
+            ? 'bg-raised/90 border-signal ring-1 ring-signal/60 cursor-pointer'
+            : 'bg-panel border-line/80 hover:border-signal/70 hover:bg-raised cursor-pointer'
         }`}
       >
+        <BuildingModel def={def}/>
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            {def.id === 'conveyor_belt_ltr' ? (
-              <svg
-                viewBox="0 0 14 14"
-                className="w-3.5 h-3.5 shrink-0 text-[#f2b632]"
-                fill="none"
-                aria-hidden="true"
-              >
-                <path
-                  d="M2.5 11.5V6.5C2.5 4.84 3.84 3.5 5.5 3.5H11"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                />
-                <path
-                  d="M8.8 1.5L11.3 3.5L8.8 5.5"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            ) : def.id === 'conveyor_belt_rtl' ? (
-              <svg
-                viewBox="0 0 14 14"
-                className="w-3.5 h-3.5 shrink-0 text-[#f2b632]"
-                fill="none"
-                aria-hidden="true"
-              >
-                <path
-                  d="M11.5 11.5V6.5C11.5 4.84 10.16 3.5 8.5 3.5H3"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                />
-                <path
-                  d="M5.2 1.5L2.7 3.5L5.2 5.5"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            ) : (
-              <span
-                className="w-2.5 h-2.5 shrink-0 border border-[#18110e]"
-                style={{ backgroundColor: def.roofColor }}
-              />
-            )}
-            <span className="font-medium text-xs text-[#f6e7cb] truncate">{bName}</span>
+            <span data-name className="text-xs text-ice">{bName}</span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             {unlocked ? (
               <span
                 className={`font-mono-num text-xs shrink-0 ${
-                  canAfford ? 'text-[#f2b632]' : 'text-[#d9624d]'
+                  canAfford ? 'text-signal' : 'text-failure'
                 }`}
               >
                 ${def.cost.toLocaleString()}
               </span>
             ) : (
-              <span className="flex items-center gap-1 text-[10px] font-mono-num text-[#937a65] shrink-0">
+              <span className="flex items-center gap-1 text-[10px] font-mono-num text-dim shrink-0">
                 <Lock className="w-3 h-3" />
                 {t('eraPrefix')} {def.eraRequired}
               </span>
             )}
           </div>
         </div>
-        <div className="text-[11px] text-[#c6b092] leading-snug line-clamp-2">{bDesc}</div>
-        <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono-num text-[#937a65]">
+        <div className="text-[11px] text-mist leading-snug line-clamp-2">{bDesc}</div>
+        <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono-num text-dim">
           <span>
             {def.width}×{def.height}
           </span>
-          {def.workersRequired > 0 && <span>· {def.workersRequired}w</span>}
+          {def.workersRequired > 0 && <span>· {def.workersRequired} {lang==='sv'?'arb.':'staff'}</span>}
           {def.powerDemandMW > 0 && <span>· {def.powerDemandMW}MW</span>}
           {def.powerOutputMW ? (
-            <span className="text-[#9ac96b]">· +{def.powerOutputMW}MW</span>
+            <span className="text-success">· +{def.powerOutputMW}MW</span>
           ) : null}
           {def.housingCapacity ? <span>· +{def.housingCapacity} pop</span> : null}
           {def.pollutionOutput ? (
-            <span className="text-[#f2b632]">
+            <span className="text-signal">
               · +{def.pollutionOutput} {t('overlayPollution')}
             </span>
           ) : null}
         </div>
+        {recipe && <div className="flex items-center flex-wrap gap-1 text-[10px] text-mist">
+          {recipe.inputs.map(i=><span key={i.itemId} title={getItemName(i.itemId,lang)} className="flex gap-0.5">{i.qty}<ItemIcon itemId={i.itemId} size={13}/></span>)}
+          {!!recipe.inputs.length && <span>→</span>}
+          {recipe.outputs.map(i=><span key={i.itemId} title={getItemName(i.itemId,lang)} className="flex gap-0.5 text-success">{i.qty}<ItemIcon itemId={i.itemId} size={13}/></span>)}
+          <span>/ {recipe.durationSec} s</span>
+        </div>}
         {def.powerFuelItem && (
-          <div className="flex items-center gap-1.5 text-[10px] text-[#f2b632] bg-[#18110e]/80 border border-[#6e574e]/70 rounded-xs px-1.5 py-1">
+          <div className="flex items-center gap-1.5 text-[10px] text-signal bg-base/80 border border-line/70 rounded-md px-1.5 py-1">
             <ItemIcon itemId={def.powerFuelItem} size={12} className="shrink-0" />
             <span className="truncate">
               {t('needsFuelPrefix')}: {getItemName(def.powerFuelItem, lang)}
@@ -276,33 +243,33 @@ export const BuildDock: React.FC<BuildDockProps> = ({
         <button
           onClick={toggleCollapsed}
           title={t('construction')}
-          className={`flex items-center gap-1.5 px-3 py-2 rounded-sm bg-[#2f201a] text-xs font-stencil font-bold uppercase tracking-wider text-[#f6e7cb] hover:border-[#f2b632] hover:bg-[#3e2d26] cursor-pointer shadow-lg border-2 ${
+          className={`flex items-center gap-1.5 px-3 py-2 rounded-lg bg-panel text-xs font-stencil font-bold uppercase tracking-wider text-ice hover:border-signal hover:bg-raised cursor-pointer shadow-lg border-2 ${
             hasDockTutorialCue
-              ? 'border-[#f2b632] ring-1 ring-[#f2b632]/60'
-              : 'border-[#6e574e]'
+              ? 'border-signal ring-1 ring-signal/60'
+              : 'border-line'
           }`}
         >
-          <Hammer className="w-3.5 h-3.5 text-[#f2b632]" />
+          <Hammer className="w-3.5 h-3.5 text-signal" />
           <span>{t('construction')}</span>
-          <ChevronRight className="w-3.5 h-3.5 text-[#f2b632]" />
+          <ChevronRight className="w-3.5 h-3.5 text-signal" />
         </button>
       </div>
     );
   }
 
   return (
-    <aside className="absolute inset-x-2 bottom-2 max-h-[50vh] sm:inset-x-auto sm:left-3 sm:top-3 sm:bottom-3 sm:w-80 sm:max-h-none bg-[#2f201a] border-2 border-[#6e574e] rounded-sm flex flex-col overflow-hidden z-20 shadow-2xl">
+    <aside className="absolute inset-x-2 bottom-2 max-h-[50vh] sm:inset-x-auto sm:left-3 sm:top-3 sm:bottom-3 sm:w-80 sm:max-h-none bg-panel border-2 border-line rounded-lg flex flex-col overflow-hidden z-20 shadow-2xl">
       {/* Header Row with Always-Visible Collapse Button */}
-      <div className="px-3 py-2 border-b border-[#1b1412] bg-[#251b17] flex items-center justify-between gap-2 shrink-0">
+      <div className="px-3 py-2 border-b border-base bg-deck flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
-          <Hammer className="w-3.5 h-3.5 text-[#f2b632] shrink-0" />
-          <span className="font-stencil font-bold text-xs uppercase tracking-wider text-[#f2b632] truncate">
+          <Hammer className="w-3.5 h-3.5 text-signal shrink-0" />
+          <span className="font-stencil font-bold text-xs uppercase tracking-wider text-signal truncate">
             {t('construction')}
           </span>
         </div>
         <button
           onClick={toggleCollapsed}
-          className="shrink-0 px-1.5 py-1 rounded-sm bg-[#3e2d26] hover:bg-[#4e3b33] border border-[#6e574e] hover:border-[#f2b632] text-[#f6e7cb] hover:text-[#f2b632] flex items-center gap-1 text-[11px] cursor-pointer"
+          className="shrink-0 px-1.5 py-1 rounded-lg bg-raised hover:bg-hovered border border-line hover:border-signal text-ice hover:text-signal flex items-center gap-1 text-[11px] cursor-pointer"
           title={t('collapseDock')}
           aria-label={t('collapseDock')}
         >
@@ -311,23 +278,23 @@ export const BuildDock: React.FC<BuildDockProps> = ({
       </div>
 
       {/* Utility Toolbar Row */}
-      <div className="px-2.5 py-1.5 border-b border-[#6e574e]/60 bg-[#201713] flex items-center justify-between gap-1.5 shrink-0">
+      <div className="px-2.5 py-1.5 border-b border-line/60 bg-base flex items-center justify-between gap-1.5 shrink-0">
         <button
           onClick={onRotateBuilding}
-          className="px-2 py-1 rounded-sm bg-[#3e2d26] hover:bg-[#4e3b33] border border-[#6e574e] text-[11px] font-mono-num text-[#f6e7cb] flex items-center gap-1 cursor-pointer"
+          className="px-2 py-1 rounded-lg bg-raised hover:bg-hovered border border-line text-[11px] font-mono-num text-ice flex items-center gap-1 cursor-pointer"
           title={t('actRotateBuilding')}
         >
-          <RotateCw className="w-3 h-3 text-[#f2b632]" />
+          <RotateCw className="w-3 h-3 text-signal" />
           {dirNames[buildRotation]}
         </button>
 
         <div className="flex items-center gap-1">
           <button
             onClick={() => onSetToolMode(toolMode === 'eyedropper' ? 'build' : 'eyedropper')}
-            className={`p-1.5 rounded-sm border text-xs cursor-pointer ${
+            className={`p-1.5 rounded-lg border text-xs cursor-pointer ${
               toolMode === 'eyedropper'
-                ? 'bg-[#f2b632] border-[#f2b632] text-[#24160b]'
-                : 'bg-[#3e2d26] border-[#6e574e] text-[#c6b092] hover:text-[#f6e7cb]'
+                ? 'bg-signal border-signal text-ink'
+                : 'bg-raised border-line text-mist hover:text-ice'
             }`}
             title={t('eyedropperBtn')}
           >
@@ -335,10 +302,10 @@ export const BuildDock: React.FC<BuildDockProps> = ({
           </button>
           <button
             onClick={() => onSetToolMode(toolMode === 'relocate' ? 'build' : 'relocate')}
-            className={`p-1.5 rounded-sm border text-xs cursor-pointer ${
+            className={`p-1.5 rounded-lg border text-xs cursor-pointer ${
               toolMode === 'relocate'
-                ? 'bg-[#f2b632] border-[#f2b632] text-[#24160b]'
-                : 'bg-[#3e2d26] border-[#6e574e] text-[#c6b092] hover:text-[#f6e7cb]'
+                ? 'bg-signal border-signal text-ink'
+                : 'bg-raised border-line text-mist hover:text-ice'
             }`}
             title={t('relocateTitle')}
           >
@@ -346,12 +313,12 @@ export const BuildDock: React.FC<BuildDockProps> = ({
           </button>
           <button
             onClick={() => onSetToolMode(toolMode === 'demolish' ? 'build' : 'demolish')}
-            className={`p-1.5 rounded-sm border text-xs cursor-pointer ${
+            className={`p-1.5 rounded-lg border text-xs cursor-pointer ${
               toolMode === 'demolish'
-                ? 'bg-[#d9624d] border-[#d9624d] text-[#18110e]'
+                ? 'bg-failure border-failure text-base'
                 : tutorialHighlight?.toolMode === 'demolish'
-                ? 'bg-[#3e2d26] border-[#f2b632] ring-1 ring-[#f2b632]/60 text-[#f2b632]'
-                : 'bg-[#3e2d26] border-[#6e574e] text-[#c6b092] hover:text-[#f6e7cb]'
+                ? 'bg-raised border-signal ring-1 ring-signal/60 text-signal'
+                : 'bg-raised border-line text-mist hover:text-ice'
             }`}
             title={t('demolishTitle')}
           >
@@ -361,10 +328,10 @@ export const BuildDock: React.FC<BuildDockProps> = ({
             <button
               onClick={onUndo}
               disabled={!canUndo}
-              className={`p-1.5 rounded-sm border text-xs ${
+              className={`p-1.5 rounded-lg border text-xs ${
                 canUndo
-                  ? 'bg-[#3e2d26] border-[#6e574e] text-[#f6e7cb] hover:bg-[#4e3b33] cursor-pointer'
-                  : 'bg-[#251b17] border-[#6e574e]/40 text-[#937a65] opacity-50 cursor-not-allowed'
+                  ? 'bg-raised border-line text-ice hover:bg-hovered cursor-pointer'
+                  : 'bg-deck border-line/40 text-dim opacity-50 cursor-not-allowed'
               }`}
               title={t('undoTitle')}
             >
@@ -375,7 +342,7 @@ export const BuildDock: React.FC<BuildDockProps> = ({
       </div>
 
       {/* Category Grid */}
-      <div className="grid grid-cols-3 gap-1 p-2 border-b border-[#6e574e]/70 bg-[#251b17]">
+      <div className="grid grid-cols-3 gap-1 p-2 border-b border-line/70 bg-deck">
         {CATEGORIES.map((cat) => {
           const Icon = cat.icon;
           const active = activeCat === cat.id;
@@ -384,12 +351,12 @@ export const BuildDock: React.FC<BuildDockProps> = ({
             <button
               key={cat.id}
               onClick={() => setActiveCat(cat.id)}
-              className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-sm text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
+              className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
                 active
-                  ? 'bg-[#eaa828] text-[#24160b] font-bold border border-[#f6c744]'
+                  ? 'bg-signal text-ink font-bold border border-sun'
                   : tutCatCue
-                  ? 'bg-[#3e2d26] text-[#f6e7cb] border border-[#f2b632] ring-1 ring-[#f2b632]/50'
-                  : 'text-[#c6b092] border border-transparent hover:text-[#f6e7cb] hover:bg-[#3e2d26]/70'
+                  ? 'bg-raised text-ice border border-signal ring-1 ring-signal/50'
+                  : 'text-mist border border-transparent hover:text-ice hover:bg-raised/70'
               }`}
             >
               <Icon className="w-3 h-3 shrink-0" />
@@ -400,21 +367,21 @@ export const BuildDock: React.FC<BuildDockProps> = ({
       </div>
 
       {/* Quick Filter */}
-      <div className="px-2 py-1.5 border-b border-[#6e574e]/70 bg-[#201713]">
+      <div className="px-2 py-1.5 border-b border-line/70 bg-base">
         <div className="relative">
-          <Search className="w-3 h-3 text-[#937a65] absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-3 h-3 text-dim absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={t('dockSearchPlaceholder')}
-            className="w-full bg-[#18110e] border border-[#6e574e] rounded-sm pl-6 pr-2 py-1 text-[11px] text-[#f6e7cb] placeholder:text-[#937a65] focus:outline-none focus:border-[#f2b632]"
+            className="w-full bg-base border border-line rounded-lg pl-6 pr-2 py-1 text-[11px] text-ice placeholder:text-dim focus:outline-none focus:border-signal"
           />
         </div>
       </div>
 
       {/* Building Rows */}
-      <div className="flex-1 overflow-y-auto p-2 space-y-1.5 bg-[#18110e]/45">
+      <div className="flex-1 overflow-y-auto p-2 space-y-1.5 bg-base/45">
         {items.map((def) => {
           const unlocked =
             unlockAllTech ||

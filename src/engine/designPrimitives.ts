@@ -1,3 +1,4 @@
+import { wallFinish } from './artDirection';
 import { BuildingDef, BuildingInstance, Direction } from '../types/game';
 import {
   drawIsoBoxTextured,
@@ -304,6 +305,7 @@ export function createDesignContext(
       ctx.closePath();
       ctx.fill();
       drawWallTex(pStart.t.x, pStart.t.y, pEnd.t.x, pEnd.t.y, pxH, texture, isRight);
+      wallFinish(ctx, pStart.t.x, pStart.t.y, pEnd.t.x, pEnd.t.y, pxH, z, texture);
     };
 
     drawSide(sideA, frontC);

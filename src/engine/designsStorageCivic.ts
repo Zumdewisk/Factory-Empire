@@ -1,3 +1,4 @@
+import { getRenderEffectsConfig } from './stateCache';
 import { drawChimney, shadeHex } from './buildingRenderer';
 import { BuildingDesignContext } from './designPrimitives';
 
@@ -119,33 +120,6 @@ export function drawStorageRetailHousing(d: BuildingDesignContext): number | nul
       ctx.fill();
 
       return tankPt.y - 31 * z;
-    }
-
-    case 'small_warehouse': {
-      // 2x2 Timber & masonry warehouse with raised dock, twin bay doors, crates & lantern
-      drawPadBase('#4A453F', '#6B6359');
-      // Raised stone dock deck
-      drawLocalBox(-0.84, -0.82, 0.84, 0.82, 0, 3, '#7C746B', '#5E574F', '#47423C', 'stone');
-      const hall = drawLocalBox(-0.82, -0.8, 0.82, 0.42, 3, 15, '#91785E', '#6E5A46', '#524232', 'wood', outline);
-      const roofY = drawLocalGable(-0.84, -0.82, 0.84, 0.44, 18, 8, '#7A634C', '#6E5A46', true, '#4D3D2E');
-
-      // Dual shutter bay doors on front (+v) wall
-      drawLocalWallPanel(-0.56, 0.425, -0.1, 0.425, 3, 13, '#2D353E', '#171D24');
-      drawLocalWallPanel(0.12, 0.425, 0.58, 0.425, 3, 13, '#2D353E', '#171D24');
-
-      // Dock apron crates & barrels
-      drawLocalCrate(-0.58, 0.62, 3, 0.24, 4.5, '#B38656');
-      drawLocalCrate(-0.3, 0.64, 3, 0.2, 3.8, '#916B43');
-      drawLocalCrate(0.56, 0.6, 3, 0.22, 4.2, '#86B88A');
-
-      // Dock lamp glow
-      const lampPt = isoPt(0, 0.45, 15);
-      ctx.fillStyle = running ? '#E5B756' : '#687580';
-      ctx.beginPath();
-      ctx.arc(lampPt.x, lampPt.y, 1.8 * z, 0, Math.PI * 2);
-      ctx.fill();
-
-      return Math.min(hall.topY, roofY) - 6 * z;
     }
 
     case 'large_warehouse': {
@@ -826,7 +800,7 @@ export function drawStorageRetailHousing(d: BuildingDesignContext): number | nul
       ctx.stroke();
 
       // Vertical stack of sky-beacon lights up the spire needle (just like the reference tower!)
-      const pulse = animRunning ? 0.65 + 0.35 * Math.sin(timeSec * 2.8) : 0.85;
+      const pulse = animRunning ? 0.65 + 0.35 * Math.sin((getRenderEffectsConfig().noFlashes ? 0 : timeSec) * 2.8) : 0.85;
       for (let bIdx = 0; bIdx < 3; bIdx++) {
         const bElev = spireTopElev + 5 + bIdx * 6.5;
         const bPt = isoPt(0, 0, bElev);
@@ -998,7 +972,7 @@ export function drawCivicUtilityPower(d: BuildingDesignContext): number | null {
         const cBot0 = isoPt(uChute - 0.12, 0.2, 9);
         drawLocalPoly([cTop0, cTop1, cBot1, cBot0], running ? '#8DD0EE' : '#5E93AD');
         if (showParticles) {
-          const pulse = (timeSec * 2.5 + uChute) % 1;
+          const pulse = ((getRenderEffectsConfig().noFlashes ? 0 : timeSec) * 2.5 + uChute) % 1;
           const foamY = cTop0.y + (cBot0.y - cTop0.y) * pulse;
           const foamX = cTop0.x + (cBot0.x - cTop0.x) * pulse;
           ctx.fillStyle = 'rgba(232, 248, 255, 0.75)';
@@ -1224,7 +1198,7 @@ export function drawCivicUtilityPower(d: BuildingDesignContext): number | null {
       const dome = drawCylinderAt(0, 0, 20.0, 12.2, 6.6, 15.5, coreCol, coreTop, 0);
       if (running) {
         const coreCenter = isoPt(0, 0, 28);
-        const pulse = d.showParticles ? 0.55 + Math.sin(timeSec * 4.5) * 0.2 : 0.4;
+        const pulse = d.showParticles ? 0.55 + Math.sin((getRenderEffectsConfig().noFlashes ? 0 : timeSec) * 4.5) * 0.2 : 0.4;
         ctx.fillStyle = `rgba(110, 245, 255, ${pulse * 0.42})`;
         ctx.beginPath();
         ctx.ellipse(coreCenter.x, coreCenter.y, 13.5 * z, 9.5 * z, 0, 0, Math.PI * 2);

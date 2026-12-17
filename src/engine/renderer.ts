@@ -1,3 +1,7 @@
+import { drawEquipment, newWorkshops } from './industrial';
+import { drawCargo } from './cargo';
+import { sampleMotion, sparks } from './visualMotion';
+import { detail, groundCover, noise, oreCluster, palette } from './artDirection';
 import { BUILDINGS } from '../data/buildings';
 import { EXPANSION_MINERALS, EXPANSION_REGION_MAP } from '../data/expansions';
 import { ITEMS } from '../data/items';
@@ -152,14 +156,14 @@ function getInterpolatedElevation(state: GameState, gx: number, gy: number): num
 }
 
 function biomeTopColor(tile: Tile, timeSec: number, staticWater = false): string {
-  const shade = ((tile.x * 13 + tile.y * 7) % 5) * 2 - 4;
+  const shade = Math.round(5 * Math.sin(tile.x * .47 + tile.y * .28) + 4 * Math.cos(tile.y * .74 - tile.x * .17) + 4 * noise(tile.x, tile.y) - 2);
   if (tile.biome === 'water') {
     if (staticWater) {
       return tile.regionId === 'azure_caverns'
         ? 'rgb(34, 88, 134)'
         : tile.regionId === 'obsidian_basin'
         ? 'rgb(32, 64, 96)'
-        : 'rgb(40, 96, 138)';
+        : 'rgb(33, 125, 160)';
     }
     const shimmer = Math.sin(timeSec * 2 + tile.x * 0.6 + tile.y * 0.4) * 5;
     return `rgb(${40 + Math.round(shimmer)}, ${96 + Math.round(shimmer)}, 138)`;
@@ -207,19 +211,19 @@ function biomeTopColor(tile: Tile, timeSec: number, staticWater = false): string
 
   switch (tile.biome) {
     case 'sand':
-      return `rgb(${208 + shade}, ${188 + shade}, ${136 + shade})`;
+      return `rgb(${214 + shade}, ${191 + shade}, ${143 + shade})`;
     case 'fertile':
-      return `rgb(${84 + shade}, ${134 + shade}, ${70 + shade})`;
+      return `rgb(${119 + shade}, ${161 + shade}, ${74 + shade})`;
     case 'forest':
-      return `rgb(${68 + shade}, ${114 + shade}, ${64 + shade})`;
+      return `rgb(${77 + shade}, ${130 + shade}, ${86 + shade})`;
     case 'rock':
-      return `rgb(${120 + shade}, ${124 + shade}, ${126 + shade})`;
+      return `rgb(${132 + shade}, ${145 + shade}, ${151 + shade})`;
     case 'hill':
-      return `rgb(${102 + shade}, ${126 + shade}, ${82 + shade})`;
+      return `rgb(${115 + shade}, ${149 + shade}, ${96 + shade})`;
     case 'mountain':
-      return `rgb(${112 + shade}, ${112 + shade}, ${118 + shade})`;
+      return `rgb(${111 + shade}, ${125 + shade}, ${141 + shade})`;
     default:
-      return `rgb(${98 + shade}, ${142 + shade}, ${78 + shade})`;
+      return `rgb(${131 + shade}, ${166 + shade}, ${99 + shade})`;
   }
 }
 
@@ -237,22 +241,6 @@ function drawTileDiamond(
   const hh = (TILE_H / 2) * z;
   const cliffH = tile.biome === 'water' ? 2 * z : (tile.elevation * ELEV_STEP + 6) * z;
 
-  // Top face
-  ctx.beginPath();
-  ctx.moveTo(sx, sy - hh);
-  ctx.lineTo(sx + hw, sy);
-  ctx.lineTo(sx, sy + hh);
-  ctx.lineTo(sx - hw, sy);
-  ctx.closePath();
-  ctx.fillStyle = biomeTopColor(tile, timeSec, staticWater);
-  ctx.fill();
-
-  if (showGrid && tile.biome !== 'water') {
-    ctx.strokeStyle = 'rgba(22, 27, 34, 0.16)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-  }
-
   // Left and right cliff edges for 2.5D terrain depth
   if (tile.elevation > 0) {
     const skirt = Math.min(cliffH, 16 * z);
@@ -262,7 +250,7 @@ function drawTileDiamond(
     ctx.lineTo(sx, sy + hh + skirt);
     ctx.lineTo(sx - hw, sy + skirt);
     ctx.closePath();
-    ctx.fillStyle = tile.biome === 'mountain' || tile.biome === 'rock' ? '#5A5E64' : '#5E4B39';
+    ctx.fillStyle = tile.biome === 'mountain' || tile.biome === 'rock' ? '#5A5E64' : '#806345';
     ctx.fill();
 
     ctx.beginPath();
@@ -271,8 +259,29 @@ function drawTileDiamond(
     ctx.lineTo(sx, sy + hh + skirt);
     ctx.lineTo(sx + hw, sy + skirt);
     ctx.closePath();
-    ctx.fillStyle = tile.biome === 'mountain' || tile.biome === 'rock' ? '#45484E' : '#47382A';
+    ctx.fillStyle = tile.biome === 'mountain' || tile.biome === 'rock' ? '#45484E' : '#634e40';
     ctx.fill();
+  }
+
+  // Top face
+  ctx.beginPath();
+  ctx.moveTo(sx, sy - hh);
+  ctx.lineTo(sx + hw, sy);
+  ctx.lineTo(sx, sy + hh);
+  ctx.lineTo(sx - hw, sy);
+  ctx.closePath();
+  ctx.fillStyle = biomeTopColor(tile, timeSec, staticWater);
+  ctx.fill();
+  // Seal the subpixel cracks between adjacent tiles before painting surface detail.
+  ctx.lineWidth = 1.35;
+  ctx.strokeStyle = ctx.fillStyle;
+  ctx.stroke();
+  groundCover(ctx, tile, sx, sy, z);
+
+  if (showGrid && tile.biome !== 'water') {
+    ctx.strokeStyle = 'rgba(22, 43, 58, 0.19)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
   }
 }
 
@@ -409,6 +418,8 @@ interface TerrainChunkEntry {
 
 const TERRAIN_CHUNK_TILES = 24;
 const TERRAIN_CACHE_ZOOM = 1.5;
+let backdrop: {canvas:HTMLCanvasElement;key:string; world:GameState} | undefined;
+let terrainWorld: GameState | undefined;
 let terrainCacheConfigKey = '';
 const terrainChunkCache = new Map<string, TerrainChunkEntry>();
 
@@ -421,12 +432,6 @@ function getOrBuildTerrainChunk(
   cry: number
 ): TerrainChunkEntry | null {
   if (typeof document === 'undefined') return null;
-
-  const configKey = `${state.seed}|${state.width}x${state.height}|g${showGrid ? 1 : 0}|t${state.terrainRevision ?? 0}|z${cacheZoom}`;
-  if (configKey !== terrainCacheConfigKey) {
-    terrainChunkCache.clear();
-    terrainCacheConfigKey = configKey;
-  }
 
   const chunkKey = `${camRot}:${crx},${cry}`;
   const existing = terrainChunkCache.get(chunkKey);
@@ -499,7 +504,7 @@ function getOrBuildTerrainChunk(
     canvas,
   };
   terrainChunkCache.set(chunkKey, entry);
-  if (terrainChunkCache.size > 72) {
+  if (terrainChunkCache.size > (cacheZoom > 1 ? 18 : 32)) {
     const oldestKey = terrainChunkCache.keys().next().value;
     if (oldestKey) terrainChunkCache.delete(oldestKey);
   }
@@ -572,7 +577,7 @@ function renderWoodVariantRaw(
   trees.sort((a, b) => a.oy - b.oy);
 
   for (const t of trees) {
-    const s = t.scale * z;
+    const s = t.scale * z * (isFast ? 1 : 1.22);
     const tx = sx + t.ox * z;
     const ty = sy + t.oy * z;
 
@@ -610,9 +615,9 @@ function renderWoodVariantRaw(
       const cx = tx + cSway;
       const cy = ty - 12.5 * s;
 
-      const darkCol = t.hueShift > 0.5 ? '#204725' : '#254D28';
-      const midCol = t.hueShift > 0.5 ? '#326B37' : '#3A733D';
-      const litCol = t.hueShift > 0.5 ? '#4E944B' : '#589B52';
+      const darkCol = t.hueShift > 0.5 ? '#1e4b40' : '#214b34';
+      const midCol = t.hueShift > 0.5 ? '#428345' : '#649642';
+      const litCol = t.hueShift > 0.5 ? '#81b844' : '#a7c652';
       const hiCol = t.hueShift > 0.5 ? '#6BB35E' : '#74BA65';
 
       ctx.fillStyle = darkCol;
@@ -659,10 +664,10 @@ function renderWoodVariantRaw(
             { baseY: -15.2, h: 8.8, rad: 4.8, swayMul: 1.0 },
           ];
 
-      const darkPine = t.hueShift > 0.5 ? '#1D3D23' : '#214226';
-      const midPine = t.hueShift > 0.5 ? '#2F6135' : '#35693A';
-      const litPine = t.hueShift > 0.5 ? '#488A48' : '#51944E';
-      const tipPine = '#64AD5D';
+      const darkPine = t.hueShift > 0.5 ? '#133c3c' : '#1a4742';
+      const midPine = t.hueShift > 0.5 ? '#24614c' : '#27705a';
+      const litPine = t.hueShift > 0.5 ? '#47895a' : '#519961';
+      const tipPine = '#96c665';
 
       for (let ti = 0; ti < tiers.length; ti++) {
         const tier = tiers[ti];
@@ -805,7 +810,7 @@ function drawDepositVisual(
         ) % SWAY_PHASES
       : -1;
     const key = `wood|v${variant}|t${isTemperate ? 1 : 0}|f${isFast ? 1 : 0}|sh${fx.showShadows ? 1 : 0}|p${phaseIdx}`;
-    const sprite = getOrCreateDepositSprite(key, 60, 56, 30, 39, (sctx, ax, ay, cz) => {
+    const sprite = getOrCreateDepositSprite(key, 68, 64, 34, 45, (sctx, ax, ay, cz) => {
       const sway =
         phaseIdx >= 0 ? Math.sin((phaseIdx / SWAY_PHASES) * Math.PI * 2) * 1.15 * cz : 0;
       renderWoodVariantRaw(sctx, ax, ay, cz, variant, isTemperate, isFast, fx.showShadows, sway);
@@ -829,7 +834,7 @@ function drawDepositVisual(
 
     if (meta.glowColor) {
       // Crystalline shard spires (azurite, crystallis, voltarite, aurorite, xenocrystal)
-      const pulse = fx.showAmbientAnimations
+      const pulse = fx.showAmbientAnimations && !fx.noFlashes
         ? 0.88 + Math.sin(timeSec * 2.2 + tile.x * 0.7 + tile.y) * 0.12
         : 1;
       const drawSpires = (tCtx: CanvasRenderingContext2D, tx: number, ty: number, tz: number, p: number) => {
@@ -956,39 +961,11 @@ function drawDepositVisual(
   };
   const [dark, light] = colorMap[tile.deposit] || ['#777', '#aaa'];
 
+  const variant = Math.floor(noise(tile.x, tile.y) * 6);
   const sprite = getOrCreateDepositSprite(
-    `std|${tile.deposit}`,
-    36,
-    24,
-    18,
-    14,
-    (sctx, ax, ay, cz) => {
-      const rocks = [
-        [-7, 1, 7],
-        [5, -2, 6],
-        [1, 3, 8],
-      ];
-      for (const [ox, oy, r] of rocks) {
-        const rx = ax + ox * cz;
-        const ry = ay + oy * cz;
-        sctx.fillStyle = dark;
-        sctx.beginPath();
-        sctx.moveTo(rx - r * cz, ry + 2 * cz);
-        sctx.lineTo(rx - r * 0.4 * cz, ry - r * 0.8 * cz);
-        sctx.lineTo(rx + r * 0.5 * cz, ry - r * 0.6 * cz);
-        sctx.lineTo(rx + r * cz, ry + 2 * cz);
-        sctx.closePath();
-        sctx.fill();
-
-        sctx.fillStyle = light;
-        sctx.beginPath();
-        sctx.moveTo(rx - r * cz, ry + 2 * cz);
-        sctx.lineTo(rx - r * 0.4 * cz, ry - r * 0.8 * cz);
-        sctx.lineTo(rx, ry + 2 * cz);
-        sctx.closePath();
-        sctx.fill();
-      }
-    }
+    `std|${tile.deposit}|${variant}|${+fx.showShadows}`,
+    50, 36, 25, 21,
+    (c, x, y, scale) => oreCluster(c, x,y,scale,dark,light,variant)
   );
   if (sprite) {
     blitDepositSprite(ctx, sprite, sx, sy, z);
@@ -1334,6 +1311,7 @@ function drawConnectedOilPuddles(
 }
 
 let waterWaveMaskCanvas: HTMLCanvasElement | null = null;
+let waveFrame: {world:GameState;key:string;x:number;y:number;w:number;h:number;dpr:number} | undefined;
 
 function drawConnectedWaterWaves(
   ctx: CanvasRenderingContext2D,
@@ -1350,6 +1328,16 @@ function drawConnectedWaterWaves(
   const fx = getRenderEffectsConfig();
   if (fx.quality === 'ultra_low' || z < 0.28) return;
 
+  if (!visibleEntries.length) return;
+  const first=visibleEntries[0];
+  const rate=fx.quality==='ultra'?60:fx.quality==='high'?30:isLowPerf?10:20;
+  const maskKey=[state.terrainRevision,rot,first.tile.x,first.tile.y,first.sx,first.sy,z,
+    viewW,viewH,fx.quality,fx.showBuildingDetails,animate?Math.floor(timeSec*rate):-1,ctx.getTransform().a].join('|');
+  if (waveFrame?.world===state && waveFrame.key===maskKey && waterWaveMaskCanvas) {
+    const {w,h,x,y,dpr}=waveFrame;
+    ctx.drawImage(waterWaveMaskCanvas,0,0,w*dpr,h*dpr,x,y,w,h);
+    return;
+  }
   const hw = (TILE_W / 2) * z;
   const hh = (TILE_H / 2) * z;
   const waterEntries: Array<{ tile: Tile; sx: number; sy: number }> = [];
@@ -1644,6 +1632,7 @@ function drawConnectedWaterWaves(
 
       wctx.restore();
       wctx.globalCompositeOperation = 'source-over';
+      waveFrame={world:state,key:maskKey,w:boxW,h:boxH,dpr,x:left,y:top};
       ctx.drawImage(waterWaveMaskCanvas, 0, 0, boxW * dpr, boxH * dpr, left, top, boxW, boxH);
       return;
     }
@@ -1695,6 +1684,7 @@ function drawBeltItemRaw(
   ctx.strokeStyle = '#141920';
   ctx.lineWidth = Math.max(0.8, 1 * z);
 
+  if (drawCargo(ctx, ix, iy, z, def)) return;
   if (def.shape === 'log') {
     ctx.fillStyle = def.color;
     ctx.beginPath();
@@ -3081,8 +3071,8 @@ function drawConveyorTile(
   const railHalfW = 0.56;
   const trackHalfW = 0.40;
   const blocked = b.status === 'blocked' && showBottlenecks;
-  const beltSpeed = BUILDINGS[b.defId]?.beltSpeed || 2.3;
-  const scrollPhase = blocked || !fxCfg.showAnimatedMachinery ? 0 : (timeSec * beltSpeed * 0.85) % 2;
+  const beltSpeed = (BUILDINGS[b.defId]?.beltSpeed || 1.4) * (isCorner ? 4 / Math.PI : 1);
+  const scrollPhase = b.status !== 'running' || !fxCfg.showAnimatedMachinery ? 0 : (state.simTimeSec * beltSpeed * 4) % 2;
   const cleatStep = z < 0.58 || fxCfg.quality === 'ultra_low' ? 2 : 1;
   const accentCol =
     b.defId === 'underground_belt' || isUndergroundRamp
@@ -3090,8 +3080,8 @@ function drawConveyorTile(
       : isBridge || isBridgeRamp
       ? '#86B88A'
       : blocked
-      ? '#E07066'
-      : '#C49A57';
+      ? palette.red
+      : b.beltItems.length >= 3 ? palette.orange : palette.amber;
 
   const cacheZ = z > 1.55 ? 2.0 : z < 0.75 ? 1.0 : 1.5;
   const withSkirts = z >= 0.5 && fxCfg.quality !== 'ultra_low';
@@ -3372,7 +3362,12 @@ function drawConveyorTile(
     : 0;
 
   // 1-5 & 7-8a: Cached static straight chassis sprite
-  const strKey = `str|${isBridge ? 'br' : isSubCutaway ? 'ug' : 'st'}|d${dispDir}|f${hasFwdConn ? 1 : 0}|b${hasBackConn ? 1 : 0}|ls${leftSpan}|rs${rightSpan}|bx${isBoxJunction ? 1 : 0}|blk${blocked ? 1 : 0}|sh${fxCfg.showShadows ? 1 : 0}|sk${withSkirts ? 1 : 0}|lg${withLegs ? 1 : 0}|rv${withRivets ? 1 : 0}|z${cacheZ}`;
+  // The overview uses one shared frame per direction and tread position.
+  // Cargo remains independent and follows the exact simulation coordinates.
+  const overview = z < .78 && !isBoxJunction && !leftSpan && !rightSpan;
+  const frame = Math.floor(scrollPhase * 8);
+  const tread = overview ? `|${frame}|${accentCol}` : '';
+  const strKey = `str|${isBridge ? 'br' : isSubCutaway ? 'ug' : 'st'}|d${dispDir}|f${hasFwdConn ? 1 : 0}|b${hasBackConn ? 1 : 0}|ls${leftSpan}|rs${rightSpan}|bx${isBoxJunction ? 1 : 0}|blk${blocked ? 1 : 0}|sh${fxCfg.showShadows ? 1 : 0}|sk${withSkirts ? 1 : 0}|lg${withLegs ? 1 : 0}|rv${withRivets ? 1 : 0}|z${cacheZ}${tread}`;
   const strSprite = getOrCreateBeltSprite(strKey, cacheZ, (sctx, ax, ay, cz) => {
     drawStraightBeltBaseRaw(
       sctx,
@@ -3393,6 +3388,17 @@ function drawConveyorTile(
       withLegs,
       withRivets
     );
+    if (overview) {
+      const u = (frame/8-1)*.52;
+      const top = ay - (isBridge ? 13.5 : isSubCutaway ? -2 : 5.2)*cz;
+      sctx.strokeStyle=accentCol;
+      sctx.lineWidth=1.85*cz;
+      sctx.beginPath();
+      sctx.moveTo(ax+((u-.18)*fx0-.21*px0)*cz,top+((u-.18)*fy0-.21*py0)*cz);
+      sctx.lineTo(ax+(u+.1)*fx0*cz,top+(u+.1)*fy0*cz);
+      sctx.lineTo(ax+((u-.18)*fx0+.21*px0)*cz,top+((u-.18)*fy0+.21*py0)*cz);
+      sctx.stroke();
+    }
   });
   if (strSprite) {
     blitCachedSprite(ctx, strSprite, sx, sy, z);
@@ -3416,6 +3422,30 @@ function drawConveyorTile(
       withLegs,
       withRivets
     );
+  }
+
+  if(overview && strSprite) {
+    for(const item of b.beltItems) {
+      const [x,y]=pt(item.progress*2-1,0,-2*z);
+      drawBeltItemVisual(ctx,x,y,z,item.itemId);
+    }
+    return;
+  }
+  if(showDetails && z>1 && !isBoxJunction) {
+    const turn=scrollPhase*Math.PI;
+    for(const u of [-.65,.65]){
+      const [x,y]=pt(u,py>0?.51:-.51,1.3*z);
+      ctx.beginPath();
+      ctx.arc(x,y,1.85*z,0,Math.PI*2);
+      ctx.fillStyle=palette.alloy;
+      ctx.fill();
+      ctx.strokeStyle=palette.ink;
+      ctx.lineWidth=.9*z;
+      ctx.beginPath();
+      ctx.moveTo(x,y);
+      ctx.lineTo(x+Math.cos(turn)*1.58*z,y+Math.sin(turn)*1.58*z);
+      ctx.stroke();
+    }
   }
 
   // 6. Batched Scrolling Rubber Ribbed Treads & Directional Chevron Cleats continuous across connected seams
@@ -3573,7 +3603,7 @@ function drawCourierCitizen(
     dirY = 0.4;
   }
 
-  const isPaused = courier.waitTimer > 0;
+  const isPaused = courier.waitTimer > 0 || getRenderEffectsConfig().reducedMotion;
   const stride = isPaused ? 0 : Math.sin(courier.walkCycle * 9.5);
   const bob = isPaused ? 0 : Math.abs(Math.cos(courier.walkCycle * 9.5)) * 1.3 * z;
 
@@ -3801,7 +3831,7 @@ function drawRoadTileRaw(
   // Half-widths in tile-local (a, b) units (edge midpoint is at 1.0)
   const wEarth = 0.70;
   const wTrail = 0.52;
-  const wTread = 0.28;
+
   const edgeExt = 1.02; // 2% overlap strictly across connected tile edges to prevent subpixel seams
 
   const isStraightDR_UL = connCount === 2 && connDR && connUL;
@@ -3953,111 +3983,33 @@ function drawRoadTileRaw(
     }
   };
 
-  // --- LAYER 1: BASE TRODDEN EARTH VERGE ---
-  drawLayer(wEarth, '#544231');
-  // --- LAYER 2: PACKED GRAVEL & COMPACTED DIRT TRAIL ---
-  drawLayer(wTrail, '#7E6953');
-  // --- LAYER 3: SUNLIT CENTER FOOT-TRACK & RUNNER STRIP ---
-  drawLayer(wTread, '#9B866E');
-
-  // --- LAYER 4: NATURAL EMBEDDED GRAVEL STONES ---
-  const stonePalette = ['#A89883', '#C0B19D', '#6E5E4E', '#8A7A68', '#B3A490'];
-  const drawStoneAtAB = (a: number, b: number, sSize: number, colorIdx: number, angle = 0) => {
-    const [px, py] = tilePt(a, b);
-    const stoneR = sSize * z;
-    ctx.fillStyle = 'rgba(32, 23, 16, 0.4)';
-    ctx.beginPath();
-    ctx.ellipse(px, py + 0.6 * z, stoneR, stoneR * 0.55, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = stonePalette[colorIdx % stonePalette.length];
-    ctx.beginPath();
-    ctx.ellipse(px, py, stoneR, stoneR * 0.5, angle, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(235, 225, 210, 0.35)';
-    ctx.beginPath();
-    ctx.arc(px - stoneR * 0.25, py - stoneR * 0.15, Math.max(0.5, stoneR * 0.25), 0, Math.PI * 2);
-    ctx.fill();
-  };
-
+  // Concrete curb, painted shoulders and inset asphalt. Follow the road topology.
+  drawLayer(wEarth + .1, '#414a50');
+  drawLayer(wEarth + .04, '#abb3af');
+  drawLayer(wEarth - .05, palette.asphalt);
+  drawLayer(wTrail, '#505f6c');
+  ctx.strokeStyle = '#f6df98';
+  ctx.lineWidth = Math.max(.85,z);
+  ctx.beginPath();
   if (isTurn) {
-    const sa: -1 | 1 = connDR ? 1 : -1;
-    const sb: -1 | 1 = connDL ? 1 : -1;
-    for (let s = 0; s < 3; s++) {
-      const th = (0.18 + s * 0.32 + (pathRnd(s + 12) - 0.5) * 0.08) * (Math.PI / 2);
-      const rad = 1 + (pathRnd(s + 22) - 0.5) * 0.42;
-      const a = sa * (1 - rad * Math.cos(th));
-      const b = sb * (1 - rad * Math.sin(th));
-      const stoneSize = 1.3 + pathRnd(s + 32) * 1.1;
-      const colIdx = Math.floor(pathRnd(s + 42) * stonePalette.length);
-      drawStoneAtAB(a, b, stoneSize, colIdx, (pathRnd(s + 52) - 0.5) * 0.6);
+    const sa = connDR ? 1 : -1;
+    const sb = connDL ? 1 : -1;
+    for (let i=0; i<=6; i++) {
+      const t = (.2 + .6*i/6)*Math.PI/2;
+      const [x,y] = tilePt(sa*(1-Math.cos(t)), sb*(1-Math.sin(t)));
+      if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
     }
   } else {
-    const addArmStonesAB = (da: number, db: number, seedOffset: number) => {
-      for (let s = 0; s < 2; s++) {
-        const dist = 0.45 + s * 0.34 + (pathRnd(seedOffset + s) - 0.5) * 0.12;
-        const lat = (pathRnd(seedOffset + s + 10) - 0.5) * (wTrail * 0.65);
-        const a = da * dist - db * lat;
-        const b = db * dist + da * lat;
-        const stoneSize = 1.2 + pathRnd(seedOffset + s + 20) * 1.1;
-        const colIdx = Math.floor(pathRnd(seedOffset + s + 30) * stonePalette.length);
-        drawStoneAtAB(a, b, stoneSize, colIdx, (pathRnd(seedOffset + s + 40) - 0.5) * 0.6);
-      }
+    const dash = (a:number,b:number) => {
+      ctx.moveTo(...tilePt(a*.18,b*.18));
+      ctx.lineTo(...tilePt(a*.78,b*.78));
     };
-    if (connDR) addArmStonesAB(1, 0, 10);
-    if (connDL) addArmStonesAB(0, 1, 40);
-    if (connUL) addArmStonesAB(-1, 0, 70);
-    if (connUR) addArmStonesAB(0, -1, 100);
-
-    if (connCount >= 2) {
-      drawStoneAtAB(0, 0, 2.0 + pathRnd(5) * 0.7, 1, 0.15);
-      drawStoneAtAB((pathRnd(6) - 0.5) * 0.25, (pathRnd(7) - 0.5) * 0.25, 1.3, 3, -0.2);
-    } else if (connCount === 1) {
-      drawStoneAtAB(0, 0, 1.9, 0, 0);
-      drawStoneAtAB((pathRnd(8) - 0.5) * 0.22, (pathRnd(9) - 0.5) * 0.22, 1.2, 2, 0.3);
-    }
+    if(connDR) dash(1,0);
+    if(connUL) dash(-1,0);
+    if(connDL) dash(0,1);
+    if(connUR) dash(0,-1);
   }
-
-  // --- LAYER 5: SUBTLE DIRT WHEEL RUTS (straight & curved) ---
-  ctx.strokeStyle = 'rgba(74, 58, 42, 0.36)';
-  ctx.lineWidth = Math.max(1.0, 1.35 * z);
-  const rutOff = 0.22;
-  if (isStraightDR_UL) {
-    ctx.beginPath();
-    const [a0, b0] = tilePt(-1.01, -rutOff);
-    const [a1, b1] = tilePt(1.01, -rutOff);
-    const [c0, d0] = tilePt(-1.01, rutOff);
-    const [c1, d1] = tilePt(1.01, rutOff);
-    ctx.moveTo(a0, b0);
-    ctx.lineTo(a1, b1);
-    ctx.moveTo(c0, d0);
-    ctx.lineTo(c1, d1);
-    ctx.stroke();
-  } else if (isStraightDL_UR) {
-    ctx.beginPath();
-    const [a0, b0] = tilePt(-rutOff, -1.01);
-    const [a1, b1] = tilePt(-rutOff, 1.01);
-    const [c0, d0] = tilePt(rutOff, -1.01);
-    const [c1, d1] = tilePt(rutOff, 1.01);
-    ctx.moveTo(a0, b0);
-    ctx.lineTo(a1, b1);
-    ctx.moveTo(c0, d0);
-    ctx.lineTo(c1, d1);
-    ctx.stroke();
-  } else if (isTurn) {
-    const sa: -1 | 1 = connDR ? 1 : -1;
-    const sb: -1 | 1 = connDL ? 1 : -1;
-    const steps = 8;
-    ctx.beginPath();
-    for (const rRut of [1 - rutOff, 1 + rutOff]) {
-      for (let i = 0; i <= steps; i++) {
-        const th = (i / steps) * (Math.PI / 2);
-        const [rx, ry] = tilePt(sa * (1 - rRut * Math.cos(th)), sb * (1 - rRut * Math.sin(th)));
-        if (i === 0) ctx.moveTo(rx, ry);
-        else ctx.lineTo(rx, ry);
-      }
-    }
-    ctx.stroke();
-  }
+  ctx.stroke();
 }
 
 function isRailConnected(
@@ -5150,47 +5102,6 @@ function acquireTopoState(size: number): Uint8Array {
   return topoStatePool;
 }
 
-const STATIC_BUILDING_DEFS = new Set<string>([
-  'grain_silo',
-  'liquid_storage_tank',
-  'small_warehouse',
-  'distribution_center',
-  'general_store',
-  'furniture_store',
-  'clothing_store',
-  'advanced_residential_complex',
-  'electrical_substation',
-  'fire_station',
-  'administration_building',
-  'clothing_factory',
-  'furniture_factory',
-  'energy_cell_manufacturer',
-  'quantum_assembly_plant',
-  'fusion_core_factory',
-  'wheat_farm',
-  'vegetable_farm',
-  'large_automated_farm',
-  'fruit_orchard',
-  'dairy_farm',
-  'greenhouse',
-  'apartment_building',
-  'market',
-  'solar_panel',
-  'water_tower',
-]);
-
-// Buildings whose only running animation is tiny 3-4px rooftop vent fans (<2.8px at z < 0.68)
-const VENT_FAN_ONLY_DEFS = new Set<string>([
-  'large_warehouse',
-  'refrigerated_storage',
-  'grocery_store',
-  'shopping_center',
-  'hospital',
-  'butcher',
-  'food_processing_facility',
-  'chemical_refinery',
-]);
-
 const IDLE_CACHEABLE_EXCLUDED_DEFS = new Set<string>([
   'train_station',
   'water_wheel',
@@ -5228,11 +5139,7 @@ function drawBuildingVisual(
     if (showBottlenecks) {
       drawBeltJamHeadBadge(ctx, sx, sy, z, b, state, warningHitboxes, highlightedWarningId);
     }
-    if (isSelected) {
-      ctx.strokeStyle = '#E5B756';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(sx - 18 * z, sy - 14 * z, 36 * z, 26 * z);
-    }
+
     return;
   }
 
@@ -5265,6 +5172,12 @@ function drawBuildingVisual(
   let topLabelY = sy - 20 * z;
   const fx = getRenderEffectsConfig();
   const isRunning = b.status === 'running';
+  const distant = z < .78 && !isSelected;
+  const motion = b.id==='__ghost__' ? null : sampleMotion(b,state.simTimeSec,fx.wallTime ?? timeSec);
+  const age = !motion || fx.reducedMotion ? 1 : Math.max(0,Math.min(1,((fx.wallTime ?? timeSec)-motion.upgrade)/.68));
+  const phase = motion?.phase ?? b.craftProgress;
+  const layered = !distant && (newWorkshops.has(b.defId) || b.defId === 'distribution_center');
+  const machineClock=fx.reducedMotion ? 0 : b.recipeId && motion ? motion.machineTime : timeSec;
   const isCacheEligible =
     !isSelected &&
     b.id !== '__ghost__' &&
@@ -5273,8 +5186,8 @@ function drawBuildingVisual(
     b.defId !== 'water_wheel' &&
     b.defId !== 'water_pump' &&
     b.defId !== 'sales_tunnel' &&
-    (STATIC_BUILDING_DEFS.has(b.defId) ||
-      (z < 0.68 && VENT_FAN_ONLY_DEFS.has(b.defId)) ||
+    age >= 1 &&
+    (distant || layered ||
       (!fx.showAnimatedMachinery &&
         !fx.showParticlesAndSmoke &&
         (!fx.showAmbientAnimations || b.defId !== 'livestock_farm')) ||
@@ -5284,7 +5197,7 @@ function drawBuildingVisual(
   if (isCacheEligible && typeof document !== 'undefined') {
     const cacheZ = z > 1.55 ? 2.0 : z < 0.75 ? 1.0 : 1.5;
     const recipeKey = b.defId === 'crystal_processor' ? `|rec:${b.recipeId || ''}` : '';
-    const key = `${b.defId}|br${b.rotation}|cr${camRot}|r${isRunning ? 1 : 0}|q${fx.quality}|sh${fx.showShadows ? 1 : 0}|dt${fx.showBuildingDetails ? 1 : 0}|z${cacheZ}${recipeKey}`;
+    const key = `${b.defId}|lv${b.level}|${b.status}|layers${+layered}|${+!!(fx.showCouriers && b.assignedWorkers)}|br${b.rotation}|cr${camRot}|r${isRunning ? 1 : 0}|q${fx.quality}|sh${fx.showShadows ? 1 : 0}|dt${fx.showBuildingDetails ? 1 : 0}|z${cacheZ}${recipeKey}`;
     let entry = buildingSpriteCache.get(key);
     if (entry) {
       buildingSpriteCache.delete(key);
@@ -5308,6 +5221,7 @@ function drawBuildingVisual(
       if (sctx) {
         const ax = halfSpanX * cacheZ;
         const ay = padTop * cacheZ;
+        // The overview uses the rest pose. Keep per-frame work for visible cargo.
         const rawTopY = drawDetailedBuilding(
           sctx,
           ax,
@@ -5318,7 +5232,10 @@ function drawBuildingVisual(
           0,
           camRot,
           undefined,
-          undefined
+          undefined,
+          0,
+          1,
+          layered
         );
         entry = {
           canvas: spriteCanvas,
@@ -5343,6 +5260,7 @@ function drawBuildingVisual(
         entry.canvas.width * scale,
         entry.canvas.height * scale
       );
+      if(layered)drawEquipment(ctx,sx,sy,z,b,def,camRot,phase,machineClock);
       topLabelY = sy + entry.topLabelOffset * z;
       cachedDrawn = true;
     }
@@ -5356,11 +5274,18 @@ function drawBuildingVisual(
       z,
       b,
       isSelected,
-      timeSec,
+      machineClock,
       camRot,
       waterWheelPos,
-      stationSignalStatus
+      stationSignalStatus,
+      phase,
+      1-(1-age)**3
     );
+  }
+
+  if (age<1) sparks(ctx,sx,sy,z,age,true);
+  if (motion && z>=.85 && state.simTimeSec-motion.produced < .45) {
+    sparks(ctx,sx,sy-17*z,z,(state.simTimeSec-motion.produced)/.45,false);
   }
 
   // Operational warning badge (steady industrial indicator)
@@ -5368,7 +5293,7 @@ function drawBuildingVisual(
     const bx = b.defId === 'water_wheel' && waterWheelPos ? waterWheelPos.hx : sx;
     const by = topLabelY;
     const isHighlighted = highlightedWarningId === b.id;
-    const radius = (isHighlighted ? 8.5 : 7) * z;
+    const radius = Math.max(6, (isHighlighted ? 9 : 7.5) * z);
 
     if (isHighlighted) {
       ctx.fillStyle = 'rgba(229, 233, 236, 0.22)';
@@ -5379,10 +5304,10 @@ function drawBuildingVisual(
 
     ctx.fillStyle =
       b.status === 'no_power' || b.status === 'no_water' || b.status === 'no_deposit'
-        ? '#E05B5B'
+        ? palette.red
         : b.status === 'output_full'
-        ? '#E07D54'
-        : '#E5B756';
+        ? palette.orange
+        : palette.amber;
     ctx.beginPath();
     ctx.arc(bx, by, radius, 0, Math.PI * 2);
     ctx.fill();
@@ -5395,15 +5320,21 @@ function drawBuildingVisual(
     ctx.textBaseline = 'middle';
     const sym =
       b.status === 'no_power'
-        ? '⚡'
+        ? 'ϟ'
         : b.status === 'no_water'
-        ? '💧'
+        ? ''
         : b.status === 'no_deposit'
         ? '✕'
         : b.status === 'output_full'
         ? '■'
-        : '!';
-    ctx.fillText(sym, bx, by + 0.5);
+        : b.status === 'no_workers' ? '♟' : '!';
+    if (b.status==='no_water') {
+      ctx.beginPath();
+      ctx.moveTo(bx,by-radius*.72);
+      ctx.quadraticCurveTo(bx-radius*.95,by+radius*.52,bx,by+radius*.57);
+      ctx.quadraticCurveTo(bx+radius*.95,by+radius*.52,bx,by-radius*.72);
+      ctx.fill();
+    } else ctx.fillText(sym, bx, by + 0.5);
 
     if (showBottlenecks && b.status === 'missing_input' && b.missingItem && ITEMS[b.missingItem] && z >= 0.65) {
       ctx.fillStyle = ITEMS[b.missingItem].color;
@@ -5450,6 +5381,7 @@ export interface DragPreviewStep {
 export interface RenderInputState {
   hoveredTile: { gx: number; gy: number } | null;
   activeBuildDefId: string | null;
+  relocatingBuildingId?: string | null;
   buildRotation: Direction;
   selectedBuildingId: string | null;
   selectedTrainId?: string | null;
@@ -5457,6 +5389,9 @@ export interface RenderInputState {
   showGridLines: boolean;
   showBottlenecks: boolean;
   graphicsQuality?: GraphicsQuality;
+  reducedMotion?: boolean;
+  fewerParticles?: boolean;
+  noFlashes?: boolean;
   showShadows?: boolean;
   showBuildingDetails?: boolean;
   showParticlesAndSmoke?: boolean;
@@ -5486,12 +5421,18 @@ export function renderWorld(
   const isVeryLow = quality === 'ultra_low';
   const isLowPerf = quality === 'performance' || isVeryLow;
   const showShadows = input.showShadows ?? !isVeryLow;
+  const wallTime = timeSec;
+  timeSec = input.reducedMotion ? 0 : state.simTimeSec;
   const showBuildingDetails = input.showBuildingDetails ?? !isLowPerf;
-  const showParticlesAndSmoke = input.showParticlesAndSmoke ?? !isLowPerf;
-  const showAmbientAnimations = input.showAmbientAnimations ?? !isLowPerf;
-  const showAnimatedMachinery = input.showAnimatedMachinery ?? !isVeryLow;
+  const showParticlesAndSmoke = (input.showParticlesAndSmoke ?? !isLowPerf) && !input.reducedMotion && camera.zoom>=.78;
+  const showAmbientAnimations = (input.showAmbientAnimations ?? !isLowPerf) && !input.reducedMotion;
+  const showAnimatedMachinery = (input.showAnimatedMachinery ?? !isVeryLow) && !input.reducedMotion;
   setRenderEffectsConfig({
-    quality,
+    quality, wallTime,
+    noFlashes: input.noFlashes,
+    fewerParticles: input.fewerParticles,
+    reducedMotion: input.reducedMotion,
+    showCouriers: input.showCouriers ?? true,
     showShadows,
     showBuildingDetails,
     showParticlesAndSmoke,
@@ -5570,42 +5511,67 @@ export function renderWorld(
   }
 
   // Pass 1: Cached Offscreen Terrain Chunks + Subtle Water Shimmer
-  const cacheZoom = TERRAIN_CACHE_ZOOM;
+  const cacheZoom = isLowPerf || z < .78 ? 1 : TERRAIN_CACHE_ZOOM;
+
+  const configKey = `${state.seed}|${state.width}x${state.height}|q${getRenderEffectsConfig().quality}|g${input.showGridLines ? 1 : 0}|t${state.terrainRevision ?? 0}|z${cacheZoom}`;
+  if (terrainWorld !== state || configKey !== terrainCacheConfigKey) {
+    terrainWorld = state;
+    terrainChunkCache.clear();
+    terrainCacheConfigKey = configKey;
+  }
 
   const chunksX = Math.ceil(width / TERRAIN_CHUNK_TILES);
   const chunksY = Math.ceil(height / TERRAIN_CHUNK_TILES);
   const visibleChunks: TerrainChunkEntry[] = [];
 
-  for (let cry = 0; cry < chunksY; cry++) {
-    for (let crx = 0; crx < chunksX; crx++) {
-      const rx0 = crx * TERRAIN_CHUNK_TILES;
-      const rx1 = Math.min(width - 1, rx0 + TERRAIN_CHUNK_TILES - 1);
-      const ry0 = cry * TERRAIN_CHUNK_TILES;
-      const ry1 = Math.min(height - 1, ry0 + TERRAIN_CHUNK_TILES - 1);
+  const dpr=ctx.getTransform().a;
+  const pxW=Math.ceil(viewW*dpr),pxH=Math.ceil(viewH*dpr);
+  const key=[terrainCacheConfigKey,rot,camIsoX,camIsoY,z,viewW,viewH,dpr].join('|');
+  const stable=backdrop?.world===state && backdrop.key===key;
+  if (!stable) {
+    for (let cry = 0; cry < chunksY; cry++) {
+      for (let crx = 0; crx < chunksX; crx++) {
+        const rx0 = crx * TERRAIN_CHUNK_TILES;
+        const rx1 = Math.min(width - 1, rx0 + TERRAIN_CHUNK_TILES - 1);
+        const ry0 = cry * TERRAIN_CHUNK_TILES;
+        const ry1 = Math.min(height - 1, ry0 + TERRAIN_CHUNK_TILES - 1);
 
-      const estMinSx = halfViewW + ((rx0 - ry1) * halfTileW - TILE_W - camIsoX) * z;
-      const estMaxSx = halfViewW + ((rx1 - ry0) * halfTileW + TILE_W - camIsoX) * z;
-      const estMinSy = halfViewH + ((rx0 + ry0) * halfTileH - 9 * ELEV_STEP - TILE_H - camIsoY) * z;
-      const estMaxSy = halfViewH + ((rx1 + ry1) * halfTileH + TILE_H + 24 - camIsoY) * z;
+        const estMinSx = halfViewW + ((rx0 - ry1) * halfTileW - TILE_W - camIsoX) * z;
+        const estMaxSx = halfViewW + ((rx1 - ry0) * halfTileW + TILE_W - camIsoX) * z;
+        const estMinSy = halfViewH + ((rx0 + ry0) * halfTileH - 9 * ELEV_STEP - TILE_H - camIsoY) * z;
+        const estMaxSy = halfViewH + ((rx1 + ry1) * halfTileH + TILE_H + 24 - camIsoY) * z;
 
-      if (estMaxSx < 0 || estMinSx > viewW || estMaxSy < 0 || estMinSy > viewH) {
-        continue;
+        if (estMaxSx < 0 || estMinSx > viewW || estMaxSy < 0 || estMinSy > viewH) {
+          continue;
+        }
+
+        const chunk = getOrBuildTerrainChunk(state, rot, input.showGridLines, cacheZoom, crx, cry);
+        if (chunk) visibleChunks.push(chunk);
       }
-
-      const chunk = getOrBuildTerrainChunk(state, rot, input.showGridLines, cacheZoom, crx, cry);
-      if (chunk) visibleChunks.push(chunk);
     }
+
   }
 
-  if (visibleChunks.length > 0) {
-    visibleChunks.sort((a, b) => a.crx + a.cry - (b.crx + b.cry));
-    for (const chunk of visibleChunks) {
-      const destX = halfViewW + (chunk.originWx - camIsoX) * z;
-      const destY = halfViewH + (chunk.originWy - camIsoY) * z;
-      const destW = (chunk.canvas.width / cacheZoom) * z;
-      const destH = (chunk.canvas.height / cacheZoom) * z;
-      ctx.drawImage(chunk.canvas, destX, destY, destW, destH);
+  if (stable || visibleChunks.length > 0) {
+    if(!stable){
+      const canvas=backdrop?.canvas ?? document.createElement('canvas');
+      if(canvas.width!==pxW)canvas.width=pxW;
+      if(canvas.height!==pxH)canvas.height=pxH;
+      const target=canvas.getContext('2d',{alpha:false})!;
+      target.setTransform(dpr,0,0,dpr,0,0);
+      target.fillStyle='#101419';
+      target.fillRect(0,0,viewW,viewH);
+      visibleChunks.sort((a, b) => a.crx + a.cry - (b.crx + b.cry));
+      for (const chunk of visibleChunks) {
+        const destX = halfViewW + (chunk.originWx - camIsoX) * z;
+        const destY = halfViewH + (chunk.originWy - camIsoY) * z;
+        const destW = (chunk.canvas.width / cacheZoom) * z;
+        const destH = (chunk.canvas.height / cacheZoom) * z;
+        target.drawImage(chunk.canvas, destX, destY, destW, destH);
+      }
+      backdrop={canvas,key,world:state};
     }
+    ctx.drawImage(backdrop!.canvas,0,0,pxW/dpr,pxH/dpr);
   } else {
     for (const entry of visibleEntries) {
       drawTileDiamond(ctx, entry.sx, entry.sy, z, entry.tile, timeSec, input.showGridLines, true);
@@ -5628,6 +5594,20 @@ export function renderWorld(
     showAmbientAnimations,
     isLowPerf
   );
+
+  // Keep the build grid local and independent of the baked terrain cache.
+  if (!input.showGridLines && input.activeBuildDefId && input.hoveredTile) {
+    ctx.beginPath();
+    for (const {tile,sx,sy} of visibleEntries) {
+      if(Math.abs(tile.x-input.hoveredTile.gx)>6 || Math.abs(tile.y-input.hoveredTile.gy)>6)continue;
+      ctx.moveTo(sx-32*z,sy);
+      ctx.lineTo(sx,sy+16*z);
+      ctx.lineTo(sx+32*z,sy);
+    }
+    ctx.lineWidth=1;
+    ctx.strokeStyle='#14213d64';
+    ctx.stroke();
+  }
 
   // Pass 1.5: Environmental Pollution Heatmap Overlay
   if (input.overlayMode === 'pollution' && state.pollutionGrid) {
@@ -6015,6 +5995,11 @@ export function renderWorld(
 
   for (const idx of drawOrder) {
     const item = sceneItems[idx];
+    if(item.kind==='building' || item.kind==='bridge') {
+      const currentDef=BUILDINGS[item.b.defId];
+      const short=currentDef && (currentDef.isBelt || currentDef.isRoad);
+      if(short && (item.sx < -38*z || item.sx>viewW+38*z || item.sy < -24*z || item.sy>viewH+42*z))continue;
+    }
     if (item.kind === 'deposit') {
       drawDepositVisual(ctx, item.sx, item.sy, z, item.tile, timeSec);
     } else if (item.kind === 'platform') {
@@ -6584,7 +6569,7 @@ export function renderWorld(
         drawIsoBox(ub, 0.32, 0.39, -0.04, 0.04, 10.8, 16.0, '#1D2228', '#14171C', '#0E1014');
         drawIsoBox(ub, 0.31, 0.40, -0.05, 0.05, 16.0, 17.2, '#F0C76B', '#C49A57', '#9A743B');
 
-        const puffCount = train.state === 'moving' ? 4 : 2;
+        const puffCount = !showParticlesAndSmoke ? 0 : input.fewerParticles ? 1 : train.state === 'moving' ? 4 : 2;
         for (let p = 0; p < puffCount; p++) {
           const speedRate = train.state === 'moving' ? 2.4 : 0.7;
           const ph = ((p + timeSec * speedRate) / puffCount) % 1;
@@ -6895,6 +6880,31 @@ export function renderWorld(
     }
   }
 
+  // Highlight the actual rotated footprint, including roads, rails and platforms.
+  if(input.selectedBuildingId && !input.activeBuildDefId) {
+    const b=state.buildings[input.selectedBuildingId];
+    const def=b && BUILDINGS[b.defId];
+    if(def){
+      const {w,h}=getRotatedFootprint(def,b.rotation);
+      const elev=getEffectiveTileElevation(state,b.x,b.y);
+      ctx.save();
+      ctx.beginPath();
+      for(const [u,v] of [[0,0],[w,0],[w,h],[0,h]]){
+        const {sx,sy}=gridToScreen(b.x+u-.5,b.y+v-.5,elev,camera,state,viewW,viewH);
+        ctx.lineTo(sx,sy);
+      }
+      ctx.closePath();
+      ctx.lineJoin='round';
+      ctx.lineWidth=5;
+      ctx.strokeStyle='#14213d88';
+      ctx.stroke();
+      ctx.lineWidth=2.3;
+      ctx.strokeStyle=palette.amber;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   // Pass 5: Hovered Tile / Building Placement Ghost Preview
   if (input.hoveredTile) {
     const { gx, gy } = input.hoveredTile;
@@ -6903,7 +6913,7 @@ export function renderWorld(
       if (input.activeBuildDefId) {
         const def = BUILDINGS[input.activeBuildDefId];
         if (def) {
-          const check = validatePlacement(state, input.activeBuildDefId, gx, gy, input.buildRotation);
+          const check = validatePlacement(state, input.activeBuildDefId, gx, gy, input.buildRotation, input.relocatingBuildingId || undefined);
           const { w, h } = getRotatedFootprint(def, input.buildRotation);
           const wwTiles = def.id === 'water_wheel' ? getWaterWheelTiles(gx, gy, input.buildRotation) : null;
           for (let dy = 0; dy < h; dy++) {
@@ -6934,7 +6944,7 @@ export function renderWorld(
               ctx.closePath();
               if (check.valid) {
                 ctx.fillStyle = isWheelTile ? 'rgba(92, 164, 214, 0.42)' : 'rgba(52, 168, 103, 0.38)';
-                ctx.strokeStyle = isWheelTile ? '#5CA4D6' : '#34A867';
+                ctx.strokeStyle = isWheelTile ? palette.blue : palette.green;
               } else {
                 ctx.fillStyle = 'rgba(201, 74, 74, 0.42)';
                 ctx.strokeStyle = '#E05B5B';
@@ -7033,6 +7043,14 @@ export function renderWorld(
               activeTicks: 0,
               beltItems: [],
             };
+            if(input.relocatingBuildingId){
+              const original=state.buildings[input.relocatingBuildingId];
+              if(original) {
+                ghostInstance.level=original.level;
+                ghostInstance.recipeId=original.recipeId;
+                ghostInstance.status=original.status;
+              }
+            }
             const ghostWwPos =
               def.id === 'water_wheel'
                 ? computeWaterWheelScreenCoords(ghostInstance, state, camera, viewW, viewH)
@@ -7056,6 +7074,34 @@ export function renderWorld(
               undefined,
               ghostWwPos
             );
+            ctx.restore();
+          }
+          if(def.isBelt) {
+            const {sx,sy}=gridToScreen(gx,gy,getEffectiveTileElevation(state,gx,gy),camera,state,viewW,viewH);
+            const out=(input.buildRotation+rot)%4;
+            const incoming=(out+(def.id==='conveyor_belt_ltr'?3:def.id==='conveyor_belt_rtl'?1:2))%4;
+            const ports=[incoming,out];
+            if(def.id==='splitter'||def.id==='filter_belt')ports.push((out+1)%4,(out+3)%4);
+            ctx.save();
+            ports.forEach((dir,index)=>{
+              const [vx,vy]=EDGE_MID_VEC[dir as Direction];
+              ctx.save();
+              ctx.translate(sx+vx*z*1.22,sy+vy*z*1.22);
+              ctx.rotate(Math.atan2(vy,vx)+(index===0?Math.PI:0));
+              ctx.fillStyle=check.valid?(index===0?palette.blue:palette.amber):palette.red;
+              ctx.strokeStyle=palette.ink;
+              ctx.lineWidth=1.5;
+              ctx.beginPath();
+              ctx.arc(0,0,6.6,0,Math.PI*2);
+              ctx.fill();
+              ctx.stroke();
+              ctx.beginPath();
+              ctx.moveTo(-2,-3);
+              ctx.lineTo(2,0);
+              ctx.lineTo(-2,3);
+              ctx.stroke();
+              ctx.restore();
+            });
             ctx.restore();
           }
         }

@@ -1,3 +1,4 @@
+import { Wordmark } from './Identity';
 import React, { useState } from 'react';
 import { KeyRound, Mail, ShieldAlert, UserPlus } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -58,26 +59,28 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const combinedError = localError || authError;
 
   return (
-    <div className="h-screen w-screen bg-[#18110e] text-[#f6e7cb] flex items-center justify-center p-4 overflow-y-auto">
-      <div className="w-full max-w-md bg-[#2f201a] border-4 border-[#1b1412] rounded-sm overflow-hidden shadow-2xl">
+    <div className="valley-screen login">
+      <div className="login-wrap">
+        <Wordmark/>
+        <div className="access-panel">
         {/* Header */}
-        <div className="px-6 py-4 border-b-4 border-[#1b1412] menu-rail-metal">
+        <div className="px-6 pt-5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
-              <span className="w-2.5 h-2.5 bg-[#f2b632] border border-[#6e574e] shrink-0" />
-              <span className="font-mono-num text-[11px] uppercase tracking-widest text-[#c6b092]">
+              <span className="w-2.5 h-2.5 bg-signal border border-line shrink-0" />
+              <span className="font-mono-num text-[11px] uppercase tracking-widest text-mist">
                 {t('loginTerminal')}
               </span>
             </div>
             {onChangeLanguage && (
-              <div className="flex items-center border border-[#6e574e] rounded-sm overflow-hidden text-[10px] font-mono-num">
+              <div className="flex items-center border border-line rounded-lg overflow-hidden text-[10px] font-mono-num">
                 <button
                   type="button"
                   onClick={() => onChangeLanguage('en')}
                   className={`px-2 py-0.5 cursor-pointer ${
                     language === 'en'
-                      ? 'bg-[#f2b632] text-[#24160b] font-bold'
-                      : 'bg-[#18110e] text-[#c6b092] hover:text-[#f6e7cb]'
+                      ? 'bg-signal text-ink font-bold'
+                      : 'bg-base text-mist hover:text-ice'
                   }`}
                 >
                   EN
@@ -87,8 +90,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   onClick={() => onChangeLanguage('sv')}
                   className={`px-2 py-0.5 cursor-pointer ${
                     language === 'sv'
-                      ? 'bg-[#f2b632] text-[#24160b] font-bold'
-                      : 'bg-[#18110e] text-[#c6b092] hover:text-[#f6e7cb]'
+                      ? 'bg-signal text-ink font-bold'
+                      : 'bg-base text-mist hover:text-ice'
                   }`}
                 >
                   SV
@@ -96,19 +99,19 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </div>
             )}
           </div>
-          <h1 className="font-stencil text-xl font-bold tracking-wider uppercase text-[#f2b632] mt-2">
+          <h1 className="font-stencil text-xl font-bold tracking-wider uppercase text-signal mt-2">
             {t('loginTitle')}
           </h1>
-          <p className="text-xs text-[#c6b092] mt-0.5">{t('loginSubtitle')}</p>
+          <p className="text-xs text-mist mt-0.5">{t('loginSubtitle')}</p>
         </div>
 
-        <div className="menu-steel-wall p-6 space-y-5">
+        <div className="p-6 pt-4 space-y-4">
           {/* Google Sign In */}
           <button
             type="button"
             disabled={isBusy}
             onClick={signInGoogle}
-            className="w-full flex items-center justify-center gap-3 px-4 py-2.5 rounded-sm bg-[#f6e7cb] hover:bg-[#e5d2af] disabled:opacity-60 text-[#24160b] border-2 border-[#6e574e] font-semibold text-xs transition-colors cursor-pointer"
+            className="w-full flex items-center justify-center gap-3 px-4 py-2.5 rounded-lg bg-ice hover:bg-mist disabled:opacity-60 text-ink border-2 border-line font-semibold text-xs transition-colors cursor-pointer"
           >
             <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
               <path
@@ -132,22 +135,22 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           </button>
 
           <div className="relative flex items-center justify-center">
-            <div className="border-t border-[#6e574e] w-full" />
-            <span className="bg-[#251b17] border border-[#6e574e]/60 px-3 py-0.5 text-[10px] font-mono-num uppercase tracking-wider text-[#c6b092] shrink-0">
+            <div className="border-t border-line w-full" />
+            <span className="bg-deck border border-line/60 px-3 py-0.5 text-[10px] font-mono-num uppercase tracking-wider text-mist shrink-0">
               {t('orEmail')}
             </span>
-            <div className="border-t border-[#6e574e] w-full" />
+            <div className="border-t border-line w-full" />
           </div>
 
           {/* Auth Mode Switch */}
-          <div className="grid grid-cols-2 border-2 border-[#1b1412] rounded-sm overflow-hidden bg-[#18110e]">
+          <div className="grid grid-cols-2 border-2 border-base rounded-lg overflow-hidden bg-base">
             <button
               type="button"
               onClick={() => switchMode('login')}
               className={`py-2 text-xs font-stencil uppercase tracking-wider transition-colors cursor-pointer ${
                 mode === 'login'
-                  ? 'bg-[#eaa828] text-[#24160b] font-bold'
-                  : 'text-[#c6b092] hover:text-[#f6e7cb]'
+                  ? 'bg-signal text-ink font-bold'
+                  : 'text-mist hover:text-ice'
               }`}
             >
               {t('signIn')}
@@ -157,8 +160,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               onClick={() => switchMode('register')}
               className={`py-2 text-xs font-stencil uppercase tracking-wider transition-colors cursor-pointer ${
                 mode === 'register'
-                  ? 'bg-[#eaa828] text-[#24160b] font-bold'
-                  : 'text-[#c6b092] hover:text-[#f6e7cb]'
+                  ? 'bg-signal text-ink font-bold'
+                  : 'text-mist hover:text-ice'
               }`}
             >
               {t('createAccount')}
@@ -166,14 +169,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           </div>
 
           {combinedError && (
-            <div className="p-3 rounded-sm bg-[#18110e] border border-[#d9624d] text-xs text-[#f6e7cb] flex items-start gap-2">
-              <ShieldAlert className="w-4 h-4 text-[#d9624d] shrink-0 mt-0.5" />
+            <div className="p-3 rounded-lg bg-base border border-failure text-xs text-ice flex items-start gap-2">
+              <ShieldAlert className="w-4 h-4 text-failure shrink-0 mt-0.5" />
               <span>{combinedError}</span>
             </div>
           )}
 
           {authNotice && (
-            <div className="p-3 rounded-sm bg-[#18110e] border border-[#9ac96b] text-xs text-[#f6e7cb]">
+            <div className="p-3 rounded-lg bg-base border border-success text-xs text-ice">
               {authNotice}
             </div>
           )}
@@ -182,7 +185,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           <form onSubmit={handleSubmit} className="space-y-3.5">
             {mode === 'register' && (
               <div>
-                <label className="block text-xs font-medium text-[#c6b092] mb-1">
+                <label className="block text-xs font-medium text-mist mb-1">
                   {t('displayName')}
                 </label>
                 <input
@@ -191,31 +194,31 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
                   placeholder="Director Vance"
-                  className="w-full bg-[#18110e] border border-[#6e574e] rounded-sm px-3 py-2 text-xs text-[#f6e7cb] focus:outline-none focus:border-[#f2b632]"
+                  className="w-full bg-base border border-line rounded-lg px-3 py-2 text-xs text-ice focus:outline-none focus:border-signal"
                 />
               </div>
             )}
 
             <div>
-              <label className="block text-xs font-medium text-[#c6b092] mb-1">
+              <label className="block text-xs font-medium text-mist mb-1">
                 {t('emailAddress')}
               </label>
               <div className="relative">
-                <Mail className="w-3.5 h-3.5 text-[#937a65] absolute left-3 top-1/2 -translate-y-1/2" />
+                <Mail className="w-3.5 h-3.5 text-dim absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="operator@factory-empire.com"
-                  className="w-full bg-[#18110e] border border-[#6e574e] rounded-sm pl-9 pr-3 py-2 text-xs text-[#f6e7cb] focus:outline-none focus:border-[#f2b632]"
+                  className="w-full bg-base border border-line rounded-lg pl-9 pr-3 py-2 text-xs text-ice focus:outline-none focus:border-signal"
                 />
               </div>
             </div>
 
             <div>
               <div className="flex items-center justify-between mb-1">
-                <label className="block text-xs font-medium text-[#c6b092]">
+                <label className="block text-xs font-medium text-mist">
                   {t('password')}
                 </label>
                 {mode === 'login' && (
@@ -223,14 +226,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     type="button"
                     disabled={isBusy}
                     onClick={() => sendPasswordReset(email)}
-                    className="text-[11px] text-[#e4a124] hover:text-[#f2b632] hover:underline cursor-pointer"
+                    className="text-[11px] text-signal hover:text-signal hover:underline cursor-pointer"
                   >
                     {t('forgotPassword')}
                   </button>
                 )}
               </div>
               <div className="relative">
-                <KeyRound className="w-3.5 h-3.5 text-[#937a65] absolute left-3 top-1/2 -translate-y-1/2" />
+                <KeyRound className="w-3.5 h-3.5 text-dim absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="password"
                   required
@@ -238,7 +241,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full bg-[#18110e] border border-[#6e574e] rounded-sm pl-9 pr-3 py-2 text-xs text-[#f6e7cb] focus:outline-none focus:border-[#f2b632]"
+                  className="w-full bg-base border border-line rounded-lg pl-9 pr-3 py-2 text-xs text-ice focus:outline-none focus:border-signal"
                 />
               </div>
             </div>
@@ -246,7 +249,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             <button
               type="submit"
               disabled={isBusy}
-              className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-sm bg-[#eaa828] hover:bg-[#f2b632] border border-[#f6c744] disabled:opacity-60 text-[#24160b] font-stencil font-bold uppercase tracking-wider text-xs transition-colors cursor-pointer"
+              className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-signal hover:bg-signal border border-sun disabled:opacity-60 text-ink font-stencil font-bold uppercase tracking-wider text-xs transition-colors cursor-pointer"
             >
               {mode === 'register' ? (
                 <>
@@ -263,7 +266,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           </form>
         </div>
 
-        <div className="h-3.5 menu-hazard-strip border-t-2 border-[#1b1412]" />
+        </div>
       </div>
     </div>
   );

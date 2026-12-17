@@ -1,3 +1,5 @@
+import { apron, drawEquipment, drawRearLayer, newWorkshops, plume, serviceCabinet, usesServiceWing, works } from './industrial';
+import { wallFinish } from './artDirection';
 import { BUILDINGS } from '../data/buildings';
 import { BuildingInstance, Direction } from '../types/game';
 import { createDesignContext } from './designPrimitives';
@@ -192,6 +194,7 @@ export function drawIsoBoxTextured(ctx: CanvasRenderingContext2D, opts: IsoBoxOp
   ctx.closePath();
   ctx.fill();
   drawWallTexture(ctx, leftPt.x, leftPt.y, botPt.x, botPt.y, pxH, z, texture, false);
+  wallFinish(ctx, leftPt.x, leftPt.y, botPt.x, botPt.y, pxH, z, texture);
 
   // Right wall
   ctx.fillStyle = rightCol;
@@ -203,6 +206,7 @@ export function drawIsoBoxTextured(ctx: CanvasRenderingContext2D, opts: IsoBoxOp
   ctx.closePath();
   ctx.fill();
   drawWallTexture(ctx, botPt.x, botPt.y, rightPt.x, rightPt.y, pxH, z, texture, true);
+  wallFinish(ctx, botPt.x, botPt.y, rightPt.x, rightPt.y, pxH, z, texture);
 
   // Top face
   ctx.fillStyle = topCol;
@@ -475,21 +479,15 @@ export function drawChimney(
   ctx.fillStyle = '#2B2F36';
   ctx.fillRect(x - 0.8 * z, y - h * z, (w + 1.6) * z, 2.2 * z);
 
-  if (running && getRenderEffectsConfig().showParticlesAndSmoke) {
-    for (let p = 0; p < 2; p++) {
-      const puff = (timeSec * 0.9 + seed + p * 0.5) % 1;
-      ctx.fillStyle = `rgba(220, 224, 230, ${0.52 * (1 - puff)})`;
-      ctx.beginPath();
-      ctx.arc(
-        x + (w * 0.5 + puff * 8) * z,
-        y - (h + 2 + puff * 18) * z,
-        (3 + puff * 5) * z,
-        0,
-        Math.PI * 2
-      );
-      ctx.fill();
-    }
+  ctx.fillStyle = '#b7c9d6';
+  ctx.fillRect(x+.55*z,y-h*z, .75*z,h*z);
+  if (h>10) {
+    ctx.fillStyle='#ed8845';
+    ctx.fillRect(x,y-(h-3)*z,w*z,1.8*z);
+    ctx.fillStyle='#d5dee0';
+    ctx.fillRect(x,y-(h-6)*z,w*z,1.5*z);
   }
+  if(running) plume(ctx,x+w*.5*z,y-h*z,z,timeSec,seed);
 }
 
 function drawWindowRow(
@@ -553,7 +551,52 @@ export interface WaterWheelRenderCoords {
   inWater: boolean;
 }
 
+
+
 export function drawDetailedBuilding(
+  ctx: CanvasRenderingContext2D,
+  sx: number,
+  sy: number,
+  z: number,
+  b: BuildingInstance,
+  isSelected: boolean,
+  timeSec: number,
+  camRot: Direction,
+  waterWheelPos?: WaterWheelRenderCoords,
+  stationSignalStatus?: 'green' | 'yellow' | 'red' | 'idle',
+  phase = b.craftProgress,
+  assembly = 1,
+  architectureOnly = false
+): number {
+  const def = BUILDINGS[b.defId];
+  if (!def) return sy - 20 * z;
+  const finished = b.constructionProgress >= 1 && !def.isPowerLine && !def.isWaterPipe &&
+    !def.isPlatform && !def.isBelt && !def.isRoad;
+  const enhanced = finished && usesServiceWing(def);
+  const foot = getRotatedFootprint(def, b.rotation);
+  const w = camRot%2 ? foot.h : foot.w, h = camRot%2 ? foot.w : foot.h;
+  ctx.save();
+  ctx.lineJoin='round';
+  if(enhanced) drawRearLayer(ctx,sx,sy,z,b,def,w,h,assembly);
+  const top = newWorkshops.has(b.defId) && b.constructionProgress>=1
+    ? works(ctx,sx,sy,z,b,camRot)
+    : drawStructure(ctx,sx,sy,z,b,isSelected,timeSec,camRot,waterWheelPos,stationSignalStatus);
+  if(enhanced) {
+    ctx.translate(sx,sy);
+    ctx.scale(z,z);
+    ctx.translate(0,-(1-assembly)*15);
+    apron(ctx,b,def,w,h);
+  } else if(finished && b.level>1) {
+    ctx.translate(sx,sy);
+    ctx.scale(z,z);
+    serviceCabinet(ctx,b,w,h,assembly);
+  }
+  ctx.restore();
+  if(enhanced && !architectureOnly) drawEquipment(ctx,sx,sy,z,b,def,camRot,phase,timeSec,assembly);
+  return enhanced && b.level>=2 ? Math.min(top,sy-(7*(w+h)+30+b.level*8)*z) : top;
+}
+
+function drawStructure(
   ctx: CanvasRenderingContext2D,
   sx: number,
   sy: number,
@@ -1650,7 +1693,7 @@ export function drawDetailedBuilding(
           // Water suction ripples around each submerged intake pipe
           if (inWater) {
             if (fx.showAmbientAnimations) {
-              const pulse = animRunning ? (timeSec * 1.3 + idx * 0.45) % 1 : 0.25;
+              const pulse = animRunning ? ((getRenderEffectsConfig().noFlashes ? 0 : timeSec) * 1.3 + idx * 0.45) % 1 : 0.25;
               ctx.strokeStyle = `rgba(176, 228, 255, ${animRunning ? 0.65 - pulse * 0.45 : 0.32})`;
               ctx.lineWidth = Math.max(0.9, 1.2 * z);
               ctx.beginPath();
@@ -1771,7 +1814,7 @@ export function drawDetailedBuilding(
         ctx.ellipse(rp.x, rp.y, (rx + 1.4) * z, (ry + 0.8) * z, 0, 0, Math.PI * 2);
         ctx.stroke();
         if (animRunning) {
-          const pulse = (timeSec * 0.75 + phase) % 1;
+          const pulse = ((getRenderEffectsConfig().noFlashes ? 0 : timeSec) * 0.75 + phase) % 1;
           ctx.strokeStyle = `rgba(140, 175, 208, ${(1 - pulse) * 0.42})`;
           ctx.lineWidth = Math.max(0.7, 0.9 * z);
           ctx.beginPath();
@@ -2087,7 +2130,7 @@ export function drawDetailedBuilding(
 
       // Illuminated borehole glow & spinning helical core auger when running
       if (showParticles) {
-        const pulse = 0.65 + Math.sin(timeSec * 6) * 0.25;
+        const pulse = 0.65 + Math.sin((getRenderEffectsConfig().noFlashes ? 0 : timeSec) * 6) * 0.25;
         ctx.fillStyle = `rgba(108, 196, 223, ${pulse * 0.45})`;
         ctx.beginPath();
         ctx.ellipse(boreCenter.x, boreCenter.y, 6.2 * z, 3.4 * z, 0, 0, Math.PI * 2);
@@ -3012,95 +3055,6 @@ export function drawDetailedBuilding(
       break;
     }
 
-    case 'furnace':
-    case 'iron_smelter': {
-      drawPad(ctx, sx, sy, dispW, dispH, z, '#383330', '#544D48');
-      const isPrimitive = b.defId === 'furnace';
-
-      // Kiln / Smelter Main Body
-      const box = drawIsoBoxTextured(ctx, {
-        cx: sx - 4 * z,
-        cy: sy + 2 * z,
-        wTiles: dispW * 0.68,
-        hTiles: dispH * 0.68,
-        heightPx: isPrimitive ? 14 : 17,
-        z,
-        topCol: def.roofColor,
-        leftCol: def.color,
-        rightCol: shadeHex(def.color, -24),
-        texture: isPrimitive ? 'brick' : 'metal',
-        outline,
-      });
-
-      if (isPrimitive) {
-        // Heavy stone foundation trim and iron reinforcing straps
-        ctx.strokeStyle = '#262220';
-        ctx.lineWidth = Math.max(1, 1.8 * z);
-        ctx.beginPath();
-        ctx.moveTo(box.leftPt.x, box.leftPt.y + 4 * z);
-        ctx.lineTo(box.botPt.x, box.botPt.y + 4 * z);
-        ctx.lineTo(box.rightPt.x, box.rightPt.y + 4 * z);
-        ctx.stroke();
-
-        // Arched firebox with glowing orange-yellow hearth flame
-        const fireX = box.botPt.x - 7 * z;
-        const fireY = box.botPt.y + 4 * z;
-        ctx.fillStyle = '#1A1412';
-        ctx.beginPath();
-        ctx.arc(fireX + 3.5 * z, fireY, 4 * z, Math.PI, 0);
-        ctx.lineTo(fireX + 7.5 * z, fireY + 5 * z);
-        ctx.lineTo(fireX - 0.5 * z, fireY + 5 * z);
-        ctx.closePath();
-        ctx.fill();
-
-        if (showParticles) {
-          const flamePulse = 0.75 + Math.sin(timeSec * 9) * 0.25;
-          ctx.fillStyle = `rgba(255, 140, 40, ${flamePulse})`;
-          ctx.beginPath();
-          ctx.ellipse(fireX + 3.5 * z, fireY + 2.5 * z, 3 * z, 2.5 * z, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = `rgba(255, 230, 110, ${flamePulse})`;
-          ctx.beginPath();
-          ctx.arc(fireX + 3.5 * z, fireY + 3.2 * z, 1.5 * z, 0, Math.PI * 2);
-          ctx.fill();
-        }
-
-        // Tapered stone chimney with smoke
-        drawChimney(ctx, box.roofCenter.x - 2 * z, box.roofCenter.y - 2 * z, 5, 18, z, running, timeSec, b.x, '#3C3632');
-
-        // Piles of coal & raw ore by the kiln door
-        ctx.fillStyle = '#22252A';
-        ctx.beginPath();
-        ctx.arc(sx + 10 * z, sy + 6 * z, 3 * z, 0, Math.PI * 2);
-        ctx.arc(sx + 13 * z, sy + 7 * z, 2.2 * z, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        // High industrial blast cupola + cooling water pipes
-        drawGableRoof(ctx, box, 7, z, '#383E46', def.color, true, false);
-        drawIsoCylinder(ctx, sx + 10 * z, sy - 2 * z, 8, 4.5, 23, z, '#4F555E', '#6B737E', 5);
-
-        // Molten metal runoff trough
-        if (showParticles) {
-          const molten = 0.8 + Math.sin(timeSec * 8) * 0.2;
-          ctx.strokeStyle = `rgba(255, 110, 30, ${molten})`;
-          ctx.lineWidth = Math.max(1.8, 2.5 * z);
-          ctx.beginPath();
-          ctx.moveTo(sx + 8 * z, sy + 6 * z);
-          ctx.lineTo(sx + 16 * z, sy + 10 * z);
-          ctx.stroke();
-          ctx.fillStyle = `rgba(255, 210, 80, ${molten})`;
-          ctx.fillRect(sx + 15 * z, sy + 8.5 * z, 3.5 * z, 3.5 * z);
-        }
-
-        // Twin exhaust chimneys puffing industrial smog
-        drawChimney(ctx, box.roofCenter.x - 4 * z, box.roofCenter.y - 4 * z, 4.5, 18, z, running, timeSec, b.x, '#2A2E35');
-        drawChimney(ctx, sx + 10 * z, sy - 26 * z, 3.5, 10, z, running, timeSec, b.x + 3, '#353B44');
-      }
-
-      topLabelY = sy - 40 * z;
-      break;
-    }
-
     case 'steel_furnace': {
       // 2x2 Integrated Blast-Furnace Steelworks:
       // concrete perimeter slab + dark slag yard, front-left blower house & 3 Cowper hot-blast stoves,
@@ -3610,7 +3564,7 @@ export function drawDetailedBuilding(
         );
 
         // Glowing molten steel channel inside trough
-        const glowPulse = animRunning ? 0.85 + Math.sin(timeSec * 6.5 + uCenter * 5) * 0.15 : 0;
+        const glowPulse = animRunning ? 0.85 + Math.sin((getRenderEffectsConfig().noFlashes ? 0 : timeSec) * 6.5 + uCenter * 5) * 0.15 : 0;
         const outerFill = running
           ? `rgba(255, ${Math.round(58 + glowPulse * 26)}, 24, 1)`
           : '#3E2824';
@@ -4664,7 +4618,7 @@ export function drawDetailedBuilding(
 
       // Glowing oven opening with bread loaves
       if (showParticles) {
-        const ovenGlow = 0.7 + Math.sin(timeSec * 7) * 0.3;
+        const ovenGlow = 0.7 + Math.sin((getRenderEffectsConfig().noFlashes ? 0 : timeSec) * 7) * 0.3;
         ctx.fillStyle = `rgba(255, 140, 40, ${ovenGlow})`;
         ctx.fillRect(ovenX - 2.5 * z, ovenY - 1 * z, 5 * z, 3 * z);
       }
@@ -5162,7 +5116,7 @@ export function drawDetailedBuilding(
       ctx.fill();
       ctx.save();
       ctx.translate(sx, sy - 38 * z);
-      ctx.rotate(fx.showAnimatedMachinery ? timeSec * 3.2 : 0.35);
+      ctx.rotate(animRunning ? timeSec * 3.2 : 0.35);
       ctx.strokeStyle = '#F4F1EA';
       ctx.lineWidth = Math.max(1.8, 2.5 * z);
       for (let a = 0; a < 3; a++) {
@@ -5285,7 +5239,7 @@ export function drawDetailedBuilding(
         const spinAnim = spinning && fx.showAnimatedMachinery;
         // Animated water wake & ripples around the wheel when in water
         if (inWater && fx.showAmbientAnimations) {
-          const pulse = spinAnim ? (timeSec * 1.4) % 1 : 0;
+          const pulse = spinAnim ? ((getRenderEffectsConfig().noFlashes ? 0 : timeSec) * 1.4) % 1 : 0;
           ctx.strokeStyle = `rgba(176, 226, 255, ${spinAnim ? 0.55 - pulse * 0.35 : 0.25})`;
           ctx.lineWidth = Math.max(1, 1.3 * z);
           ctx.beginPath();
@@ -5658,7 +5612,7 @@ export function drawDetailedBuilding(
       }
 
       // Funnel top opening + subtle active research illumination
-      const pulse = showParticles ? 0.55 + 0.2 * Math.sin(timeSec * 3.2) : (running ? 0.45 : 0.22);
+      const pulse = showParticles ? 0.55 + 0.2 * Math.sin((getRenderEffectsConfig().noFlashes ? 0 : timeSec) * 3.2) : (running ? 0.45 : 0.22);
       ctx.fillStyle = running ? `rgba(142, 224, 245, ${pulse.toFixed(2)})` : '#6A8399';
       ctx.beginPath();
       ctx.ellipse(cx, coneTopY, coneTopR * z, coneTopR * 0.5 * z, 0, 0, Math.PI * 2);

@@ -1,3 +1,6 @@
+import { placementMessage } from '../i18n/placementMessage';
+import { advanceCamera, stopCamera, zoomCamera } from '../engine/cameraMotion';
+import { detail } from '../engine/artDirection';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -287,11 +290,19 @@ export const GameViewport: React.FC<GameViewportProps> = ({
     onCameraActivity,
   };
 
+  const refreshHover = useRef<() => void>(()=>{});
+  refreshHover.current=()=>{
+    const pointer=lastPointerRef.current;
+    if(pointer && !dragRef.current.active)updateHover(pointer.x,pointer.y);
+  };
+
   // Render & camera smooth pan loop (never restarted on selection/tool changes)
   useEffect(() => {
     let raf = 0;
     let lastTs = performance.now();
     let lastRenderTs = 0;
+    let vx=0,vy=0;
+    let lastRotation=cameraRef.current.rotation;
 
     const frame = (ts: number) => {
       const dt = Math.min(0.05, (ts - lastTs) / 1000);
@@ -311,6 +322,17 @@ export const GameViewport: React.FC<GameViewportProps> = ({
       if (matchesHeldKeys(codes, chars, 'panLeft', kb) || codes.has('ArrowLeft')) moveScreenX -= 1;
       if (matchesHeldKeys(codes, chars, 'panRight', kb) || codes.has('ArrowRight')) moveScreenX += 1;
 
+      const world=stateRef.current;
+      const reduced=!!rp.settings.reducedMotion;
+      const rotated=lastRotation!==cameraRef.current.rotation;
+      lastRotation=cameraRef.current.rotation;
+      if(rotated || moveScreenX || moveScreenY)stopCamera(cameraRef.current);
+      const moving=advanceCamera(cameraRef.current,dt,world.width,world.height,reduced);
+      const easing=reduced?1:1-Math.exp(-dt*16);
+      vx+=(moveScreenX-vx)*easing;
+      vy+=(moveScreenY-vy)*easing;
+      moveScreenX=Math.abs(vx)>.01?vx:0;
+      moveScreenY=Math.abs(vy)>.01?vy:0;
       if (moveScreenX !== 0 || moveScreenY !== 0) {
         const panSpeed = (20 / cameraRef.current.zoom) * dt;
         const dRx = moveScreenX * 0.5 + moveScreenY;
@@ -337,6 +359,7 @@ export const GameViewport: React.FC<GameViewportProps> = ({
       // Smooth keyboard zoom in / zoom out
       const zoomingIn = matchesHeldKeys(codes, chars, 'zoomIn', kb);
       const zoomingOut = matchesHeldKeys(codes, chars, 'zoomOut', kb);
+      if(zoomingIn || zoomingOut)stopCamera(cameraRef.current);
       if (zoomingIn && !zoomingOut) {
         cameraRef.current.zoom = Math.min(2.2, cameraRef.current.zoom * Math.pow(2.1, dt));
         rp.onCameraActivity?.();
@@ -345,6 +368,7 @@ export const GameViewport: React.FC<GameViewportProps> = ({
         rp.onCameraActivity?.();
       }
 
+      if (moving||rotated||moveScreenX||moveScreenY||zoomingIn||zoomingOut)refreshHover.current();
       const canvas = canvasRef.current;
       const quality = rp.settings.graphicsQuality || 'balanced';
       const renderInterval = quality === 'ultra_low' ? 32 : 0;
@@ -359,9 +383,7 @@ export const GameViewport: React.FC<GameViewportProps> = ({
             ? 0.75
             : quality === 'performance'
             ? 1
-            : quality === 'high'
-            ? Math.min(2, rawDpr)
-            : Math.min(1.5, rawDpr);
+            : Math.min(detail[quality].density, rawDpr);
         const w = canvas.clientWidth;
         const h = canvas.clientHeight;
         const targetW = Math.floor(w * dpr);
@@ -400,6 +422,10 @@ export const GameViewport: React.FC<GameViewportProps> = ({
               showGridLines: rp.settings.showGridLines,
               showBottlenecks: rp.settings.showBottlenecks,
               graphicsQuality: quality,
+              reducedMotion: rp.settings.reducedMotion,
+              fewerParticles: rp.settings.fewerParticles,
+              noFlashes: rp.settings.noFlashes,
+              relocatingBuildingId: rp.relocatingBuildingId,
               showShadows: rp.settings.showShadows ?? !isUltra,
               showBuildingDetails: rp.settings.showBuildingDetails ?? !isPerf,
               showParticlesAndSmoke: rp.settings.showParticlesAndSmoke ?? !isUltra,
@@ -625,7 +651,7 @@ export const GameViewport: React.FC<GameViewportProps> = ({
         x: clientX + 14,
         y: clientY + 14,
         text: `${getBuildingName(previewDefId, lang)} ($${def?.cost})`,
-        subtext: check.valid ? t('clickToPlace') : check.reason,
+        subtext: check.valid ? t('clickToPlace') : placementMessage(check.reason ?? '', lang),
         valid: check.valid,
       });
       return;
@@ -821,6 +847,7 @@ export const GameViewport: React.FC<GameViewportProps> = ({
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    stopCamera(cameraRef.current);
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {}
@@ -1229,8 +1256,10 @@ export const GameViewport: React.FC<GameViewportProps> = ({
   };
 
   const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
-    const factor = e.deltaY < 0 ? 1.12 : 0.89;
-    cameraRef.current.zoom = Math.max(0.4, Math.min(2.2, cameraRef.current.zoom * factor));
+    const rect=e.currentTarget.getBoundingClientRect();
+    const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?rect.height:1);
+    zoomCamera(cameraRef.current,Math.exp(-Math.max(-320,Math.min(320,delta))*.0014),
+      e.clientX-rect.left-rect.width/2,e.clientY-rect.top-rect.height/2);
     onCameraActivity?.();
   };
 
@@ -1243,7 +1272,7 @@ export const GameViewport: React.FC<GameViewportProps> = ({
   );
 
   return (
-    <div className="relative w-full h-full overflow-hidden bg-[#18110e]">
+    <div className="relative w-full h-full overflow-hidden bg-base">
       <canvas
         ref={canvasRef}
         onPointerDown={handlePointerDown}
@@ -1284,34 +1313,34 @@ export const GameViewport: React.FC<GameViewportProps> = ({
 
       {/* Floating Active Tool Banner (Essential for mobile touch & desktop convenience) */}
       {isToolActive && (
-        <div className="absolute top-2 sm:top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 bg-[#251b17] border-2 border-[#f2b632] rounded-sm px-2.5 sm:px-3 py-1.5 shadow-xl text-xs max-w-[94%]">
-          <div className="flex items-center gap-1.5 font-semibold text-[#f6e7cb] truncate">
+        <div className="absolute top-2 sm:top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 bg-deck border-2 border-signal rounded-lg px-2.5 sm:px-3 py-1.5 shadow-xl text-xs max-w-[94%]">
+          <div className="flex items-center gap-1.5 font-semibold text-ice truncate">
             {toolMode === 'demolish' ? (
               <>
-                <Trash2 className="w-4 h-4 text-[#d9624d] shrink-0" />
-                <span className="text-[#d9624d] truncate">{t('mobileDemolishing')}</span>
+                <Trash2 className="w-4 h-4 text-failure shrink-0" />
+                <span className="text-failure truncate">{t('mobileDemolishing')}</span>
               </>
             ) : toolMode === 'eyedropper' ? (
               <>
-                <Pipette className="w-4 h-4 text-[#f2b632] shrink-0" />
-                <span className="text-[#f2b632] truncate">
+                <Pipette className="w-4 h-4 text-signal shrink-0" />
+                <span className="text-signal truncate">
                   {lang === 'sv' ? 'Pipett (klicka för att kopiera struktur)' : 'Eyedropper (click to copy structure)'}
                 </span>
               </>
             ) : toolMode === 'relocate' ? (
               <>
-                <Move className="w-4 h-4 text-[#f2b632] shrink-0" />
-                <span className="text-[#f2b632] truncate">{t('mobileRelocating')}</span>
+                <Move className="w-4 h-4 text-signal shrink-0" />
+                <span className="text-signal truncate">{t('mobileRelocating')}</span>
               </>
             ) : activeDef ? (
               <>
-                <Hammer className="w-4 h-4 text-[#f2b632] shrink-0" />
+                <Hammer className="w-4 h-4 text-signal shrink-0" />
                 <span className="truncate">{getBuildingName(activeDef.id, lang)}</span>
-                <span className="text-[#f2b632] font-mono-num shrink-0">(${activeDef.cost})</span>
+                <span className="text-signal font-mono-num shrink-0">(${activeDef.cost})</span>
                 {(activeDef.id === 'conveyor_belt' ||
                   activeDef.id === 'conveyor_belt_ltr' ||
                   activeDef.id === 'conveyor_belt_rtl') && (
-                  <span className="hidden md:inline font-mono-num text-[10px] text-[#c6b092] border-l border-[#6e574e] pl-2 ml-0.5 whitespace-nowrap">
+                  <span className="hidden md:inline font-mono-num text-[10px] text-mist border-l border-line pl-2 ml-0.5 whitespace-nowrap">
                     {lang === 'sv'
                       ? 'V-Shift: H→V · H-Shift: V→H'
                       : 'L-Shift: R→L · R-Shift: L→R'}
@@ -1325,10 +1354,10 @@ export const GameViewport: React.FC<GameViewportProps> = ({
           {(activeBuildDefId || relocatingBuildingId) && onRotateBuilding && (
             <button
               onClick={onRotateBuilding}
-              className="px-2 py-1 rounded-sm bg-[#3e2d26] hover:bg-[#4e3b33] border border-[#6e574e] text-[11px] font-mono-num text-[#f6e7cb] flex items-center gap-1 cursor-pointer shrink-0"
+              className="px-2 py-1 rounded-lg bg-raised hover:bg-hovered border border-line text-[11px] font-mono-num text-ice flex items-center gap-1 cursor-pointer shrink-0"
               title={t('actRotateBuilding')}
             >
-              <RotateCw className="w-3.5 h-3.5 text-[#f2b632]" />
+              <RotateCw className="w-3.5 h-3.5 text-signal" />
               <span className="hidden sm:inline">{t('rotate')}</span>
             </button>
           )}
@@ -1336,23 +1365,23 @@ export const GameViewport: React.FC<GameViewportProps> = ({
           {/* Cancel button */}
           <button
             onClick={onRightClickCancel}
-            className="px-2 py-1 rounded-sm bg-[#3e2d26] hover:bg-[#d9624d] hover:text-[#18110e] border border-[#6e574e] text-xs font-medium text-[#f6e7cb] flex items-center gap-1 cursor-pointer shrink-0"
+            className="px-2 py-1 rounded-lg bg-raised hover:bg-failure hover:text-base border border-line text-xs font-medium text-ice flex items-center gap-1 cursor-pointer shrink-0"
             title={t('cancelTool')}
           >
-            <X className="w-3.5 h-3.5 text-[#d9624d]" />
+            <X className="w-3.5 h-3.5 text-failure" />
             <span className="hidden sm:inline">{t('cancelTool')}</span>
           </button>
         </div>
       )}
 
       {/* Floating Camera Controls (Zoom In/Out, Rotate) */}
-      <div className="absolute right-2.5 top-14 sm:top-16 z-10 flex flex-col items-center bg-[#251b17]/95 border-2 border-[#6e574e] rounded-sm overflow-hidden backdrop-blur-xs shadow-lg">
+      <div className="absolute right-2.5 top-14 sm:top-16 z-10 flex flex-col items-center bg-deck/95 border-2 border-line rounded-lg overflow-hidden backdrop-blur-xs shadow-lg">
         <button
           onClick={() => {
             if (onZoomCamera) onZoomCamera(1.22);
             else cameraRef.current.zoom = Math.min(2.2, cameraRef.current.zoom * 1.22);
           }}
-          className="p-2 text-[#c6b092] hover:text-[#f2b632] hover:bg-[#3e2d26] border-b border-[#6e574e]/70 cursor-pointer"
+          className="p-2 text-mist hover:text-signal hover:bg-raised border-b border-line/70 cursor-pointer"
           title={t('zoomInTitle')}
         >
           <ZoomIn className="w-4 h-4" />
@@ -1362,7 +1391,7 @@ export const GameViewport: React.FC<GameViewportProps> = ({
             if (onZoomCamera) onZoomCamera(0.82);
             else cameraRef.current.zoom = Math.max(0.4, cameraRef.current.zoom * 0.82);
           }}
-          className="p-2 text-[#c6b092] hover:text-[#f2b632] hover:bg-[#3e2d26] border-b border-[#6e574e]/70 cursor-pointer"
+          className="p-2 text-mist hover:text-signal hover:bg-raised border-b border-line/70 cursor-pointer"
           title={t('zoomOutTitle')}
         >
           <ZoomOut className="w-4 h-4" />
@@ -1372,7 +1401,7 @@ export const GameViewport: React.FC<GameViewportProps> = ({
             if (onRotateCamera) onRotateCamera(-1);
             else cameraRef.current.rotation = ((cameraRef.current.rotation - 1 + 4) % 4) as Direction;
           }}
-          className="p-2 text-[#c6b092] hover:text-[#f2b632] hover:bg-[#3e2d26] border-b border-[#6e574e]/70 cursor-pointer"
+          className="p-2 text-mist hover:text-signal hover:bg-raised border-b border-line/70 cursor-pointer"
           title={t('rotateLeftTitle')}
         >
           <RotateCcw className="w-4 h-4" />
@@ -1382,7 +1411,7 @@ export const GameViewport: React.FC<GameViewportProps> = ({
             if (onRotateCamera) onRotateCamera(1);
             else cameraRef.current.rotation = ((cameraRef.current.rotation + 1) % 4) as Direction;
           }}
-          className="p-2 text-[#c6b092] hover:text-[#f2b632] hover:bg-[#3e2d26] cursor-pointer"
+          className="p-2 text-mist hover:text-signal hover:bg-raised cursor-pointer"
           title={t('rotateRightTitle')}
         >
           <RotateCw className="w-4 h-4" />
@@ -1390,20 +1419,20 @@ export const GameViewport: React.FC<GameViewportProps> = ({
       </div>
 
       {/* Coordinate & Terrain Telemetry Indicator */}
-      <div className="absolute top-3 left-1/2 -translate-x-1/2 z-10 pointer-events-none hidden sm:flex items-center gap-3 bg-[#251b17] border border-[#6e574e] rounded-sm px-3 py-1 text-[11px] font-mono-num text-[#c6b092]">
+      <div className="absolute top-3 left-1/2 -translate-x-1/2 z-10 pointer-events-none hidden sm:flex items-center gap-3 bg-deck border border-line rounded-lg px-3 py-1 text-[11px] font-mono-num text-mist">
         {hoveredCoords ? (
           <>
-            <span className="text-[#f6e7cb]">
+            <span className="text-ice">
               ({hoveredCoords.gx}, {hoveredCoords.gy})
             </span>
-            <span className="text-[#6e574e]">|</span>
+            <span className="text-line">|</span>
             <span className="uppercase">{hoveredCoords.biome}</span>
-            <span className="text-[#6e574e]">|</span>
+            <span className="text-line">|</span>
             <span>ELEV {hoveredCoords.elev}</span>
             {hoveredCoords.deposit && (
               <>
-                <span className="text-[#6e574e]">|</span>
-                <span className="text-[#f2b632] uppercase">{hoveredCoords.deposit}</span>
+                <span className="text-line">|</span>
+                <span className="text-signal uppercase">{hoveredCoords.deposit}</span>
               </>
             )}
           </>
@@ -1418,9 +1447,9 @@ export const GameViewport: React.FC<GameViewportProps> = ({
       {pinnedBuilding && pinnedDiag && (
         <div
           ref={pinnedCardRef}
-          className="absolute z-30 w-72 bg-[#251b17] border-2 rounded-sm p-3 pointer-events-auto transition-opacity duration-75 shadow-2xl"
+          className="absolute z-30 w-72 bg-deck border-2 rounded-lg p-3 pointer-events-auto transition-opacity duration-75 shadow-2xl"
           style={{
-            borderColor: pinnedDiag.severity === 'error' ? '#d9624d' : '#f2b632',
+            borderColor: pinnedDiag.severity === 'error' ? 'var(--color-failure)' : 'var(--color-signal)',
             left: -9999,
             top: -9999,
           }}
@@ -1429,16 +1458,16 @@ export const GameViewport: React.FC<GameViewportProps> = ({
             <div className="flex items-center gap-2">
               <AlertTriangle
                 className={`w-4 h-4 shrink-0 ${
-                  pinnedDiag.severity === 'error' ? 'text-[#d9624d]' : 'text-[#f2b632]'
+                  pinnedDiag.severity === 'error' ? 'text-failure' : 'text-signal'
                 }`}
               />
               <div>
-                <div className="text-xs font-semibold text-[#f6e7cb]">
+                <div className="text-xs font-semibold text-ice">
                   {pinnedDef?.name || pinnedBuilding.defId}
                 </div>
                 <div
                   className={`text-[11px] font-medium ${
-                    pinnedDiag.severity === 'error' ? 'text-[#d9624d]' : 'text-[#f2b632]'
+                    pinnedDiag.severity === 'error' ? 'text-failure' : 'text-signal'
                   }`}
                 >
                   {pinnedDiag.title}
@@ -1447,13 +1476,13 @@ export const GameViewport: React.FC<GameViewportProps> = ({
             </div>
             <button
               onClick={() => setPinnedWarningId(null)}
-              className="p-0.5 rounded-sm hover:bg-[#3e2d26] text-[#c6b092] cursor-pointer"
+              className="p-0.5 rounded-lg hover:bg-raised text-mist cursor-pointer"
               title="Close"
             >
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
-          <p className="mt-2 text-xs text-[#f6e7cb] leading-relaxed">{pinnedDiag.fixText}</p>
+          <p className="mt-2 text-xs text-ice leading-relaxed">{pinnedDiag.fixText}</p>
         </div>
       )}
 
@@ -1461,23 +1490,23 @@ export const GameViewport: React.FC<GameViewportProps> = ({
       {cursorTooltip && !(pinnedWarningId && hoveredWarningId === pinnedWarningId) && (
         <div
           ref={tooltipRef}
-          className="fixed z-30 pointer-events-none bg-[#251b17] border rounded-sm px-3 py-2 text-xs max-w-xs shadow-xl"
+          className="fixed z-30 pointer-events-none bg-deck border rounded-lg px-3 py-2 text-xs max-w-xs shadow-xl"
           style={{
             left: Math.min(window.innerWidth - 280, tooltipPosRef.current.x),
             top: Math.min(window.innerHeight - 100, tooltipPosRef.current.y),
-            borderColor: cursorTooltip.valid === false ? '#d9624d' : '#6e574e',
+            borderColor: cursorTooltip.valid === false ? 'var(--color-failure)' : 'var(--color-line)',
           }}
         >
-          <div className="font-semibold text-[#f6e7cb] flex items-center gap-1.5">
+          <div className="font-semibold text-ice flex items-center gap-1.5">
             {cursorTooltip.isWarning && (
-              <AlertTriangle className="w-3.5 h-3.5 text-[#f2b632] shrink-0" />
+              <AlertTriangle className="w-3.5 h-3.5 text-signal shrink-0" />
             )}
             <span>{cursorTooltip.text}</span>
           </div>
           {cursorTooltip.subtext && (
             <div
               className={`text-[11px] mt-0.5 leading-snug ${
-                cursorTooltip.valid === false ? 'text-[#d9624d]' : 'text-[#c6b092]'
+                cursorTooltip.valid === false ? 'text-failure' : 'text-mist'
               }`}
             >
               {cursorTooltip.subtext}
@@ -1489,18 +1518,18 @@ export const GameViewport: React.FC<GameViewportProps> = ({
       {/* Live Drag-Build & Demolish Path Preview Cost/Refund Badge */}
       {dragPreviewBadge && (
         <div
-          className="fixed z-40 pointer-events-none bg-[#251b17] border border-[#6e574e] rounded-sm px-2.5 py-1 text-xs font-mono-num shadow-2xl flex items-center gap-2"
+          className="fixed z-40 pointer-events-none bg-deck border border-line rounded-lg px-2.5 py-1 text-xs font-mono-num shadow-2xl flex items-center gap-2"
           style={{
             left: Math.min(window.innerWidth - 220, dragPreviewBadge.x + 16),
             top: Math.max(16, dragPreviewBadge.y - 32),
           }}
         >
-          <span className="text-[#f6e7cb] font-medium">
+          <span className="text-ice font-medium">
             {dragPreviewBadge.stepsCount} {lang === 'sv' ? 'rutor' : 'tiles'}
           </span>
-          <span className="text-[#6e574e]">|</span>
+          <span className="text-line">|</span>
           {dragPreviewBadge.isDemolish ? (
-            <span className="text-[#d9624d] font-semibold">
+            <span className="text-failure font-semibold">
               +${dragPreviewBadge.refund} {lang === 'sv' ? 'återbäring' : 'refund'}
             </span>
           ) : (
@@ -1508,8 +1537,8 @@ export const GameViewport: React.FC<GameViewportProps> = ({
               className={`font-semibold ${
                 stateRef.current.economy.money >= dragPreviewBadge.cost ||
                 stateRef.current.sandboxOptions.unlimitedMoney
-                  ? 'text-[#9ac96b]'
-                  : 'text-[#d9624d]'
+                  ? 'text-success'
+                  : 'text-failure'
               }`}
             >
               -${dragPreviewBadge.cost}

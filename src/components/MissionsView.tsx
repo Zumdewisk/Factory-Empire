@@ -17,14 +17,14 @@ interface MissionsViewProps {
 export const MissionsView: React.FC<MissionsViewProps> = ({ state, onReplayTutorial }) => {
   const { lang, t } = useI18n();
   return (
-    <div className="h-full w-full overflow-y-auto bg-[#18110e] p-5 md:p-6">
+    <div className="h-full w-full overflow-y-auto bg-base p-5 md:p-6">
       <div className="max-w-5xl mx-auto space-y-5">
-        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#6e574e] pb-4">
+        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-line pb-4">
           <div>
-            <div className="font-mono-num text-[11px] uppercase tracking-wider text-[#937a65]">
+            <div className="font-mono-num text-[11px] uppercase tracking-wider text-dim">
               {t('missKicker')}
             </div>
-            <h1 className="font-stencil text-xl font-bold tracking-wider uppercase text-[#f2b632] mt-0.5">
+            <h1 className="font-stencil text-xl font-bold tracking-wider uppercase text-signal mt-0.5">
               {state.mode === 'challenge'
                 ? t('missChallengeTitle')
                 : state.mode === 'sandbox'
@@ -34,9 +34,9 @@ export const MissionsView: React.FC<MissionsViewProps> = ({ state, onReplayTutor
           </div>
           <button
             onClick={onReplayTutorial}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-sm bg-[#3e2d26] hover:bg-[#4e3d36] border border-[#6e574e] text-xs font-medium text-[#f6e7cb] cursor-pointer"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-raised hover:bg-hovered border border-line text-xs font-medium text-ice cursor-pointer"
           >
-            <BookOpen className="w-3.5 h-3.5 text-[#f2b632]" />
+            <BookOpen className="w-3.5 h-3.5 text-signal" />
             {t('replayTutorial')}
           </button>
         </div>
@@ -44,15 +44,15 @@ export const MissionsView: React.FC<MissionsViewProps> = ({ state, onReplayTutor
         {state.activeChallenge && (() => {
           const chMeta = getChallengeMeta(state.activeChallenge.def, lang);
           return (
-            <div className="bg-[#2f201a] border border-[#f2b632] rounded-sm p-5 space-y-3">
+            <div className="bg-panel border border-signal rounded-lg p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <Trophy className="w-4 h-4 text-[#f2b632]" />
-                  <h2 className="font-tech text-base font-semibold text-[#f6e7cb]">
+                  <Trophy className="w-4 h-4 text-signal" />
+                  <h2 className="font-tech text-base font-semibold text-ice">
                     {chMeta.title}
                   </h2>
                 </div>
-                <span className="font-mono-num text-xs text-[#e4a124]">
+                <span className="font-mono-num text-xs text-signal">
                   {state.activeChallenge.completed
                     ? `${lang === 'sv' ? 'KLAR · POÄNG' : 'COMPLETED · SCORE'} ${state.activeChallenge.score}`
                     : state.activeChallenge.failed
@@ -62,19 +62,19 @@ export const MissionsView: React.FC<MissionsViewProps> = ({ state, onReplayTutor
                     : `${lang === 'sv' ? 'TID' : 'ELAPSED'} ${Math.floor(state.activeChallenge.elapsedSec)}s`}
                 </span>
               </div>
-              <p className="text-xs text-[#c6b092]">{chMeta.description}</p>
-              <div className="space-y-1.5 pt-2 border-t border-[#6e574e]">
+              <p className="text-xs text-mist">{chMeta.description}</p>
+              <div className="space-y-1.5 pt-2 border-t border-line">
                 {state.activeChallenge.def.objectives.map((o) => (
                   <div key={o.id} className="flex items-center justify-between text-xs">
-                    <span className="flex items-center gap-2 text-[#f6e7cb]">
+                    <span className="flex items-center gap-2 text-ice">
                       {o.completed ? (
-                        <CheckCircle2 className="w-4 h-4 text-[#9ac96b]" />
+                        <CheckCircle2 className="w-4 h-4 text-success" />
                       ) : (
-                        <span className="w-2 h-2 bg-[#f2b632]" />
+                        <span className="w-2 h-2 bg-signal" />
                       )}
                       {getObjectiveDesc(o.id, o.description, lang)}
                     </span>
-                    <span className="font-mono-num text-[#c6b092]">
+                    <span className="font-mono-num text-mist">
                       {Math.min(o.currentQty, o.targetQty)}/{o.targetQty}
                     </span>
                   </div>
@@ -90,33 +90,33 @@ export const MissionsView: React.FC<MissionsViewProps> = ({ state, onReplayTutor
             return (
               <div
                 key={m.id}
-                className={`rounded-sm border p-4 space-y-2.5 ${
+                className={`rounded-lg border p-4 space-y-2.5 ${
                   m.completed
-                    ? 'bg-[#251b17] border-[#9ac96b]'
+                    ? 'bg-deck border-success'
                     : isActive
-                    ? 'bg-[#2f201a] border-[#f2b632]'
-                    : 'bg-[#251b17]/70 border-[#6e574e] opacity-75'
+                    ? 'bg-panel border-signal'
+                    : 'bg-deck/70 border-line opacity-75'
                 }`}
               >
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2">
-                    {m.completed && <CheckCircle2 className="w-4 h-4 text-[#9ac96b]" />}
-                    <h3 className="font-tech font-semibold text-sm text-[#f6e7cb]">
+                    {m.completed && <CheckCircle2 className="w-4 h-4 text-success" />}
+                    <h3 className="font-tech font-semibold text-sm text-ice">
                       {t('directive')} {m.number}: {getMissionTitle(m, lang)}
                     </h3>
                   </div>
-                  <span className="text-xs font-mono-num text-[#e4a124]">
+                  <span className="text-xs font-mono-num text-signal">
                     +${m.rewardMoney} · +{m.rewardRP} RP
                   </span>
                 </div>
-                <p className="text-xs text-[#c6b092]">{getMissionDesc(m, lang)}</p>
-                <div className="space-y-1 pt-1 border-t border-[#6e574e]/60">
+                <p className="text-xs text-mist">{getMissionDesc(m, lang)}</p>
+                <div className="space-y-1 pt-1 border-t border-line/60">
                   {m.objectives.map((o) => (
                     <div key={o.id} className="flex items-center justify-between text-xs">
-                      <span className={o.completed ? 'line-through text-[#937a65]' : 'text-[#f6e7cb]'}>
+                      <span className={o.completed ? 'line-through text-dim' : 'text-ice'}>
                         — {getObjectiveDesc(o.id, o.description, lang)}
                       </span>
-                      <span className="font-mono-num text-[#c6b092]">
+                      <span className="font-mono-num text-mist">
                         {Math.min(o.currentQty, o.targetQty)}/{o.targetQty}
                       </span>
                     </div>

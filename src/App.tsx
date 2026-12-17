@@ -1,3 +1,6 @@
+import { placementMessage } from './i18n/placementMessage';
+import { markConstruction } from './engine/visualMotion';
+import { focusCamera, zoomCamera, stopCamera } from './engine/cameraMotion';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { soundEngine } from './audio/soundEngine';
@@ -124,7 +127,7 @@ export default function App() {
   });
   const languageRef = useRef(settings.language);
   languageRef.current = settings.language;
-  const stateRef = useRef<GameState>(
+  const [initialWorld] = useState(() =>
     createNewGameState({
       mode: 'campaign',
       mapSize: 'small',
@@ -144,6 +147,7 @@ export default function App() {
     })
   );
 
+  const stateRef = useRef<GameState>(initialWorld);
   const cameraRef = useRef<CameraState>({
     x: 24,
     y: 24,
@@ -239,10 +243,7 @@ export default function App() {
 
   const handleZoomCamera = useCallback(
     (factor: number) => {
-      cameraRef.current.zoom = Math.max(
-        0.4,
-        Math.min(2.2, cameraRef.current.zoom * factor)
-      );
+      zoomCamera(cameraRef.current,factor);
       markTutorialSignal('cameraMoved');
       soundEngine.playClick();
     },
@@ -257,6 +258,7 @@ export default function App() {
 
   const handleRotateCamera = useCallback(
     (delta: 1 | -1) => {
+      stopCamera(cameraRef.current);
       cameraRef.current.rotation = ((cameraRef.current.rotation + delta + 4) % 4) as Direction;
       markTutorialSignal('cameraMoved');
       soundEngine.playClick();
@@ -497,6 +499,9 @@ export default function App() {
 
   // Sync audio engine with settings
   useEffect(() => {
+    document.documentElement.classList.toggle('reduced-motion', !!settings.reducedMotion);
+    document.documentElement.classList.toggle('steady-lights', !!settings.noFlashes);
+    document.documentElement.classList.toggle('few-particles', !!settings.fewerParticles);
     soundEngine.updateSettings(settings);
     saveSettings(settings);
   }, [settings]);
@@ -899,7 +904,7 @@ export default function App() {
           setToolMode('build');
         } else {
           soundEngine.playError();
-          pushAlert(st, 'warning', res.reason || 'Cannot relocate here');
+          pushAlert(st, 'warning', placementMessage(res.reason || 'Cannot relocate here', settings.language));
         }
         forceHudRefresh();
       }
@@ -910,6 +915,9 @@ export default function App() {
       const rot = opts?.rotation ?? buildRotation;
       const res = placeBuilding(st, effectiveBuildDefId, gx, gy, rot);
       if (res.ok && res.building) {
+        if (res.building.constructionProgress >= 1) {
+          markConstruction(res.building, st.simTimeSec, performance.now() / 1000);
+        }
         pushUndoOp(
           {
             kind: 'place',
@@ -927,7 +935,7 @@ export default function App() {
         const isFundsError = Boolean(res.reason && res.reason.startsWith('Insufficient funds'));
         if (!opts?.silentIfOccupied || isFundsError) {
           soundEngine.playError();
-          if (res.reason) pushAlert(st, 'warning', res.reason);
+          if (res.reason) pushAlert(st, 'warning', placementMessage(res.reason, settings.language));
         }
       }
       forceHudRefresh();
@@ -1062,9 +1070,7 @@ export default function App() {
         return;
       }
       setActiveView('city');
-      cameraRef.current.x = target.x;
-      cameraRef.current.y = target.y;
-      cameraRef.current.zoom = Math.max(cameraRef.current.zoom, 1.1);
+      focusCamera(cameraRef.current,target.x,target.y);
       if (target.rotation !== undefined) {
         setBuildRotation(target.rotation);
       }
@@ -1101,12 +1107,12 @@ export default function App() {
 
   if (!authReady) {
     return (
-      <div className="h-screen w-screen bg-[#18110e] text-[#f6e7cb] flex items-center justify-center">
+      <div className="h-screen w-screen bg-base text-ice flex items-center justify-center">
         <div className="text-center space-y-2">
-          <div className="font-stencil text-lg font-bold tracking-widest text-[#f2b632] uppercase">
+          <div className="font-stencil text-lg font-bold tracking-widest text-signal uppercase">
             Factory Empire
           </div>
-          <div className="text-xs font-mono-num text-[#937a65]">
+          <div className="text-xs font-mono-num text-dim">
             VERIFYING SESSION CREDENTIALS...
           </div>
         </div>
@@ -1126,14 +1132,14 @@ export default function App() {
     return (
       <LanguageProvider lang={settings.language}>
         {needRefresh && (
-          <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[100] max-w-xl w-[92%] sm:w-auto bg-[#1b1412] border-2 border-[#b57a14] shadow-2xl p-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 text-xs select-none">
+          <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[100] max-w-xl w-[92%] sm:w-auto bg-base border-2 border-sun shadow-2xl p-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 text-xs select-none">
             <div className="flex items-center gap-2.5 min-w-0">
-              <span className="w-2.5 h-2.5 rounded-full bg-[#f0ba3e] animate-pulse shrink-0" />
+              <span className="w-2.5 h-2.5 rounded-full bg-signal animate-pulse shrink-0" />
               <RefreshCw
-                className={`w-4 h-4 text-[#f0ba3e] shrink-0 ${isPWAUpdating ? 'animate-spin' : ''}`}
+                className={`w-4 h-4 text-signal shrink-0 ${isPWAUpdating ? 'animate-spin' : ''}`}
               />
               <div className="min-w-0">
-                <div className="font-bold text-[#f0ba3e] uppercase tracking-wide truncate">
+                <div className="font-bold text-signal uppercase tracking-wide truncate">
                   {TRANSLATIONS[settings.language]?.updateAvailable || 'Update Available'}
                 </div>
               </div>
@@ -1142,7 +1148,7 @@ export default function App() {
               <button
                 onClick={() => void applyUpdate()}
                 disabled={isPWAUpdating}
-                className="px-3 py-1.5 bg-[#eaa828] hover:bg-[#f0ba3e] text-[#1a120c] font-bold uppercase tracking-wider text-[11px] border border-[#b57a14] cursor-pointer active:translate-y-[1px] disabled:opacity-50"
+                className="px-3 py-1.5 bg-signal hover:bg-signal text-ink font-bold uppercase tracking-wider text-[11px] border border-sun cursor-pointer active:translate-y-[1px] disabled:opacity-50"
               >
                 {isPWAUpdating
                   ? '...'
@@ -1150,7 +1156,7 @@ export default function App() {
               </button>
               <button
                 onClick={dismissUpdate}
-                className="px-2.5 py-1.5 bg-[#2a1d18] hover:bg-[#3a2d28] text-[#c6b092] hover:text-[#f6e7cb] text-[11px] border border-[#6e574e] cursor-pointer"
+                className="px-2.5 py-1.5 bg-deck hover:bg-panel text-mist hover:text-ice text-[11px] border border-line cursor-pointer"
               >
                 {TRANSLATIONS[settings.language]?.dismissUpdate || 'Later'}
               </button>
@@ -1181,7 +1187,7 @@ export default function App() {
   return (
     <LanguageProvider lang={settings.language}>
       <div
-        className="h-screen w-screen overflow-hidden flex bg-[#18110e] text-[#f6e7cb]"
+        className="h-screen w-screen overflow-hidden flex bg-base text-ice"
         style={{ fontSize: `${settings.uiScale * 100}%` }}
       >
         {/* Mobile backdrop for drawer */}
@@ -1354,6 +1360,10 @@ export default function App() {
                     soundEngine.playError();
                   }
                 }}
+                onFocusBuilding={(x,y) => {
+                  focusCamera(cameraRef.current,x,y);
+                  if(window.innerWidth<900) {setInspectorCollapsed(true);setBuildDockCollapsed(true)}
+                }}
                 onUpgrade={(bid) => {
                   const res = upgradeBuilding(state, bid);
                   if (res.ok) {
@@ -1370,7 +1380,9 @@ export default function App() {
                     pushAlert(
                       state,
                       'success',
-                      `Upgraded facility to Level ${state.buildings[bid]?.level}`
+                      settings.language === 'sv'
+                        ? `Byggnaden har uppgraderats till nivå ${state.buildings[bid]?.level}`
+                        : `Upgraded facility to Level ${state.buildings[bid]?.level}`
                     );
                   } else {
                     soundEngine.playError();
@@ -1696,17 +1708,17 @@ export default function App() {
       )}
 
       {needRefresh && (
-        <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[100] max-w-xl w-[92%] sm:w-auto bg-[#1b1412] border-2 border-[#b57a14] shadow-2xl p-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 text-xs select-none">
+        <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[100] max-w-xl w-[92%] sm:w-auto bg-base border-2 border-sun shadow-2xl p-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 text-xs select-none">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#f0ba3e] animate-pulse shrink-0" />
+            <span className="w-2.5 h-2.5 rounded-full bg-signal animate-pulse shrink-0" />
             <RefreshCw
-              className={`w-4 h-4 text-[#f0ba3e] shrink-0 ${isPWAUpdating ? 'animate-spin' : ''}`}
+              className={`w-4 h-4 text-signal shrink-0 ${isPWAUpdating ? 'animate-spin' : ''}`}
             />
             <div className="min-w-0">
-              <div className="font-bold text-[#f0ba3e] uppercase tracking-wide truncate">
+              <div className="font-bold text-signal uppercase tracking-wide truncate">
                 {TRANSLATIONS[settings.language]?.updateAvailable || 'Update Available'}
               </div>
-              <div role="status" className="text-[#c6b6ad] text-[11px]">
+              <div role="status" className="text-mist text-[11px]">
                 {TRANSLATIONS[settings.language][saveFailed ? 'updateSaveFailed' : 'updateSaveNotice']}
               </div>
             </div>
@@ -1715,7 +1727,7 @@ export default function App() {
             <button
               onClick={() => void applyUpdate()}
               disabled={isPWAUpdating}
-              className="px-3 py-1.5 bg-[#eaa828] hover:bg-[#f0ba3e] text-[#1a120c] font-bold uppercase tracking-wider text-[11px] border border-[#b57a14] cursor-pointer active:translate-y-[1px] disabled:opacity-50"
+              className="px-3 py-1.5 bg-signal hover:bg-signal text-ink font-bold uppercase tracking-wider text-[11px] border border-sun cursor-pointer active:translate-y-[1px] disabled:opacity-50"
             >
               {isPWAUpdating
                 ? '...'
@@ -1723,7 +1735,7 @@ export default function App() {
             </button>
             <button
               onClick={dismissUpdate}
-              className="px-2.5 py-1.5 bg-[#2a1d18] hover:bg-[#3a2d28] text-[#c6b092] hover:text-[#f6e7cb] text-[11px] border border-[#6e574e] cursor-pointer"
+              className="px-2.5 py-1.5 bg-deck hover:bg-panel text-mist hover:text-ice text-[11px] border border-line cursor-pointer"
             >
               {TRANSLATIONS[settings.language]?.dismissUpdate || 'Later'}
             </button>
