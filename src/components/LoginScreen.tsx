@@ -99,9 +99,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </div>
             )}
           </div>
-          <h1 className="font-stencil text-xl font-bold tracking-wider uppercase text-signal mt-2">
+          <h2 className="font-stencil text-xl font-bold tracking-wider uppercase text-signal mt-2">
             {t('loginTitle')}
-          </h1>
+          </h2>
           <p className="text-xs text-mist mt-0.5">{t('loginSubtitle')}</p>
         </div>
 
@@ -264,6 +264,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               )}
             </button>
           </form>
+          <a href="#about" className="block text-center text-xs text-signal hover:underline">
+            {language === 'sv' ? 'Om spelet och guider ↓' : 'About the game & guides ↓'}
+          </a>
         </div>
 
         </div>

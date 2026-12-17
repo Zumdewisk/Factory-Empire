@@ -215,7 +215,7 @@ main > aside.shadow-2xl {
 .access-panel {
   overflow: hidden;
 }
-.access-panel h1 {
+.access-panel h2 {
   font-size: 17px;
   color: var(--color-ice);
 }
@@ -666,4 +666,20 @@ button.bg-signal:not(:disabled),
   .login-wrap::before {
     inset: -10px;
   }
+}
+
+/* Let the sign-in screen scroll into the public handbook. The game itself
+   retains its full viewport and its own panel scrolling. */
+body:has(#root:not(:empty)):not(:has(.valley-screen.login)) {
+  overflow: hidden;
+}
+#root:not(:empty):not(:has(.valley-screen.login)) + .handbook {
+  display: none;
+}
+#root:empty {
+  height: auto;
+}
+#root:has(.valley-screen.login), .valley-screen.login {
+  height: auto;
+  min-height: 100dvh;
 }

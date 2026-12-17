@@ -1,19 +1,15 @@
 import { placementMessage } from './i18n/placementMessage';
 import { markConstruction } from './engine/visualMotion';
 import { focusCamera, zoomCamera, stopCamera } from './engine/cameraMotion';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { soundEngine } from './audio/soundEngine';
 import { BottomStrip } from './components/BottomStrip';
-import { BuildDock } from './components/BuildDock';
 import { CommandSidebar, WorkspaceView } from './components/CommandSidebar';
 import { DashboardView } from './components/DashboardView';
 import { EconomyView } from './components/EconomyView';
 import { ExpansionView } from './components/ExpansionView';
-import { GameViewport } from './components/GameViewport';
-import { InspectorPanel } from './components/InspectorPanel';
 import { JobPrioritiesView } from './components/JobPrioritiesView';
-import { LogicCenterView } from './components/LogicCenterView';
 import { LoginScreen } from './components/LoginScreen';
 import { MainMenu } from './components/MainMenu';
 import { MissionsView } from './components/MissionsView';
@@ -75,6 +71,14 @@ import {
   Tile,
 } from './types/game';
 
+const GameViewport = lazy(() => import('./components/GameViewport').then(m => ({ default: m.GameViewport })));
+
+const LogicCenterView = lazy(() => import('./components/LogicCenterView').then(m => ({ default: m.LogicCenterView })));
+
+const BuildDock = lazy(() => import('./components/BuildDock').then(m => ({ default: m.BuildDock })));
+
+const InspectorPanel = lazy(() => import('./components/InspectorPanel').then(m => ({ default: m.InspectorPanel })));
+
 type UtilityDialog = 'none' | 'save' | 'settings';
 
 type UndoOp =
@@ -106,7 +110,10 @@ export default function App() {
   const [screen, setScreen] = useState<'menu' | 'playing'>('menu');
   const [hasSession, setHasSession] = useState(false);
 
-  const [settings, setSettings] = useState<GameSettings>(() => loadSettings());
+  const [settings, setSettings] = useState<GameSettings>(() => {
+    const saved = loadSettings();
+    return document.documentElement.lang === 'sv' ? { ...saved, language: 'sv' } : saved;
+  });
 
   const saveActiveGame = useCallback(async () => {
     if (screen !== 'playing') return;
@@ -1275,6 +1282,7 @@ export default function App() {
           />
 
           <main className="relative flex-1 overflow-hidden">
+            <Suspense fallback={<div role="status" className="p-4 text-signal">{settings.language === 'sv' ? 'Laddar…' : 'Loading…'}</div>}>
             {activeView === 'city' && (
               <>
                 <GameViewport
@@ -1665,6 +1673,7 @@ export default function App() {
               }}
             />
           )}
+          </Suspense>
         </main>
       </div>
 

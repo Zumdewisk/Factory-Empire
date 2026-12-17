@@ -4,13 +4,42 @@ import fs from 'fs';
 import path from 'path';
 import {fileURLToPath} from 'url';
 import {defineConfig} from 'vite';
+import {handbook, publicFiles} from './scripts/handbook';
 import {VitePWA} from 'vite-plugin-pwa';
 
 const rootDir = import.meta.dirname ?? path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig(() => {
+  const files = publicFiles();
   return {
+    build: {
+      rollupOptions: {
+        input: { main: path.resolve(rootDir, 'index.html'), sv: path.resolve(rootDir, 'sv/index.html') },
+      },
+    },
     plugins: [
+      {
+        name: 'factory-handbook',
+        transformIndexHtml(html) {
+          const {head, body} = handbook(html.includes('lang="sv"') ? 'sv' : 'en', 'home');
+          return html.replace('<!-- handbook-head -->', () => head)
+            .replace('<!-- handbook-body -->', () => body);
+        },
+        generateBundle() {
+          for (const [fileName, source] of files) {
+            this.emitFile({ type: 'asset', fileName, source });
+          }
+        },
+        configureServer(server) {
+          server.middlewares.use((req, res, next) => {
+            const route = (req.url || '').split('?')[0].slice(1);
+            const file = files.get(route.endsWith('/') ? route + 'index.html' : route);
+            if (!file) return next();
+            res.setHeader('Content-Type', route.endsWith('.xml') ? 'application/xml' : 'text/html; charset=utf-8');
+            res.end(file);
+          });
+        },
+      },
       react(),
       tailwindcss(),
       VitePWA({
@@ -27,7 +56,6 @@ export default defineConfig(() => {
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
           'robots.txt',
-          'sitemap.xml',
         ],
         manifest: {
           id: '/',
@@ -71,10 +99,10 @@ export default defineConfig(() => {
         },
         workbox: {
           maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          globPatterns: ['**/*.{js,css,html,ico,jpg,webp,png,svg,woff,woff2}'],
           cleanupOutdatedCaches: true,
           navigateFallback: '/index.html',
-          navigateFallbackDenylist: [/^\/api\/.*/, /^\/assets\/aistudio\/.*/],
+          navigateFallbackAllowlist: [/^\/(?:index\.html)?(?:\?.*)?$/],
           runtimeCaching: [
             {
               // Cache Google Fonts stylesheets
