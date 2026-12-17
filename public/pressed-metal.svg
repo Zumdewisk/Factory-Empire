@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 64" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="rim" x2="0" y2="1">
+      <stop stop-color="#ffe2a4"/><stop offset=".18" stop-color="#bd7152"/>
+      <stop offset=".55" stop-color="#6c3528"/><stop offset=".92" stop-color="#c57854"/>
+      <stop offset="1" stop-color="#51251d"/>
+    </linearGradient>
+    <linearGradient id="paint" x2="0" y2="1">
+      <stop stop-color="#ffdf81"/><stop offset=".12" stop-color="#f4ac3c"/>
+      <stop offset=".5" stop-color="#e89a2e"/><stop offset=".92" stop-color="#ffca4b"/>
+      <stop offset="1" stop-color="#ffdf72"/>
+    </linearGradient>
+    <pattern id="grain" width="4" height="4" patternUnits="userSpaceOnUse">
+      <path fill="#8a3c18" opacity=".14" d="M0 0h1v1H0zm2 2h1v1H2z"/>
+    </pattern>
+    <path id="face" d="M7 17 18 6H393V46L382 57H7Z"/>
+  </defs>
+  <path fill="url(#rim)" stroke="#251211" stroke-width="2" d="M1 15 15 1H399V49L385 63H1Z"/>
+  <path fill="#8d4227" stroke="#54251c" stroke-width="2" d="M5 16 17 4H395V47L383 59H5Z"/>
+  <use href="#face" fill="url(#paint)"/>
+  <use href="#face" fill="url(#grain)"/>
+  <path fill="none" stroke="#fff1ab" stroke-width="2" d="M8 36V17L18 7H392"/>
+  <path fill="none" stroke="#c56c28" stroke-width="2" d="M8 56H381L392 45V8"/>
+  <path fill="#90421f" opacity=".6" d="m18 48 4 2-3 2-2-2zm352-35 3-3 2 4-4 1zm10 27 5-2-1 4-3 1zM33 8h6l-4 3z"/>
+  <path stroke="#48221c" stroke-width="3" d="M70 1v3m268 55v4"/>
+</svg>
