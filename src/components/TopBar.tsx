@@ -86,14 +86,14 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   const cycleMobileSpeed = () => {
     const next =
-      state.simSpeed === 0 ? 1 : state.simSpeed === 1 ? 2 : state.simSpeed === 2 ? 4 : 0;
+      state.simSpeed === 0 ? 1 : state.simSpeed === 1 ? 2 : state.simSpeed === 2 ? 4 : state.simSpeed === 4 ? 8 : 0;
     onSetSpeed(next);
   };
 
   return (
-    <header className="telemetry h-14 w-full bg-deck border-b-2 border-base px-2 sm:px-3 flex items-center justify-between gap-2 shrink-0 z-20 overflow-hidden">
+    <header className="telemetry w-full bg-deck border-b-2 border-base shrink-0 z-20">
       {/* Left: Mobile Drawer Trigger + Workspace Title & Live Telemetry Strip */}
-      <div className="flex-1 min-w-0 overflow-x-auto flex items-center gap-1 sm:gap-2 text-xs">
+      <div className="hud-stats text-xs">
         {onOpenMobileMenu && (
           <button
             onClick={onOpenMobileMenu}
@@ -104,16 +104,16 @@ export const TopBar: React.FC<TopBarProps> = ({
           </button>
         )}
 
-        <span className="font-stencil font-bold text-xs text-signal tracking-wider uppercase whitespace-nowrap shrink-0 hidden 2xl:inline">
+        <span className="font-stencil font-bold text-xs text-signal tracking-wider uppercase whitespace-nowrap shrink-0 hud-label">
           {t(VIEW_LABEL_KEYS[activeView])}
         </span>
 
-        <div className="h-4 w-px bg-line shrink-0 hidden 2xl:block" />
+        <div className="h-4 w-px bg-line shrink-0 hud-label" />
 
         <button
           onClick={() => onSelectView('economy')}
           className="flex items-center gap-1 hover:bg-raised px-1.5 sm:px-2 py-1 rounded-lg transition-colors cursor-pointer shrink-0 whitespace-nowrap"
-          title={t('viewEconomy')}
+          title={`${t('viewEconomy')} · ${net >= 0 ? '+' : ''}${Math.round(net)}/m`}
         >
           <Coins className="w-3.5 h-3.5 text-signal shrink-0" />
           <span className="font-mono-num font-medium text-ice text-xs">
@@ -122,7 +122,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               : <Balance amount={Math.floor(state.economy.money)} reduced={settings.reducedMotion || settings.noFlashes}/>}
           </span>
           <span
-            className={`font-mono-num text-[11px] hidden sm:inline ${
+            className={`font-mono-num text-[11px] ${
               net >= 0 ? 'text-success' : 'text-failure'
             }`}
           >
@@ -139,20 +139,20 @@ export const TopBar: React.FC<TopBarProps> = ({
           )}%)`}
         >
           <Users className="w-3.5 h-3.5 text-mist shrink-0" />
-          <span className="hidden 2xl:inline text-[11px] text-mist">
+          <span className="hud-label text-[11px] text-mist">
             {t('hudCitizensShort')}
           </span>
           <span className="font-mono-num font-medium text-ice">
             {residents}/{housingCap}
           </span>
-          <span className="hidden xl:inline text-mist font-mono-num text-[11px]">
+          <span className="hud-detail text-mist font-mono-num text-[11px]">
             {Math.round(state.population.happiness)}%
           </span>
         </button>
 
         <button
           onClick={() => onSelectView('telemetry')}
-          className="hidden sm:flex items-center gap-1.5 hover:bg-raised px-1.5 py-1 rounded-lg transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+          className="flex items-center gap-1.5 hover:bg-raised px-1.5 py-1 rounded-lg transition-colors cursor-pointer shrink-0 whitespace-nowrap"
           title={`${t('hudJobsTooltip')}: ${filledJobs}/${jobsAvailable}`}
         >
           <Briefcase
@@ -164,7 +164,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 : 'text-success'
             }`}
           />
-          <span className="hidden 2xl:inline text-[11px] text-mist">
+          <span className="hud-label text-[11px] text-mist">
             {t('hudJobsShort')}
           </span>
           <span
@@ -177,7 +177,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         </button>
 
         <div
-          className="hidden xl:flex items-center gap-2 font-mono-num text-[11px] text-mist px-1 shrink-0 whitespace-nowrap"
+          className="hud-networks flex items-center gap-2 font-mono-num text-[11px] text-mist px-1 shrink-0 whitespace-nowrap"
           title={`${t('powerOutput')} & ${t('waterSupply')}`}
         >
           <span className="flex items-center gap-1">
@@ -200,17 +200,17 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         <button
           onClick={() => onSelectView('research')}
-          className="hidden xl:flex items-center gap-1.5 hover:bg-raised px-1.5 py-1 rounded-lg transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+          className="flex items-center gap-1.5 hover:bg-raised px-1.5 py-1 rounded-lg transition-colors cursor-pointer shrink-0 whitespace-nowrap"
           title={`${t('viewResearch')}: ${t('eraPrefix')} ${state.currentEra} · ${getEraName(
             state.currentEra,
             lang
           )}`}
         >
           <FlaskConical className="w-3.5 h-3.5 text-signal shrink-0" />
-          <span className="text-ice whitespace-nowrap">
+          <span className="hud-detail text-ice whitespace-nowrap">
             {t('eraPrefix')} {state.currentEra}
           </span>
-          <span className="hidden 2xl:inline text-mist whitespace-nowrap">
+          <span className="hud-era-name text-mist whitespace-nowrap">
             · {getEraName(state.currentEra, lang)}
           </span>
           <span className="font-mono-num text-signal">
@@ -222,10 +222,10 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       {/* Right: Map Controls, Fold Menus & Simulation Clock */}
-      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 whitespace-nowrap">
+      <div className="hud-controls whitespace-nowrap">
         {activeView === 'city' && (
           <>
-            <div className="hidden md:flex items-center bg-base border border-line rounded-lg overflow-hidden shrink-0">
+            <div className="flex items-center bg-base border border-line rounded-lg overflow-hidden shrink-0">
               {(
                 [
                   { id: 'none', labelKey: 'overlayMap', icon: Map, activeColor: 'text-signal' },
@@ -260,6 +260,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                     }`}
                     title={t(ov.labelKey)}
                     aria-label={t(ov.labelKey)}
+                    aria-pressed={isActive}
                   >
                     <Icon className="w-3.5 h-3.5" />
                   </button>
@@ -268,7 +269,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             </div>
 
             {/* Zoom & Camera Rotation Controls */}
-            <div className="hidden sm:flex items-center bg-base border border-line rounded-lg overflow-hidden shrink-0">
+            <div className="flex items-center bg-base border border-line rounded-lg overflow-hidden shrink-0">
               <button
                 onClick={() => onZoomCamera(0.84)}
                 className="p-1.5 text-mist hover:text-ice hover:bg-raised cursor-pointer"
@@ -304,7 +305,8 @@ export const TopBar: React.FC<TopBarProps> = ({
         {/* Fold / Show Menus Button */}
         <button
           onClick={onToggleMenus}
-          className={`hidden sm:flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
+          aria-label={menusCollapsed ? t('expandMenus') : t('collapseMenus')}
+          className={`flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
             menusCollapsed
               ? 'bg-signal border-sun text-ink font-semibold'
               : 'bg-base border-line text-mist hover:text-ice hover:border-signal'
@@ -319,13 +321,13 @@ export const TopBar: React.FC<TopBarProps> = ({
           ) : (
             <Minimize2 className="w-3.5 h-3.5" />
           )}
-          <span className="hidden 2xl:inline">
+          <span className="hud-label">
             {menusCollapsed ? t('expandMenus') : t('collapseMenus')}
           </span>
         </button>
 
         {/* Desktop Simulation Clock */}
-        <div className="hidden sm:flex items-center bg-base border border-line rounded-lg overflow-hidden text-[11px] font-mono-num shrink-0">
+        <div className="hud-clock flex items-center bg-base border border-line rounded-lg overflow-hidden text-[11px] font-mono-num shrink-0">
           <button
             onClick={() => onSetSpeed(0)}
             className={`px-2 py-1 flex items-center gap-1 cursor-pointer ${
@@ -357,7 +359,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         {/* Mobile Compact Simulation Speed Cycler */}
         <button
           onClick={cycleMobileSpeed}
-          className={`sm:hidden px-2.5 py-1 rounded-lg border text-[11px] font-mono-num font-semibold flex items-center gap-1 cursor-pointer ${
+          className={`hud-cycle px-2.5 py-1 rounded-lg border text-[11px] font-mono-num font-semibold flex items-center gap-1 cursor-pointer ${
             state.simSpeed === 0
               ? 'bg-failure border-failure text-base'
               : 'bg-base border-line text-signal'
