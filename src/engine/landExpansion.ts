@@ -1,3 +1,4 @@
+import { CONNECTED_WATER_VERSION, extendWater } from './waterways';
 import { MAX_ERA, TECHNOLOGIES } from '../data/technologies';
 import { BUILDINGS } from '../data/buildings';
 import { CAMPAIGN_MISSIONS } from '../data/campaigns';
@@ -492,7 +493,7 @@ export function migrateGameState(rawState: GameState): GameState {
   // Restore old cloud deltas at their original coordinates before growing the map.
   if (state.width === baseDims.width + 2 * LEGACY_RING_PAD && state.height === state.width) {
     const old = state.expansion ?? buildExpansionState(effectiveMapSize, LEGACY_RING_PAD);
-    const world = generateWorld(state.seed || 'IRONVALLEY', effectiveMapSize, state.abundance || 'standard');
+    const world = generateWorld(state.seed || 'IRONVALLEY', effectiveMapSize, state.abundance || 'standard', pad, state.version ?? 1);
     const offset = pad - LEGACY_RING_PAD;
     const pollution = new Array(world.tiles.length).fill(0);
     if (isUnshiftedCorruptedSave(state)) {
@@ -534,7 +535,7 @@ export function migrateGameState(rawState: GameState): GameState {
     const expandedWorld = generateWorld(
       state.seed || 'IRONVALLEY',
       effectiveMapSize,
-      state.abundance || 'standard'
+      state.abundance || 'standard', pad, state.version ?? 1
     );
 
     const oldW = state.width;
@@ -574,7 +575,7 @@ export function migrateGameState(rawState: GameState): GameState {
     const expandedWorld = generateWorld(
       state.seed || 'IRONVALLEY',
       effectiveMapSize,
-      state.abundance || 'standard'
+      state.abundance || 'standard', pad, state.version ?? 1
     );
     shiftStateEntities(state, pad);
     stampBuildingsOnTiles(expandedWorld.tiles, expandedWorld.width, expandedWorld.height, state.buildings || {});
@@ -611,6 +612,11 @@ export function migrateGameState(rawState: GameState): GameState {
       if (plot.purchased) {
         discoverMineralsInPlot(state, plot);
       }
+    }
+    if ((state.version ?? 1) < CONNECTED_WATER_VERSION) {
+      state.tiles = state.tiles.map(tile => tile.plotId ? { ...tile } : tile);
+      extendWater(state.seed || 'IRONVALLEY', state.tiles, state.width, state.expansion);
+      state.terrainRevision = (state.terrainRevision ?? 1) + 1;
     }
   }
 

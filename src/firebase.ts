@@ -538,7 +538,7 @@ export async function loadFullSaveFromCloud(user: User, slotId: string): Promise
 
   const baseDims = getBaseStarterDimensions(mapSize);
   const oldRing = rawSavedW === baseDims.width + 2 * LEGACY_RING_PAD;
-  const world = generateWorld(seed, mapSize, abundance, oldRing ? LEGACY_RING_PAD : EXPANSION_RING_PAD);
+  const world = generateWorld(seed, mapSize, abundance, oldRing ? LEGACY_RING_PAD : EXPANSION_RING_PAD, Number(coreData.version ?? 1));
   const oldW = rawSavedW > 0 ? rawSavedW : baseDims.width;
   const oldH = rawSavedH > 0 ? rawSavedH : baseDims.height;
   const isLegacyPreExpansion =

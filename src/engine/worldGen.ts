@@ -1,3 +1,4 @@
+import { CONNECTED_WATER_VERSION, extendWater, riverProfile } from './waterways';
 import {
   buildExpansionState,
   EXPANSION_MINERALS,
@@ -60,7 +61,8 @@ export function generateWorld(
   seed: string,
   mapSize: MapSize,
   abundance: ResourceAbundance,
-  pad = EXPANSION_RING_PAD
+  pad = EXPANSION_RING_PAD,
+  terrainVersion = CONNECTED_WATER_VERSION
 ): {
   width: number;
   height: number;
@@ -99,12 +101,7 @@ export function generateWorld(
   const cy = pad + localCy;
 
   // Winding river & lake in starter coordinates
-  const riverOffset = (rng() - 0.5) * 6;
-  const riverFreq = 0.08 + rng() * 0.05;
-  const riverPhase = rng() * Math.PI * 2;
-  const riverCenterY = (lx: number) =>
-    localCy + 5 + riverOffset + Math.sin(lx * riverFreq + riverPhase) * (base.height * 0.14);
-
+  const river = riverProfile(rng, base.height);
   const lakeX = Math.floor(base.width * (0.24 + rng() * 0.16));
   const lakeY = Math.floor(base.height * (0.24 + rng() * 0.16));
   const lakeR = Math.max(3, Math.floor(base.width * 0.065));
@@ -132,9 +129,10 @@ export function generateWorld(
           rawElev = rawElev * (1 - blend) + 3.1 * blend;
         }
 
-        const rDist = Math.abs(ly - riverCenterY(lx));
+        const { center, radius } = river(lx);
+        const rDist = Math.abs(ly - center);
         const lDist = Math.hypot(lx - lakeX, ly - lakeY);
-        const isRiver = rDist < 1.55 + Math.sin(lx * 0.25) * 0.35;
+        const isRiver = rDist < radius;
         const isLake = lDist < lakeR + moistNoise.noise(lx * 0.2, ly * 0.2) * 1.4;
 
         let elevation = Math.max(1, Math.min(9, Math.round(rawElev)));
@@ -426,5 +424,8 @@ export function generateWorld(
     }
   }
 
+  if (pad !== LEGACY_RING_PAD && terrainVersion >= CONNECTED_WATER_VERSION) {
+    extendWater(seed, tiles, width, expansion);
+  }
   return { width, height, tiles, startX: cx, startY: cy, expansion };
 }
