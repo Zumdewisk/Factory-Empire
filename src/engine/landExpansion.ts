@@ -1,4 +1,4 @@
-import { CONNECTED_WATER_VERSION, ISLAND_VERSION, addCoast, extendWater } from './waterways';
+import { CONNECTED_WATER_VERSION, ISLAND_VERSION, BAYS_VERSION, carveBays, addCoast, extendWater } from './waterways';
 import { MAX_ERA, TECHNOLOGIES } from '../data/technologies';
 import { BUILDINGS } from '../data/buildings';
 import { CAMPAIGN_MISSIONS } from '../data/campaigns';
@@ -613,13 +613,16 @@ export function migrateGameState(rawState: GameState): GameState {
         discoverMineralsInPlot(state, plot);
       }
     }
-    if ((state.version ?? 1) < ISLAND_VERSION) {
+    if ((state.version ?? 1) < BAYS_VERSION) {
       state.tiles = state.tiles.map(tile => tile.plotId ? { ...tile } : tile);
       const seed = state.seed || 'IRONVALLEY';
       if ((state.version ?? 1) < CONNECTED_WATER_VERSION) {
         extendWater(seed, state.tiles, state.width, state.expansion);
       }
-      addCoast(seed, state.tiles, state.width, state.expansion);
+      if ((state.version ?? 1) < ISLAND_VERSION) {
+        addCoast(seed, state.tiles, state.width, state.expansion);
+      }
+      carveBays(seed, state.tiles, state.width, state.expansion);
       state.terrainRevision = (state.terrainRevision ?? 1) + 1;
     }
   }

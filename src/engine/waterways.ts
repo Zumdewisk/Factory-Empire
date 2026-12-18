@@ -3,6 +3,7 @@ import { hashSeed, mulberry32, SeededNoise2D } from './prng';
 
 export const CONNECTED_WATER_VERSION = 4;
 export const ISLAND_VERSION = 5;
+export const BAYS_VERSION = 6;
 
 // Sample in starter-relative coordinates, including negative x in western regions.
 // Keep these three draws first in the world RNG so old seeds retain their terrain.
@@ -126,6 +127,36 @@ export function addCoast(seed: string, tiles: Tile[], width: number, expansion: 
     sweep(width - 1, y, -1, 0);
   }
   applyWater(tiles, width, expansion, water, coast, true);
+}
+
+// An additive pass keeps version 5 cloud deltas and existing shoreline builds intact.
+export function carveBays(seed: string, tiles: Tile[], width: number, expansion: ExpansionState) {
+  const height = tiles.length / width;
+  const rng = mulberry32(hashSeed(seed) + 953);
+  const noise = new SeededNoise2D(hashSeed(seed) + 1093);
+  const phases = [rng(), rng(), rng()].map(p => p * Math.PI * 2);
+  const water = new Set<number>();
+  const radius = Math.min(49, Math.min(width, height) * 0.38);
+  for (const t of tiles) {
+    if (!t.plotId || occupied(t)) continue;
+    const x = t.x + 0.5 - width / 2;
+    const y = t.y + 0.5 - height / 2;
+    // Round the map's corners, then vary the shoreline around the entire
+    // island. Large bends cross plot seams, finer noise breaks up long runs.
+    const dx = Math.max(0, Math.abs(x) - width / 2 + radius);
+    const dy = Math.max(0, Math.abs(y) - height / 2 + radius);
+    const inland = radius - Math.hypot(dx, dy);
+    if (inland >= 17) continue;
+    const angle = Math.atan2(y, x);
+    const bends = 5 * Math.sin(7 * angle + phases[0])
+      + 3.2 * Math.sin(11 * angle + phases[1])
+      + 1.8 * Math.sin(17 * angle + phases[2]);
+    const detail = noise.fbm(x * 0.075, y * 0.075, 3);
+    const tip = Math.min(1, Math.min(dx, dy) / 18);
+    const depth = Math.max(2, Math.min(17, 7 + bends + 7 * detail)) * (1 - 0.30 * tip);
+    if (inland < depth) water.add(t.y * width + t.x);
+  }
+  applyWater(tiles, width, expansion, water, noise, true);
 }
 
 function applyWater(tiles: Tile[], width: number, expansion: ExpansionState,

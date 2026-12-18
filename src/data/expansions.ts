@@ -10,7 +10,7 @@ import {
 
 export const LEGACY_RING_PAD = 24;
 export const EXPANSION_RING_PAD = 36;
-export const EXPANSION_SAVE_VERSION = 5;
+export const EXPANSION_SAVE_VERSION = 6;
 
 export interface ExpansionRegionDef {
   id: ExpansionRegionId;

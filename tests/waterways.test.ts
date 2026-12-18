@@ -87,11 +87,11 @@ test('upgrading a save protects construction, remaining ore and purchases and ru
   assert.equal(migrateGameState(state).tiles, state.tiles);
 });
 
-test('the island uses only the existing tiles and cuts a varying 2–4 tile coast', () => {
+test('version 5 cloud terrain retains its original 2–4 tile coast', () => {
   for (const size of ['small', 'medium', 'large'] as const) {
     for (const seed of ['IRONVALLEY', 'island', 'delta']) {
       const before = generateWorld(seed, size, 'standard', 36, 4);
-      const world = generateWorld(seed, size, 'standard');
+      const world = generateWorld(seed, size, 'standard', 36, 5);
       const { width, height, tiles, expansion } = world;
       assert.deepEqual(expansion, before.expansion);
       assert.equal(Object.keys(expansion.plots).length, 16);
@@ -148,4 +148,69 @@ test('version 4 coast migration matches new seeds and spares existing infrastruc
   assert.deepEqual(protectedWorld.tiles[i], old.tiles[i]);
   assert.ok(protectedWorld.expansion!.plots[old.tiles[i].plotId!].purchased);
   assert.equal(migrateGameState(protectedWorld).tiles, protectedWorld.tiles);
+});
+
+test('broad bays and headlands vary across the same sixteen plots and 1x1 grid', () => {
+  for (const size of ['small', 'medium', 'large'] as const) {
+    for (const seed of ['IRONVALLEY', 'island', 'delta', 'coast18']) {
+      const old = generateWorld(seed, size, 'standard', 36, 5);
+      const { tiles, width, height, expansion } = generateWorld(seed, size, 'standard');
+      assert.deepEqual(expansion, old.expansion);
+      assert.equal(width, old.width);
+      assert.equal(height, old.height);
+      assert.deepEqual(ores(tiles), ores(old.tiles));
+      const dry = new Map<string, number>();
+      let beyondOldCoast = 0;
+      for (const [i, t] of tiles.entries()) {
+        assert.equal(t.y * width + t.x, i);
+        assert.equal(t.plotId, old.tiles[i].plotId);
+        if (!t.plotId) assert.deepEqual(t, old.tiles[i]);
+        else if (t.biome !== 'water') dry.set(t.plotId, (dry.get(t.plotId) ?? 0) + 1);
+        else {
+          assert.equal(t.elevation, 0);
+          assert.equal(t.deposit, undefined);
+          if (old.tiles[i].biome !== 'water') beyondOldCoast++;
+        }
+      }
+      assert.ok(beyondOldCoast > width * 5);
+      for (const p of Object.values(expansion.plots)) {
+        assert.ok((dry.get(p.id) ?? 0) > p.w * p.h / 3);
+      }
+      // Measure the shoreline away from the recessed corners and river mouths.
+      const depths: number[] = [];
+      const b = expansion.starterBounds;
+      for (let x = b.x; x < b.x + b.w; x++) {
+        for (const dir of [-1, 1]) {
+          let y = dir === 1 ? 0 : height - 1;
+          let depth = 0;
+          while (tiles[y * width + x].biome === 'water') {
+            depth++;
+            y += dir;
+          }
+          depths.push(depth);
+        }
+      }
+      assert.ok(depths.some(d => d >= 10));
+      assert.ok(depths.some(d => d <= 4));
+    }
+  }
+});
+
+test('version 5 saves gain bays once and retain coastal factories and depleted ore', () => {
+  const seed = 'delta';
+  const world = generateWorld(seed, 'medium', 'standard', 36, 5);
+  const old = { ...world, seed, version: 5, mapSize: 'medium' } as unknown as GameState;
+  const fresh = generateWorld(seed, 'medium', 'standard');
+  assert.deepEqual(migrateGameState(old).tiles, fresh.tiles);
+  const flooded = old.tiles.filter((t, i) => t.biome !== 'water' && fresh.tiles[i].biome === 'water');
+  const building = flooded.find(t => !t.deposit)!;
+  building.buildingId = 'factory';
+  old.expansion!.plots[building.plotId!].purchased = true;
+  const ore = flooded.find(t => t.deposit && t.deposit !== 'wood')!;
+  ore.depositAmount = 9;
+  const upgraded = migrateGameState(old);
+  assert.deepEqual(upgraded.tiles[building.y * old.width + building.x], building);
+  assert.ok(upgraded.expansion!.plots[building.plotId!].purchased);
+  assert.deepEqual(ores(upgraded.tiles), ores(old.tiles));
+  assert.equal(migrateGameState(upgraded).tiles, upgraded.tiles);
 });
