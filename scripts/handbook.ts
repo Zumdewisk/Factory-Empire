@@ -128,6 +128,7 @@ export function handbook(lang: AppLanguage, page: Section) {
     ],
   };
   const head = `<title>${escape(title)}</title>
+    <link rel="icon" type="image/png" sizes="96x96" href="/favicon.png">
     <meta name="description" content="${escape(description)}">
     <meta name="robots" content="index,follow,max-image-preview:large">
     <link rel="canonical" href="${url}">
@@ -256,7 +257,7 @@ export function publicFiles() {
         route.slice(1) + 'index.html',
         `<!doctype html>
 <html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="icon" href="/icon.svg">${head}</head><body style="margin:0;background:#211413">${body}</body></html>`,
+${head}</head><body style="margin:0;background:#211413">${body}</body></html>`,
       );
     }
   }

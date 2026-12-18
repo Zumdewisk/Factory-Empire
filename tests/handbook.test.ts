@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handbook, publicFiles } from '../scripts/handbook';
@@ -15,6 +16,16 @@ for (const lang of ['en', 'sv'] as const) {
 for (const [file, html] of files) {
   if (file.endsWith('index.html')) pages.set('/' + file.replace('index.html', ''), html);
 }
+
+test('all public pages advertise the same 96px PNG favicon', () => {
+  const png = readFileSync(new URL('../public/favicon.png', import.meta.url));
+  assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  assert.equal(png.readUInt32BE(16), 96);
+  assert.equal(png.readUInt32BE(20), 96);
+  for (const [route, html] of pages) {
+    assert.ok(html.includes('rel="icon" type="image/png" sizes="96x96" href="/favicon.png"'), route);
+  }
+});
 
 test('every public page has a unique title, localized alternates and matching canonical URL', () => {
   const titles = new Set<string>();
