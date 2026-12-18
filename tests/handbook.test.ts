@@ -63,3 +63,25 @@ test('both catalogs cover all game buildings and link each recipe to its buildin
     }
   }
 });
+
+test('social cards use one public, correctly sized PNG on every page', () => {
+  const png = readFileSync(new URL('../public/thumbnail.png', import.meta.url));
+  assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  assert.equal(png.readUInt32BE(16), 1200);
+  assert.equal(png.readUInt32BE(20), 630);
+  assert.ok(png.length < 1_000_000);
+  for (const [route, html] of pages) {
+    for (const key of ['og:image', 'twitter:image']) {
+      assert.equal(html.split('="' + key + '"').length, 2, route);
+      assert.ok(html.includes('="' + key + '" content="' + origin + '/thumbnail.png"'), route);
+    }
+    assert.ok(html.includes('property="og:url" content="' + origin + route + '"'));
+    assert.ok(html.includes('property="og:image:width" content="1200"'));
+    assert.ok(html.includes('property="og:image:height" content="630"'));
+    assert.ok(html.includes('name="twitter:card" content="summary_large_image"'));
+  }
+  const home = pages.get('/')!;
+  assert.ok(home.includes('property="og:title" content="Factory Empire"'));
+  assert.ok(home.includes('name="twitter:title" content="Factory Empire"'));
+  assert.ok(home.includes('property="og:description" content="Build factories, automate production and grow your industrial empire."'));
+});

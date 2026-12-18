@@ -92,6 +92,12 @@ export function handbook(lang: AppLanguage, page: Section) {
   const title = titles[page];
   const description = descriptions[page];
   const screenshot = origin + '/handbook/factory.jpg';
+  const shareImage = origin + '/thumbnail.png';
+  const shareTitle = page === 'home' ? 'Factory Empire' : title;
+  const shareDescription = page === 'home'
+    ? t('Build factories, automate production and grow your industrial empire.',
+        'Bygg fabriker, automatisera produktionen och utöka ditt industriimperium.')
+    : description;
   const gameId = origin + '/#game';
   const schema = {
     '@context': 'https://schema.org',
@@ -118,7 +124,7 @@ export function handbook(lang: AppLanguage, page: Section) {
         '@id': gameId,
         name: 'Factory Empire',
         url: origin + '/',
-        image: screenshot,
+        image: shareImage,
         screenshot,
         gamePlatform: 'Web browser',
         inLanguage: languages,
@@ -138,13 +144,17 @@ export function handbook(lang: AppLanguage, page: Section) {
     <meta property="og:site_name" content="Factory Empire">
     <meta property="og:locale" content="${t('en_US', 'sv_SE')}">
     <meta property="og:url" content="${url}">
-    <meta property="og:title" content="${escape(title)}">
-    <meta property="og:description" content="${escape(description)}">
-    <meta property="og:image" content="${screenshot}">
-    <meta property="og:image:width" content="1280">
-    <meta property="og:image:height" content="720">
-    <meta property="og:image:alt" content="${t('Factory Empire production lines', 'Produktionslinjer i Factory Empire')}">
+    <meta property="og:title" content="${escape(shareTitle)}">
+    <meta property="og:description" content="${escape(shareDescription)}">
+    <meta property="og:image" content="${shareImage}">
+    <meta property="og:image:type" content="image/png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="${t('Factory Empire foundry beside a river at sunset', 'Factory Empire med ett gjuteri vid en flod i solnedgången')}">
     <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="${escape(shareTitle)}">
+    <meta name="twitter:description" content="${escape(shareDescription)}">
+    <meta name="twitter:image" content="${shareImage}">
     <script type="application/ld+json">${JSON.stringify(schema).replaceAll('<', '\\u003c')}</script>`;
 
   function content() {
