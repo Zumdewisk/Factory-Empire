@@ -8,8 +8,9 @@ import {
   MineralRarity,
 } from '../types/game';
 
-export const EXPANSION_RING_PAD = 24;
-export const EXPANSION_SAVE_VERSION = 2;
+export const LEGACY_RING_PAD = 24;
+export const EXPANSION_RING_PAD = 36;
+export const EXPANSION_SAVE_VERSION = 3;
 
 export interface ExpansionRegionDef {
   id: ExpansionRegionId;
@@ -337,9 +338,10 @@ export function getBaseStarterDimensions(size: MapSize): { width: number; height
   }
 }
 
-export function buildExpansionState(mapSize: MapSize): ExpansionState {
+export function buildExpansionState(mapSize: MapSize, pad = EXPANSION_RING_PAD): ExpansionState {
   const base = getBaseStarterDimensions(mapSize);
-  const pad = EXPANSION_RING_PAD;
+  // Keep the original frontage. Extra depth leaves four small water inlets at the corners.
+  const inset = pad - LEGACY_RING_PAD;
   const starterBounds = { x: pad, y: pad, w: base.width, h: base.height };
   const totalW = base.width + pad * 2;
   const totalH = base.height + pad * 2;
@@ -358,9 +360,9 @@ export function buildExpansionState(mapSize: MapSize): ExpansionState {
     return out;
   };
 
-  // Region 1: Copper Highlands (North strip: x in [0, pad + base.width), y in [0, pad))
+  // Region 1: Copper Highlands
   const r1Def = EXPANSION_REGION_MAP.copper_highlands;
-  const northSegs = split4(0, pad + base.width);
+  const northSegs = split4(inset, LEGACY_RING_PAD + base.width);
   const r1Descs = [
     ['Foothill Copperite terraces adjacent to starter sector.', 'Förbergsterrasser med kopparit vid startsektorn.'],
     ['Ferronite ridge plateau with rich iron-analog seams.', 'Ferronitrygg med rika mineralådror.'],
@@ -387,9 +389,9 @@ export function buildExpansionState(mapSize: MapSize): ExpansionState {
     };
   });
 
-  // Region 2: Azure Caverns (East strip: x in [pad + base.width, totalW), y in [0, pad + base.height))
+  // Region 2: Azure Caverns
   const r2Def = EXPANSION_REGION_MAP.azure_caverns;
-  const eastSegs = split4(0, pad + base.height);
+  const eastSegs = split4(inset, LEGACY_RING_PAD + base.height);
   const r2Descs = [
     ['Upper karst entry shelf with Azurite and Crystallis veins.', 'Övre karsthylla med azurit- och kristallisådror.'],
     ['Deep Crystallis cavern basin with mineral pools.', 'Djupt kristallisbäcken med mineraldammar.'],
@@ -416,9 +418,9 @@ export function buildExpansionState(mapSize: MapSize): ExpansionState {
     };
   });
 
-  // Region 3: Obsidian Basin (South strip: x in [pad, totalW), y in [pad + base.height, totalH))
+  // Region 3: Obsidian Basin
   const r3Def = EXPANSION_REGION_MAP.obsidian_basin;
-  const southSegs = split4(pad, totalW - pad);
+  const southSegs = split4(pad, LEGACY_RING_PAD + base.width);
   const r3Descs = [
     ['Basalt rim threshold containing Obsidianite and Voltarite.', 'Basaltrand med obsidianit och voltarit.'],
     ['Charged Voltarite fissure plateau.', 'Laddad voltaritspricka på basaltplatån.'],
@@ -445,9 +447,9 @@ export function buildExpansionState(mapSize: MapSize): ExpansionState {
     };
   });
 
-  // Region 4: Nova Frontier (West strip: x in [0, pad), y in [pad, totalH))
+  // Region 4: Nova Frontier
   const r4Def = EXPANSION_REGION_MAP.nova_frontier;
-  const westSegs = split4(pad, totalH - pad);
+  const westSegs = split4(pad, LEGACY_RING_PAD + base.height);
   const r4Descs = [
     ['Frontier gateway plateau with Novarium and Stellarium veins.', 'Gränsportplatå med novarium- och stellariumådror.'],
     ['Heavy Stellarium crust shelf for superalloy refining.', 'Tung stellariumskorpa för superlegeringar.'],

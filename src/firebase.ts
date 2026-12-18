@@ -31,7 +31,7 @@ import {
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 import { BUILDINGS } from './data/buildings';
-import { EXPANSION_RING_PAD, getBaseStarterDimensions } from './data/expansions';
+import { EXPANSION_RING_PAD, LEGACY_RING_PAD, getBaseStarterDimensions } from './data/expansions';
 import { inferMapSizeFromStarterDims, migrateGameState } from './engine/landExpansion';
 import { getRotatedFootprint } from './engine/placement';
 import { generateWorld } from './engine/worldGen';
@@ -536,8 +536,9 @@ export async function loadFullSaveFromCloud(user: User, slotId: string): Promise
   );
   const abundance = (coreData.abundance || 'standard') as NonNullable<GameState['abundance']>;
 
-  const world = generateWorld(seed, mapSize, abundance);
   const baseDims = getBaseStarterDimensions(mapSize);
+  const oldRing = rawSavedW === baseDims.width + 2 * LEGACY_RING_PAD;
+  const world = generateWorld(seed, mapSize, abundance, oldRing ? LEGACY_RING_PAD : EXPANSION_RING_PAD);
   const oldW = rawSavedW > 0 ? rawSavedW : baseDims.width;
   const oldH = rawSavedH > 0 ? rawSavedH : baseDims.height;
   const isLegacyPreExpansion =

@@ -7,6 +7,7 @@ import {
   EXPANSION_REGION_MAP,
   EXPANSION_REGIONS,
   EXPANSION_RING_PAD,
+  LEGACY_RING_PAD,
   EXPANSION_SAVE_VERSION,
   getBaseStarterDimensions,
 } from '../data/expansions';
@@ -261,7 +262,10 @@ export function inferMapSizeFromStarterDims(
   if (width === 72 && height === 72) return 'medium';
   if (width === 104 && height === 104) return 'large';
   if (width === 96 && height === 96) return 'small';
-  if (width === 120 && height === 120) return 'medium';
+  // 120 is both the old medium map and the new small map.
+  if (width === 120 && height === 120) return fallback === 'small' ? 'small' : 'medium';
+  if (width === 144 && height === 144) return 'medium';
+  if (width === 176 && height === 176) return 'large';
   if (width === 152 && height === 152) return 'large';
   return fallback || 'medium';
 }
@@ -319,6 +323,7 @@ function shiftStateEntities(state: GameState, pad: number): void {
   state.trains = shiftedTrains;
   state.couriers = shiftedCouriers;
   state.alerts = shiftedAlerts;
+  state.floatingTexts = state.floatingTexts?.map(t => ({ ...t, gx: t.gx + pad, gy: t.gy + pad }));
 }
 
 function stampBuildingsOnTiles(
@@ -353,7 +358,7 @@ export function isUnshiftedCorruptedSave(state: GameState): boolean {
   if (!state.expansion) return false;
   const mapSize = inferMapSizeFromStarterDims(state.width, state.height, state.mapSize);
   const baseDims = getBaseStarterDimensions(mapSize);
-  const pad = EXPANSION_RING_PAD;
+  const pad = state.expansion.starterBounds?.x ?? EXPANSION_RING_PAD;
   const expectedW = baseDims.width + pad * 2;
   const expectedH = baseDims.height + pad * 2;
 
@@ -390,7 +395,7 @@ export function isUnshiftedCorruptedSave(state: GameState): boolean {
   }
 
   // Signal 3: Pre-v2 saves where extractors/pumps match shifted starter terrain better than unshifted tiles
-  if ((state.version ?? 1) < EXPANSION_SAVE_VERSION) {
+  if ((state.version ?? 1) < 2) {
     let unshiftedMismatch = 0;
     let shiftedMatch = 0;
     for (const b of buildings) {
@@ -483,6 +488,46 @@ export function migrateGameState(rawState: GameState): GameState {
   const pad = EXPANSION_RING_PAD;
   const expectedExpandedW = baseDims.width + pad * 2;
   const expectedExpandedH = baseDims.height + pad * 2;
+
+  // Restore old cloud deltas at their original coordinates before growing the map.
+  if (state.width === baseDims.width + 2 * LEGACY_RING_PAD && state.height === state.width) {
+    const old = state.expansion ?? buildExpansionState(effectiveMapSize, LEGACY_RING_PAD);
+    const world = generateWorld(state.seed || 'IRONVALLEY', effectiveMapSize, state.abundance || 'standard');
+    const offset = pad - LEGACY_RING_PAD;
+    const pollution = new Array(world.tiles.length).fill(0);
+    if (isUnshiftedCorruptedSave(state)) {
+      shiftStateEntities(state, pad);
+      stampBuildingsOnTiles(world.tiles, world.width, world.height, state.buildings);
+    } else {
+      world.expansion.unlockedRegions = [...old.unlockedRegions];
+      for (const plot of Object.values(world.expansion.plots)) {
+        const previous = old.plots[plot.id];
+        if (!previous) continue;
+        plot.purchased = previous.purchased;
+        plot.purchasedAtSec = previous.purchasedAtSec;
+      }
+      for (const [i, tile] of state.tiles.entries()) {
+        const x = i % state.width + offset;
+        const y = Math.floor(i / state.width) + offset;
+        const index = y * world.width + x;
+        pollution[index] = state.pollutionGrid?.[i] ?? 0;
+        const target = world.tiles[index];
+        // Retain starter terrain, mining progress and every occupied layer.
+        if (!target.plotId || tile.deposit || isExpansionDeposit(target.deposit) ||
+            tile.buildingId || tile.platformId || tile.bridgeBeltId || tile.undergroundBeltId ||
+            tile.powerLineId || tile.waterPipeId) {
+          world.tiles[index] = { ...tile, x, y };
+        }
+      }
+      shiftStateEntities(state, offset);
+    }
+    state.width = world.width;
+    state.height = world.height;
+    state.tiles = world.tiles;
+    state.expansion = world.expansion;
+    state.pollutionGrid = pollution;
+    state.terrainRevision = (state.terrainRevision ?? 1) + 1;
+  }
 
   // Case 1: Legacy pre-expansion save (e.g. 48x48, 72x72, 104x104 without outer expansion ring)
   if (!state.expansion && state.width > 0 && state.height > 0 && state.width < expectedExpandedW) {

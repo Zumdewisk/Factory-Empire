@@ -3,6 +3,7 @@ import {
   EXPANSION_MINERALS,
   EXPANSION_REGION_MAP,
   EXPANSION_RING_PAD,
+  LEGACY_RING_PAD,
   getBaseStarterDimensions,
 } from '../data/expansions';
 import {
@@ -47,10 +48,19 @@ function depositBaseAmount(type: DepositType, abundance: ResourceAbundance, rng:
   return Math.round(base * mult * (0.85 + rng() * 0.35));
 }
 
+function soilQuality(biome: BiomeType): number {
+  if (biome === 'fertile') return 1.35;
+  if (biome === 'grassland') return 0.95;
+  if (biome === 'forest') return 0.85;
+  if (biome === 'sand' || biome === 'rock') return 0.45;
+  return 0.3;
+}
+
 export function generateWorld(
   seed: string,
   mapSize: MapSize,
-  abundance: ResourceAbundance
+  abundance: ResourceAbundance,
+  pad = EXPANSION_RING_PAD
 ): {
   width: number;
   height: number;
@@ -60,10 +70,9 @@ export function generateWorld(
   expansion: ExpansionState;
 } {
   const base = getBaseStarterDimensions(mapSize);
-  const pad = EXPANSION_RING_PAD;
   const width = base.width + pad * 2;
   const height = base.height + pad * 2;
-  const expansion = buildExpansionState(mapSize);
+  const expansion = buildExpansionState(mapSize, pad);
 
   const numericSeed = hashSeed(seed);
   const rng = mulberry32(numericSeed);
@@ -71,6 +80,17 @@ export function generateWorld(
   const moistNoise = new SeededNoise2D(numericSeed + 202);
   const forestNoise = new SeededNoise2D(numericSeed + 303);
   const mineralNoise = new SeededNoise2D(numericSeed + 404);
+
+  function landBiome(lx: number, ly: number, elevation: number, nearWater: boolean, allowTrees: boolean): BiomeType {
+    const m = moistNoise.fbm(lx * 0.07, ly * 0.07, 3);
+    const f = forestNoise.fbm(lx * 0.11, ly * 0.11, 3);
+    if (elevation >= 7) return 'mountain';
+    if (elevation >= 5) return m < -0.1 ? 'rock' : 'hill';
+    if (nearWater && elevation <= 2 && m < 0.05) return 'sand';
+    if (nearWater || m > 0.2) return 'fertile';
+    if (allowTrees && f > 0.12) return 'forest';
+    return m < -0.25 ? 'rock' : 'grassland';
+  }
 
   // Starter-local center (mirrors original worldGen inside [pad .. pad + base.width))
   const localCx = Math.floor(base.width * 0.5);
@@ -125,36 +145,10 @@ export function generateWorld(
           biome = 'water';
         } else {
           const nearWater = rDist < 3.2 || lDist < lakeR + 2.2;
-          const m = moistNoise.fbm(lx * 0.07, ly * 0.07, 3);
-          const f = forestNoise.fbm(lx * 0.11, ly * 0.11, 3);
-
-          if (elevation >= 7) {
-            biome = 'mountain';
-          } else if (elevation >= 5) {
-            biome = m < -0.1 ? 'rock' : 'hill';
-          } else if (nearWater && elevation <= 2 && m < 0.05) {
-            biome = 'sand';
-          } else if (nearWater || m > 0.2) {
-            biome = 'fertile';
-          } else if (f > 0.12 && distCenter > 4.5) {
-            biome = 'forest';
-          } else if (m < -0.25) {
-            biome = 'rock';
-          } else {
-            biome = 'grassland';
-          }
+          biome = landBiome(lx, ly, elevation, nearWater, distCenter > 4.5);
         }
 
-        const fertileQuality =
-          biome === 'fertile'
-            ? 1.35
-            : biome === 'grassland'
-            ? 0.95
-            : biome === 'forest'
-            ? 0.85
-            : biome === 'sand' || biome === 'rock'
-            ? 0.45
-            : 0.3;
+        const fertileQuality = soilQuality(biome);
 
         let deposit: DepositType | undefined;
         let depositAmount = 0;
@@ -188,14 +182,14 @@ export function generateWorld(
           waterPipeId: null,
         };
       } else {
-        // Outer expansion ring terrain: placeholder initialized deterministically below per plot
+        // Unclaimed corners stay under water. Plot terrain is filled below.
         tiles[idx] = {
           x,
           y,
-          elevation: 3,
-          biome: 'rock',
+          elevation: 0,
+          biome: 'water',
           depositAmount: 0,
-          fertileQuality: 0.6,
+          fertileQuality: 0.3,
           buildingId: null,
           platformId: null,
           bridgeBeltId: null,
@@ -296,8 +290,23 @@ export function generateWorld(
   const expRng = mulberry32(numericSeed ^ 0x5f3759df);
   const expElevNoise = new SeededNoise2D(numericSeed + 901);
 
+  // Anchor ore veins to the original footprint so existing mines keep their deposits.
+  const orePlots = buildExpansionState(mapSize, LEGACY_RING_PAD).plots;
+  const offset = pad - LEGACY_RING_PAD;
   for (const plot of Object.values(expansion.plots)) {
+    const ore = orePlots[plot.id];
+    ore.x += offset;
+    ore.y += offset;
     const regDef = EXPANSION_REGION_MAP[plot.regionId];
+    // Independent scenery stream keeps ore rolls stable. Place the pond in the
+    // outer extension, away from existing factories and the two-tile border.
+    const scenery = mulberry32(hashSeed(seed + ':' + plot.id));
+    const vertical = regDef.order === 1 || regDef.order === 3;
+    const across = 4 + Math.floor(scenery() * ((vertical ? plot.w : plot.h) - 8));
+    const depth = 5 + Math.floor(scenery() * 3);
+    const pondX = plot.x + (vertical ? across : regDef.order === 2 ? plot.w - 1 - depth : depth);
+    const pondY = plot.y + (!vertical ? across : regDef.order === 3 ? plot.h - 1 - depth : depth);
+    const radius = 1.45 + scenery() * 0.75;
     for (let y = plot.y; y < plot.y + plot.h; y++) {
       for (let x = plot.x; x < plot.x + plot.w; x++) {
         const tile = tiles[y * width + x];
@@ -305,7 +314,7 @@ export function generateWorld(
         tile.regionId = plot.regionId;
         tile.plotId = plot.id;
 
-        const en = expElevNoise.fbm(x * 0.08, y * 0.08, 3);
+        const en = expElevNoise.fbm((x - offset) * 0.08, (y - offset) * 0.08, 3);
         const edgeDist = Math.min(
           x - plot.x,
           plot.x + plot.w - 1 - x,
@@ -316,20 +325,37 @@ export function generateWorld(
         let elev = Math.max(1, Math.min(5, Math.round(2.8 + en * 3.2)));
         if (edgeDist <= 1) elev = 2; // Keep plot borders smoothly traversable for belts/rail
 
-        let biome: BiomeType = 'rock';
-        if (plot.regionId === 'copper_highlands') {
-          biome = en > 0.25 ? 'hill' : en < -0.15 ? 'rock' : 'grassland';
-        } else if (plot.regionId === 'azure_caverns') {
-          biome = en > 0.22 ? 'rock' : en < -0.25 ? 'fertile' : 'grassland';
-        } else if (plot.regionId === 'obsidian_basin') {
-          biome = en > 0.28 ? 'hill' : 'rock';
-        } else {
-          biome = en > 0.25 ? 'hill' : en < -0.2 ? 'fertile' : 'rock';
+        // Cloud saves store changes relative to their original generated map.
+        if (pad === LEGACY_RING_PAD) {
+          let biome: BiomeType = 'rock';
+          if (plot.regionId === 'copper_highlands') {
+            biome = en > 0.25 ? 'hill' : en < -0.15 ? 'rock' : 'grassland';
+          } else if (plot.regionId === 'azure_caverns') {
+            biome = en > 0.22 ? 'rock' : en < -0.25 ? 'fertile' : 'grassland';
+          } else if (plot.regionId === 'obsidian_basin') {
+            biome = en > 0.28 ? 'hill' : 'rock';
+          } else {
+            biome = en > 0.25 ? 'hill' : en < -0.2 ? 'fertile' : 'rock';
+          }
+
+          tile.elevation = elev;
+          tile.biome = biome;
+          tile.fertileQuality = biome === 'fertile' ? 1.1 : biome === 'grassland' ? 0.85 : 0.45;
+          continue;
         }
 
-        tile.elevation = elev;
-        tile.biome = biome;
-        tile.fertileQuality = biome === 'fertile' ? 1.1 : biome === 'grassland' ? 0.85 : 0.45;
+        const lx = x - pad;
+        const ly = y - pad;
+        const shore = Math.hypot(x - pondX, (y - pondY) * 1.2) - radius
+          + moistNoise.noise(lx * 0.45, ly * 0.45) * 0.65;
+        const nearWater = shore < 1.6 && edgeDist >= 2;
+        tile.elevation = shore < 0 ? 0 : nearWater ? Math.min(elev, 2) : elev;
+        tile.biome = shore < 0 ? 'water' : landBiome(lx, ly, tile.elevation, nearWater, edgeDist >= 2);
+        tile.fertileQuality = soilQuality(tile.biome);
+        if (tile.biome === 'forest') {
+          tile.deposit = 'wood';
+          tile.depositAmount = depositBaseAmount('wood', abundance, scenery);
+        }
       }
     }
 
@@ -344,13 +370,14 @@ export function generateWorld(
         for (let dx = -radius; dx <= radius; dx++) {
           const px = cxPlot + dx;
           const py = cyPlot + dy;
-          if (px < plot.x + 2 || px >= plot.x + plot.w - 2) continue;
-          if (py < plot.y + 2 || py >= plot.y + plot.h - 2) continue;
+          if (px < ore.x + 2 || px >= ore.x + ore.w - 2) continue;
+          if (py < ore.y + 2 || py >= ore.y + ore.h - 2) continue;
           const dist = Math.hypot(dx, dy);
           if (dist > radius + 0.35) continue;
           const tile = tiles[py * width + px];
-          if (!tile) continue;
+          if (!tile || tile.biome === 'water') continue;
           tile.biome = 'rock';
+          if (pad !== LEGACY_RING_PAD) tile.fertileQuality = soilQuality('rock');
           tile.elevation = Math.min(4, Math.max(2, tile.elevation));
           tile.deposit = deposit;
           tile.depositAmount = depositBaseAmount(deposit, abundance, expRng);
@@ -388,12 +415,12 @@ export function generateWorld(
       const jitterX = Math.round((expRng() - 0.5) * 3);
       const jitterY = Math.round((expRng() - 0.5) * 3);
       const px = Math.max(
-        plot.x + 3,
-        Math.min(plot.x + plot.w - 4, Math.floor(plot.x + plot.w * item.rxFrac) + jitterX)
+        ore.x + 3,
+        Math.min(ore.x + ore.w - 4, Math.floor(ore.x + ore.w * item.rxFrac) + jitterX)
       );
       const py = Math.max(
-        plot.y + 3,
-        Math.min(plot.y + plot.h - 4, Math.floor(plot.y + plot.h * item.ryFrac) + jitterY)
+        ore.y + 3,
+        Math.min(ore.y + ore.h - 4, Math.floor(ore.y + ore.h * item.ryFrac) + jitterY)
       );
       placePlotCluster(px, py, item.radius, item.dep);
     }

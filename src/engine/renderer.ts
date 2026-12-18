@@ -158,55 +158,9 @@ function getInterpolatedElevation(state: GameState, gx: number, gy: number): num
 function biomeTopColor(tile: Tile, timeSec: number, staticWater = false): string {
   const shade = Math.round(5 * Math.sin(tile.x * .47 + tile.y * .28) + 4 * Math.cos(tile.y * .74 - tile.x * .17) + 4 * noise(tile.x, tile.y) - 2);
   if (tile.biome === 'water') {
-    if (staticWater) {
-      return tile.regionId === 'azure_caverns'
-        ? 'rgb(34, 88, 134)'
-        : tile.regionId === 'obsidian_basin'
-        ? 'rgb(32, 64, 96)'
-        : 'rgb(33, 125, 160)';
-    }
+    if (staticWater) return 'rgb(33, 125, 160)';
     const shimmer = Math.sin(timeSec * 2 + tile.x * 0.6 + tile.y * 0.4) * 5;
     return `rgb(${40 + Math.round(shimmer)}, ${96 + Math.round(shimmer)}, 138)`;
-  }
-
-  // Distinct regional terrain palettes for outer expansion zones
-  if (tile.regionId) {
-    if (tile.regionId === 'copper_highlands') {
-      if (tile.biome === 'mountain' || tile.biome === 'rock') {
-        return `rgb(${112 + shade}, ${92 + shade}, ${76 + shade})`;
-      }
-      if (tile.biome === 'hill') {
-        return `rgb(${122 + shade}, ${96 + shade}, ${70 + shade})`;
-      }
-      return `rgb(${108 + shade}, ${88 + shade}, ${68 + shade})`;
-    }
-    if (tile.regionId === 'azure_caverns') {
-      if (tile.biome === 'mountain' || tile.biome === 'rock') {
-        return `rgb(${76 + shade}, ${98 + shade}, ${118 + shade})`;
-      }
-      if (tile.biome === 'hill') {
-        return `rgb(${68 + shade}, ${92 + shade}, ${112 + shade})`;
-      }
-      return `rgb(${60 + shade}, ${86 + shade}, ${106 + shade})`;
-    }
-    if (tile.regionId === 'obsidian_basin') {
-      if (tile.biome === 'mountain' || tile.biome === 'rock') {
-        return `rgb(${64 + shade}, ${66 + shade}, ${78 + shade})`;
-      }
-      if (tile.biome === 'hill') {
-        return `rgb(${56 + shade}, ${58 + shade}, ${70 + shade})`;
-      }
-      return `rgb(${50 + shade}, ${53 + shade}, ${64 + shade})`;
-    }
-    if (tile.regionId === 'nova_frontier') {
-      if (tile.biome === 'mountain' || tile.biome === 'rock') {
-        return `rgb(${60 + shade}, ${86 + shade}, ${88 + shade})`;
-      }
-      if (tile.biome === 'hill') {
-        return `rgb(${52 + shade}, ${78 + shade}, ${80 + shade})`;
-      }
-      return `rgb(${44 + shade}, ${70 + shade}, ${72 + shade})`;
-    }
   }
 
   switch (tile.biome) {
