@@ -1,4 +1,4 @@
-import { CONNECTED_WATER_VERSION, extendWater, riverProfile } from './waterways';
+import { CONNECTED_WATER_VERSION, ISLAND_VERSION, addCoast, extendWater, riverProfile } from './waterways';
 import {
   buildExpansionState,
   EXPANSION_MINERALS,
@@ -62,7 +62,7 @@ export function generateWorld(
   mapSize: MapSize,
   abundance: ResourceAbundance,
   pad = EXPANSION_RING_PAD,
-  terrainVersion = CONNECTED_WATER_VERSION
+  terrainVersion = ISLAND_VERSION
 ): {
   width: number;
   height: number;
@@ -426,6 +426,7 @@ export function generateWorld(
 
   if (pad !== LEGACY_RING_PAD && terrainVersion >= CONNECTED_WATER_VERSION) {
     extendWater(seed, tiles, width, expansion);
+    if (terrainVersion >= ISLAND_VERSION) addCoast(seed, tiles, width, expansion);
   }
   return { width, height, tiles, startX: cx, startY: cy, expansion };
 }

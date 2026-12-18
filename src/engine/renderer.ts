@@ -271,7 +271,7 @@ function drawWaterTileBaseDetail(
   sx: number,
   sy: number,
   z: number,
-  tile: Tile,
+  tile: Pick<Tile, 'x' | 'y'>,
   state: GameState,
   rot: Direction
 ): void {
@@ -319,8 +319,11 @@ function drawWaterTileBaseDetail(
     ctx.lineTo(sx, sy + hh);
     ctx.lineTo(sx - hw, sy);
     ctx.closePath();
-    ctx.fillStyle = 'rgba(14, 42, 74, 0.26)';
+    ctx.fillStyle = DEEP_SEA;
     ctx.fill();
+    ctx.strokeStyle = DEEP_SEA;
+    ctx.lineWidth = 1;
+    ctx.stroke();
   }
 
   // 2. Subtle organic water caustic & submerged ripple texture baked into chunk
@@ -1264,12 +1267,17 @@ function drawConnectedOilPuddles(
   }
 }
 
+// Open ocean has no game tiles, ownership or collision data.
+type SeaEntry = { tile: Pick<Tile, 'x' | 'y'>; sx: number; sy: number };
+const DEEP_SEA = 'rgb(28, 103, 138)';
+
 let waterWaveMaskCanvas: HTMLCanvasElement | null = null;
 let waveFrame: {world:GameState;key:string;x:number;y:number;w:number;h:number;dpr:number} | undefined;
 
 function drawConnectedWaterWaves(
   ctx: CanvasRenderingContext2D,
   visibleEntries: Array<{ tile: Tile; sx: number; sy: number }>,
+  sea: SeaEntry[],
   state: GameState,
   rot: Direction,
   z: number,
@@ -1282,8 +1290,8 @@ function drawConnectedWaterWaves(
   const fx = getRenderEffectsConfig();
   if (fx.quality === 'ultra_low' || z < 0.28) return;
 
-  if (!visibleEntries.length) return;
-  const first=visibleEntries[0];
+  if (!visibleEntries.length && !sea.length) return;
+  const first=visibleEntries[0] ?? sea[0];
   const rate=fx.quality==='ultra'?60:fx.quality==='high'?30:isLowPerf?10:20;
   const maskKey=[state.terrainRevision,rot,first.tile.x,first.tile.y,first.sx,first.sy,z,
     viewW,viewH,fx.quality,fx.showBuildingDetails,animate?Math.floor(timeSec*rate):-1,ctx.getTransform().a].join('|');
@@ -1294,7 +1302,7 @@ function drawConnectedWaterWaves(
   }
   const hw = (TILE_W / 2) * z;
   const hh = (TILE_H / 2) * z;
-  const waterEntries: Array<{ tile: Tile; sx: number; sy: number }> = [];
+  const waterEntries: SeaEntry[] = [];
   let minWSx = Infinity;
   let maxWSx = -Infinity;
   let minWSy = Infinity;
@@ -1309,6 +1317,13 @@ function drawConnectedWaterWaves(
       if (entry.sy < minWSy) minWSy = entry.sy;
       if (entry.sy > maxWSy) maxWSy = entry.sy;
     }
+  }
+  for (const entry of sea) {
+    waterEntries.push(entry);
+    minWSx = Math.min(minWSx, entry.sx);
+    maxWSx = Math.max(maxWSx, entry.sx);
+    minWSy = Math.min(minWSy, entry.sy);
+    maxWSy = Math.max(maxWSy, entry.sy);
   }
   if (waterEntries.length === 0) return;
 
@@ -5395,7 +5410,7 @@ export function renderWorld(
   });
   const layoutCache = getLayoutCache(state);
 
-  ctx.fillStyle = '#101419';
+  ctx.fillStyle = DEEP_SEA;
   ctx.fillRect(0, 0, viewW, viewH);
   if (input.warningHitboxes) {
     input.warningHitboxes.length = 0;
@@ -5419,22 +5434,24 @@ export function renderWorld(
   const halfTileW = TILE_W * 0.5;
   const halfTileH = TILE_H * 0.5;
 
+  const sea: SeaEntry[] = [];
+  const drawSeaDetail = z >= 0.28 && !isVeryLow;
   const rotMaxRx = rot === 1 || rot === 3 ? height - 1 : width - 1;
   const rotMaxRy = rot === 1 || rot === 3 ? width - 1 : height - 1;
   const minU = ((-halfViewW - margin) / z + camIsoX) / halfTileW;
   const maxU = ((halfViewW + margin) / z + camIsoX) / halfTileW;
   const minV = Math.max(
-    0,
+    drawSeaDetail ? -Infinity : 0,
     Math.floor(((-halfViewH - margin) / z + camIsoY) / halfTileH)
   );
   const maxV = Math.min(
-    rotMaxRx + rotMaxRy,
+    drawSeaDetail ? Infinity : rotMaxRx + rotMaxRy,
     Math.ceil(((halfViewH + margin) / z + camIsoY + 9 * ELEV_STEP) / halfTileH)
   );
 
   for (let v = minV; v <= maxV; v++) {
-    const rxStart = Math.max(0, v - rotMaxRy, Math.ceil((v + minU) * 0.5));
-    const rxEnd = Math.min(rotMaxRx, v, Math.floor((v + maxU) * 0.5));
+    const rxStart = Math.max(drawSeaDetail ? -Infinity : Math.max(0, v - rotMaxRy), Math.ceil((v + minU) * 0.5));
+    const rxEnd = Math.min(drawSeaDetail ? Infinity : Math.min(rotMaxRx, v), Math.floor((v + maxU) * 0.5));
     const baseIsoY = v * halfTileH;
     for (let rx = rxStart; rx <= rxEnd; rx++) {
       const ry = v - rx;
@@ -5453,9 +5470,17 @@ export function renderWorld(
         gx = width - 1 - ry;
         gy = rx;
       }
+      const sx = halfViewW + ((rx - ry) * halfTileW - camIsoX) * z;
+      if (gx < 0 || gy < 0 || gx >= width || gy >= height) {
+        const sy = halfViewH + (baseIsoY - camIsoY) * z;
+        if (sy >= -halfTileH * z && sy <= viewH + halfTileH * z &&
+            sx >= -halfTileW * z && sx <= viewW + halfTileW * z) {
+          sea.push({ tile: { x: gx, y: gy }, sx, sy });
+        }
+        continue;
+      }
       const tile = state.tiles[gy * width + gx];
       if (!tile) continue;
-      const sx = halfViewW + ((rx - ry) * halfTileW - camIsoX) * z;
       const sy = halfViewH + (baseIsoY - tile.elevation * ELEV_STEP - camIsoY) * z;
       if (sy < -margin || sy > viewH + margin || sx < -margin || sx > viewW + margin) {
         continue;
@@ -5513,8 +5538,11 @@ export function renderWorld(
       if(canvas.height!==pxH)canvas.height=pxH;
       const target=canvas.getContext('2d',{alpha:false})!;
       target.setTransform(dpr,0,0,dpr,0,0);
-      target.fillStyle='#101419';
-      target.fillRect(0,0,viewW,viewH);
+      target.fillStyle = sea.length ? 'rgb(33, 125, 160)' : DEEP_SEA;
+      target.fillRect(0, 0, viewW, viewH);
+      for (const entry of sea) {
+        drawWaterTileBaseDetail(target, entry.sx, entry.sy, z, entry.tile, state, rot);
+      }
       visibleChunks.sort((a, b) => a.crx + a.cry - (b.crx + b.cry));
       for (const chunk of visibleChunks) {
         const destX = halfViewW + (chunk.originWx - camIsoX) * z;
@@ -5539,6 +5567,7 @@ export function renderWorld(
   drawConnectedWaterWaves(
     ctx,
     visibleEntries,
+    sea,
     state,
     rot,
     z,
@@ -5590,7 +5619,7 @@ export function renderWorld(
     const lockedTiles: { sx: number; sy: number }[] = [];
     for (const entry of visibleEntries) {
       const pId = entry.tile.plotId;
-      if (pId && state.expansion.plots[pId] && !state.expansion.plots[pId].purchased) {
+      if (entry.tile.biome !== 'water' && pId && state.expansion.plots[pId] && !state.expansion.plots[pId].purchased) {
         lockedTiles.push(entry);
       }
     }
@@ -6755,11 +6784,34 @@ export function renderWorld(
 
       ctx.save();
       ctx.beginPath();
-      ctx.moveTo(p0.sx, p0.sy);
-      ctx.lineTo(p1.sx, p1.sy);
-      ctx.lineTo(p2.sx, p2.sy);
-      ctx.lineTo(p3.sx, p3.sy);
-      ctx.closePath();
+      // Show the exact purchase rectangle on hover. At rest, stop the
+      // dashed boundary at the shore instead of outlining open water.
+      if (isHovered) {
+        ctx.moveTo(p0.sx, p0.sy);
+        ctx.lineTo(p1.sx, p1.sy);
+        ctx.lineTo(p2.sx, p2.sy);
+        ctx.lineTo(p3.sx, p3.sy);
+        ctx.closePath();
+      } else {
+        const border = (a: typeof p0, b: typeof p0, start: number, stride: number, count: number) => {
+          const dx = (b.sx - a.sx) / count;
+          const dy = (b.sy - a.sy) / count;
+          let from = 0;
+          for (let i = 0; i <= count; i++) {
+            if (i < count && state.tiles[start + i * stride].biome !== 'water') continue;
+            if (i > from) {
+              ctx.moveTo(a.sx + from * dx, a.sy + from * dy);
+              ctx.lineTo(a.sx + i * dx, a.sy + i * dy);
+            }
+            from = i + 1;
+          }
+        };
+        const first = plot.y * width + plot.x;
+        border(p0, p1, first, 1, plot.w);
+        border(p3, p2, first + (plot.h - 1) * width, 1, plot.w);
+        border(p0, p3, first, width, plot.h);
+        border(p1, p2, first + plot.w - 1, width, plot.h);
+      }
 
       if (plot.purchased) {
         ctx.strokeStyle = 'rgba(134, 184, 138, 0.22)';

@@ -86,3 +86,66 @@ test('upgrading a save protects construction, remaining ore and purchases and ru
   assert.deepEqual(ores(state.tiles), before);
   assert.equal(migrateGameState(state).tiles, state.tiles);
 });
+
+test('the island uses only the existing tiles and cuts a varying 2–4 tile coast', () => {
+  for (const size of ['small', 'medium', 'large'] as const) {
+    for (const seed of ['IRONVALLEY', 'island', 'delta']) {
+      const before = generateWorld(seed, size, 'standard', 36, 4);
+      const world = generateWorld(seed, size, 'standard');
+      const { width, height, tiles, expansion } = world;
+      assert.deepEqual(expansion, before.expansion);
+      assert.equal(Object.keys(expansion.plots).length, 16);
+      assert.equal(tiles.length, before.tiles.length);
+      assert.equal(width, before.width);
+      assert.equal(height, before.height);
+      assert.deepEqual(ores(tiles), ores(before.tiles));
+      const b = expansion.starterBounds;
+      const depths = new Set<number>();
+      for (let i = 0; i < tiles.length; i++) {
+        const t = tiles[i];
+        const old = before.tiles[i];
+        assert.equal(t.plotId, old.plotId);
+        if (!t.plotId) assert.deepEqual(t, old);
+        if (t.x < 2 || t.y < 2 || t.x >= width - 2 || t.y >= height - 2) {
+          assert.equal(t.biome, 'water');
+        }
+        if (t.biome !== 'water') continue;
+        assert.equal(t.elevation, 0);
+        assert.equal(t.deposit, undefined);
+        if (old.biome === 'water') continue;
+        // A newly flooded cell must be within four steps of the open sea.
+        let nearSea = false;
+        for (let dy = -4; dy <= 4; dy++) {
+          for (let dx = -4; dx <= 4; dx++) {
+            if (dx * dx + dy * dy > 16) continue;
+            const x = t.x + dx, y = t.y + dy;
+            if (x < 0 || y < 0 || x >= width || y >= height || !before.tiles[y * width + x].plotId) nearSea = true;
+          }
+        }
+        assert.ok(nearSea);
+      }
+      for (let x = b.x; x < b.x + b.w; x++) {
+        let d = 0;
+        while (tiles[d * width + x].biome === 'water') d++;
+        if (d <= 4) depths.add(d);
+      }
+      assert.ok(depths.size >= 2);
+    }
+  }
+});
+
+test('version 4 coast migration matches new seeds and spares existing infrastructure', () => {
+  const seed = 'coast';
+  const world = generateWorld(seed, 'medium', 'standard', 36, 4);
+  const old = { ...world, seed, version: 4, mapSize: 'medium' } as unknown as GameState;
+  const fresh = generateWorld(seed, 'medium', 'standard');
+  const upgraded = migrateGameState(old);
+  assert.deepEqual(upgraded.tiles, fresh.tiles);
+  const i = world.tiles.findIndex(t => t.y === 0 && t.plotId && t.biome !== 'water');
+  old.tiles[i].powerLineId = 'line';
+  old.expansion!.plots[old.tiles[i].plotId!].purchased = true;
+  const protectedWorld = migrateGameState(old);
+  assert.deepEqual(protectedWorld.tiles[i], old.tiles[i]);
+  assert.ok(protectedWorld.expansion!.plots[old.tiles[i].plotId!].purchased);
+  assert.equal(migrateGameState(protectedWorld).tiles, protectedWorld.tiles);
+});

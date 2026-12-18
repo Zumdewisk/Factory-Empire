@@ -2,6 +2,7 @@ import type { ExpansionState, Tile } from '../types/game';
 import { hashSeed, mulberry32, SeededNoise2D } from './prng';
 
 export const CONNECTED_WATER_VERSION = 4;
+export const ISLAND_VERSION = 5;
 
 // Sample in starter-relative coordinates, including negative x in western regions.
 // Keep these three draws first in the world RNG so old seeds retain their terrain.
@@ -24,7 +25,6 @@ export function extendWater(seed: string, tiles: Tile[], width: number, expansio
   const river = riverProfile(mulberry32(hashSeed(seed)), b.h);
   const noise = new SeededNoise2D(hashSeed(seed) + 202);
   const water = new Set<number>();
-  const banks = new Set<number>();
   const height = tiles.length / width;
   function mark(x: number, y: number) {
     if (x < 0 || y < 0 || x >= width || y >= height) return;
@@ -74,6 +74,64 @@ export function extendWater(seed: string, tiles: Tile[], width: number, expansio
     }
   }
 
+  applyWater(tiles, width, expansion, water, noise);
+}
+
+// Trace the outside of the existing plots, including the four recessed corners.
+// Never treat internal purchase boundaries or the starter area as open sea.
+export function addCoast(seed: string, tiles: Tile[], width: number, expansion: ExpansionState) {
+  const height = tiles.length / width;
+  const coast = new SeededNoise2D(hashSeed(seed) + 733);
+  const water = new Set<number>();
+  const isPlot = (x: number, y: number) =>
+    x >= 0 && y >= 0 && x < width && y < height && !!tiles[y * width + x].plotId;
+
+  // Sweep from each side. Sample along the edge rather than per tile so
+  // adjacent columns form connected bays and headlands on the 1x1 grid.
+  function sweep(x: number, y: number, dx: number, dy: number) {
+    while (!isPlot(x, y)) {
+      x += dx;
+      y += dy;
+      if (x < 0 || y < 0 || x >= width || y >= height) return;
+    }
+    const variation = coast.fbm(x * 0.09 + 0.31, y * 0.09 + 0.57, 3);
+    let depth = Math.max(2, Math.min(4, Math.round(3 + 5 * variation)));
+    // Taper exposed tips and wrap the water around the inside of a corner.
+    for (const sign of [-1, 1]) {
+      const tx = dy * sign;
+      const ty = dx * sign;
+      if (!isPlot(x + 4 * tx, y + 4 * ty)) depth = 4;
+      if (isPlot(x + tx - dx, y + ty - dy)) {
+        for (let u = 1; u < depth; u++) {
+          for (let v = 1; u * u + v * v <= depth * depth; v++) {
+            const gx = x + u * tx + (v - 1) * dx;
+            const gy = y + u * ty + (v - 1) * dy;
+            const i = gy * width + gx;
+            if (isPlot(gx, gy) && !occupied(tiles[i])) water.add(i);
+          }
+        }
+      }
+    }
+    for (let d = 0; d < depth; d++) {
+      const i = (y + dy * d) * width + x + dx * d;
+      if (tiles[i].plotId && !occupied(tiles[i])) water.add(i);
+    }
+  }
+  for (let x = 0; x < width; x++) {
+    sweep(x, 0, 0, 1);
+    sweep(x, height - 1, 0, -1);
+  }
+  for (let y = 0; y < height; y++) {
+    sweep(0, y, 1, 0);
+    sweep(width - 1, y, -1, 0);
+  }
+  applyWater(tiles, width, expansion, water, coast, true);
+}
+
+function applyWater(tiles: Tile[], width: number, expansion: ExpansionState,
+  water: Set<number>, noise: SeededNoise2D, ocean = false) {
+  const b = expansion.starterBounds;
+  const banks = new Set<number>();
   for (const i of water) {
     const t = tiles[i];
     for (let dy = -1; dy <= 1; dy++) {
@@ -118,7 +176,7 @@ export function extendWater(seed: string, tiles: Tile[], width: number, expansio
   for (const i of banks) {
     const t = tiles[i];
     if (occupied(t) || t.deposit || t.biome === 'water') continue;
-    t.elevation = Math.min(2, t.elevation);
+    t.elevation = Math.min(ocean ? 1 : 2, t.elevation);
     const sandy = noise.fbm((t.x - b.x) * 0.07, (t.y - b.y) * 0.07, 3) < 0.05;
     t.biome = sandy ? 'sand' : 'fertile';
     t.fertileQuality = sandy ? 0.45 : 1.35;
