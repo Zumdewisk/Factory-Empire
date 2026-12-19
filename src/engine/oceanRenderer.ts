@@ -1,3 +1,4 @@
+import { coneScale, drawCone, hitsCone } from './volcano';
 import { railPosition, isTrack, isStation } from './tropicalRail';
 import { BUILDINGS } from '../data/buildings';
 import { getLayoutCache, getLayoutRevision } from './stateCache';
@@ -428,6 +429,13 @@ export function drawOcean(
     }
     c.drawImage(layer.canvas, 0, 0);
   }
+  const cone = map.volcano && project(map.volcano.x, map.volcano.y);
+  const scale = map.volcano ? coneScale(map.volcano.radius, z) : 0;
+  const visible = cone && cone.sx > -380 * scale && cone.sx < w + 380 * scale &&
+    cone.sy > -190 * scale && cone.sy < h + 565 * scale;
+  if (visible) drawCone(c, cone.sx, cone.sy, scale, t);
+  const behindCone = (x: number, y: number) => visible && y < cone.sy &&
+    Math.abs(x - cone.sx) < 380 * scale && hitsCone(x - cone.sx, y - cone.sy, scale);
   if (z < OVERVIEW_ZOOM) {
     c.save();
     c.font = 'bold 13px sans-serif';
@@ -450,6 +458,7 @@ export function drawOcean(
   for (const b of m?.buildings || []) {
     const { sx, sy } = project(b.x, b.y, b.tropical ? 3 : getEffectiveTileElevation(s, b.x, b.y));
     if (sx < -80 || sx > w + 80 || sy < -60 || sy > h + 100) continue;
+    if (b.tropical && behindCone(sx, sy)) continue;
     if (!showDetails) {
       const size = Math.max(2, 32 * z);
       c.fillStyle = isTrack(b) ? '#535866' : '#ffc069';
@@ -521,6 +530,7 @@ export function drawOcean(
     for (const offset of [0.55, 0]) {
       const p = railPosition(station.shuttle, offset),
         { sx, sy } = project(p.x, p.y);
+      if (behindCone(sx, sy)) continue;
       c.save();
       c.translate(sx, sy);
       c.scale(z, z);

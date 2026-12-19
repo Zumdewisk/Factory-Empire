@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateWorld } from '../src/engine/worldGen';
-import { extendWater } from '../src/engine/waterways';
+import { extendWater, tropicalCoast, tropicalVolcano } from '../src/engine/waterways';
 import { migrateGameState } from '../src/engine/landExpansion';
 import type { GameState, Tile } from '../src/types/game';
 
@@ -215,7 +215,6 @@ test('version 5 saves gain bays once and retain coastal factories and depleted o
   assert.equal(migrateGameState(upgraded).tiles, upgraded.tiles);
 });
 
-import {tropicalCoast} from '../src/engine/waterways'
 test('Tropica scales to twice the actual non-water land and stays offshore',()=>{
  for(const size of ['small','medium','large'] as const){
  const {tiles,width}=generateWorld('coast',size,'standard')
@@ -225,3 +224,17 @@ test('Tropica scales to twice the actual non-water land and stays offshore',()=>
  assert.ok(map.rows.every(r=>r.west>width))
  }
 })
+
+test('the cone and its mining apron stay inland on every map size', () => {
+  for (const size of ['small', 'medium', 'large'] as const) {
+    const { tiles, width } = generateWorld('lava', size, 'standard');
+    const coast = tropicalCoast('lava', tiles.filter(t => t.biome !== 'water').length * 2, width + 64);
+    const cone = tropicalVolcano(coast, new Set());
+    assert.ok(cone && cone.radius === 8);
+    for (let d = -14; d <= 14; d++) {
+      const row = coast.rows[cone.y + d];
+      const span = Math.floor(Math.sqrt(196 - d*d));
+      assert.ok(row.west + 3 <= cone.x - span && row.east - 3 >= cone.x + span);
+    }
+  }
+});

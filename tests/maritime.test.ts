@@ -300,3 +300,52 @@ test('all four gates allow an era 8 company to research in order without losing 
   }
   assert.ok(original.every((k) => s.unlockedTechs.includes(k)));
 });
+
+test('the volcano blocks construction while nearby flat seams support deep core mining', () => {
+  const {s, m, map} = setup();
+  const cone = map.volcano!;
+  m.discovered = true;
+  m.owned.push(terrain(s, cone.x, cone.y)!.key);
+  m.island = { ...sites['Deep Core Miner'].bill };
+  assert.match(build(s, cone.x, cone.y, 'Deep Core Miner'), /volcano/);
+  const seams = [];
+  for (const [y, row] of map.deposits.entries()) {
+    for (const [i, item] of row.entries()) {
+      const x = map.rows[y].west + i;
+      const distance = Math.hypot(x - cone.x, y - cone.y);
+      if (distance <= cone.radius) {
+        assert.equal(item, null);
+        assert.ok(terrain(s, x, y)?.volcano);
+      }
+      if (item !== 'volcanic_crystal') continue;
+      assert.ok(distance >= cone.radius + 2 && distance <= cone.radius + 5);
+      assert.equal(terrain(s, x, y)?.volcano, false);
+      seams.push({x,y});
+    }
+  }
+  assert.ok(seams.length > 10 && seams.length < 80);
+  const {x,y} = seams[0];
+  m.owned.push(terrain(s,x,y)!.key);
+  assert.equal(build(s,x,y,'Deep Core Miner'), '');
+  assert.equal(m.buildings.at(-1)?.output, 'volcanic_crystal');
+  m.depleted[x + ',' + y] = 220;
+  const loaded = structuredClone(s);
+  assert.deepEqual(ocean(loaded).volcano, cone);
+  assert.equal(terrain(loaded,x,y)?.left, 49780);
+  assert.equal(terrain(loaded,x,y)?.resource, 'volcanic_crystal');
+});
+
+test('legacy saves keep worked ore and move the cone clear of existing infrastructure', () => {
+  const {s,m,map} = setup();
+  const {x,y} = map.volcano!;
+  delete m.volcano;
+  m.depleted[x + ',' + y] = 50;
+  m.buildings.push({...m.buildings[0], x, y, tropical: true, kind: 'Deep Core Miner', id: 'legacy'});
+  const loaded = structuredClone(s);
+  const site = terrain(loaded,x,y)!;
+  assert.equal(site.volcano,false);
+  assert.equal(site.resource,'volcanic_crystal');
+  assert.equal(site.left,49950);
+  assert.ok(ocean(loaded).volcano);
+  assert.deepEqual(ocean(structuredClone(loaded)).volcano,ocean(loaded).volcano);
+});

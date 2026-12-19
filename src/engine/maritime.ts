@@ -12,7 +12,7 @@ import {
   type Stock,
 } from '../data/maritime';
 import { isTileOwned } from './landExpansion';
-import { tropicalCoast } from './waterways';
+import { tropicalCoast, tropicalVolcano } from './waterways';
 import { ITEMS } from '../data/items';
 
 export interface Point {
@@ -88,11 +88,16 @@ export interface Maritime {
   food: number;
   deliveries: number;
   railSales: number;
+  volcano?: Point & { radius: number };
+  legacySites?: string[];
   depleted: Record<string, number>;
   happiness: number;
 }
 export function sea(s: GameState): Maritime {
-  return (s.maritime ??= {
+  if (s.maritime) return s.maritime;
+  const volcano = maps.get(s)?.volcano;
+  return (s.maritime = {
+    ...(volcano ? { volcano } : {}),
     home: {},
     island: {},
     buildings: [],
@@ -125,6 +130,16 @@ function generate(s: GameState) {
   const east = new Array(s.height).fill(-1);
   for (const t of s.tiles) if (t.biome !== 'water') east[t.y] = Math.max(east[t.y], t.x);
   const noise = new SeededNoise2D(hashSeed(s.seed) + 1007);
+  const m = s.maritime;
+  const occupied = new Set(Object.keys(m?.depleted ?? {}));
+  for (const b of m?.buildings ?? []) if (b.tropical) occupied.add(b.x + ',' + b.y);
+  const volcano = m?.volcano ?? tropicalVolcano(coast, occupied);
+  // Preserve worked deposits from the former eastern crystal region.
+  if (m && !m.volcano && volcano) {
+    m.volcano = volcano;
+    m.legacySites = [...occupied];
+  }
+  const legacy = new Set(m?.legacySites);
   const deposits = coast.rows.map(({ west, east }, y) =>
     Array.from({ length: east - west + 1 }, (_, i) => {
       const x = west + i,
@@ -132,7 +147,18 @@ function generate(s: GameState) {
         dy = y - coast.center;
       const ridge = noise.noise(x / 12, y / 12);
       const patch = noise.noise(x / 7, y / 7);
-      if (dx > 1.3 * coast.center + ridge * 8 && Math.abs(dy) < 0.44 * coast.center + patch * 7)
+      if (volcano && (!legacy.size || !legacy.has(x + ',' + y))) {
+        const u = x - volcano.x, v = y - volcano.y;
+        const distance = Math.hypot(u, v) - volcano.radius;
+        if (distance <= 0) return null;
+        if (distance <= 6) {
+          // Six short seams with clear space between them for mining infrastructure.
+          const angle = Math.atan2(v, u);
+          if (distance >= 2 && distance <= 5 && Math.cos(angle * 6 + ridge) > 0.82)
+            return 'volcanic_crystal';
+          return null;
+        }
+      } else if (dx > 1.3 * coast.center + ridge * 8 && Math.abs(dy) < 0.44 * coast.center + patch * 7)
         return 'volcanic_crystal';
       if (dx < 10) return dx >= 4 ? 'mahogany' : null;
       if (ridge > 0.3)
@@ -151,7 +177,7 @@ function generate(s: GameState) {
       richness.set(key, (richness.get(key) || 0) + (item === 'volcanic_crystal' ? 6 : 1));
     }),
   );
-  return { ...coast, east, deposits, richness };
+  return { ...coast, east, deposits, richness, volcano };
 }
 export function ocean(s: GameState) {
   if (!maps.has(s)) maps.set(s, generate(s));
@@ -182,6 +208,7 @@ export function terrain(s: GameState, x: number, y: number) {
   );
   return {
     key,
+    volcano: !!m.volcano && (x - m.volcano.x) ** 2 + (y - m.volcano.y) ** 2 <= m.volcano.radius ** 2,
     resource,
     price,
     adjacent,
@@ -312,6 +339,7 @@ export function build(s: GameState, x: number, y: number, kind: string) {
     t = terrain(s, x, y),
     tile = s.tiles[y * s.width + x];
   if (!Object.hasOwn(sites, kind) || !s.unlockedTechs.includes(def.tech)) return 'Research required';
+  if (t?.volcano) return 'Cannot build on the volcano';
   if (m.buildings.some((b) => b.x === x && b.y === y)) return 'Occupied';
   if (
     tropical

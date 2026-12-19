@@ -1,3 +1,4 @@
+import {coneScale, hitsCone} from '../engine/volcano';
 import {ocean,position,type Point} from '../engine/maritime';
 import {drawOcean, OVERVIEW_ZOOM} from '../engine/oceanRenderer';
 import {SeaPanel} from './SeaPanel';
@@ -30,7 +31,7 @@ import {
 } from '../engine/landExpansion';
 import { getBridgeRampDirection, getUndergroundRampDirection } from '../engine/logistics';
 import { getTile, validatePlacement } from '../engine/placement';
-import { DragPreviewStep, renderWorld, screenToGrid, TrainHitbox, WarningBadgeHitbox } from '../engine/renderer';
+import { DragPreviewStep, renderWorld, gridToScreen, screenToGrid, TrainHitbox, WarningBadgeHitbox } from '../engine/renderer';
 import { getBuildingName, getItemName } from '../i18n/gameContent';
 import { matchesHeldKeys, useI18n } from '../i18n/translations';
 import { CameraState, Direction, GameSettings, GameState, ItemId, OverlayMode } from '../types/game';
@@ -1210,6 +1211,16 @@ export const GameViewport: React.FC<GameViewportProps> = ({
           rect.width,
           rect.height
         );
+        const cone = ocean(st).volcano;
+        if (maritimeOpen && cone) {
+          const cam = cameraRef.current;
+          const center = gridToScreen(cone.x, cone.y, 3, cam, st, rect.width, rect.height);
+          if (hitsCone(sx - center.sx, sy - center.sy, coneScale(cone.radius, cam.zoom))) {
+            setPoint({x: cone.x, y: cone.y});
+            d.active = false;
+            return;
+          }
+        }
         if(maritimeOpen || (!activeBuildDefId && st.maritime?.buildings.some(b=>b.x===pt.gx&&b.y===pt.gy))){
           setPoint({x:pt.gx,y:pt.gy});toggleSea(true);d.active=false;return
         }

@@ -1,3 +1,4 @@
+import { hitsCone, coneScale } from '../src/engine/volcano';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { detail } from '../src/engine/artDirection';
@@ -170,6 +171,8 @@ test('Tropica is visible before research, stays locked and reuses terrain across
   const ctx = {
     canvas: { ownerDocument: { createElement: () => ({ getContext: () => layer }) } },
     save() {}, restore() {}, transform() {}, fillText() {},
+    translate() {}, scale() {}, beginPath() {}, moveTo() {}, lineTo() {}, fill() {}, fillRect() {},
+    createRadialGradient: () => ({ addColorStop() {} }),
     drawImage() { frames++; },
   } as unknown as CanvasRenderingContext2D;
   const cam = { ...camera(), zoom: 0.06, x: map.width / 2, y: map.center };
@@ -222,9 +225,9 @@ test('changing quality at the same overview zoom switches buildings between mark
     drawOcean(ctx, state, cam, 1280, 760, null, false, true, 'sv', quality);
     return shapes;
   };
-  assert.equal(draw('performance'), 0);
-  assert.ok(draw('ultra') > 0);
-  assert.equal(draw('performance'), 0);
+  const terrainShapes = draw('performance');
+  assert.ok(draw('ultra') > terrainShapes);
+  assert.equal(draw('performance'), terrainShapes);
 });
 
 test('both islands gain terrain detail at the same zoom and reuse it after rotation', () => {
@@ -265,4 +268,13 @@ test('both islands gain terrain detail at the same zoom and reuse it after rotat
   assert.equal(surfaces[2], surfaces[0]);
   assert.equal(surfaces[3], surfaces[1]);
   assert.equal(mainland + tropica, painted);
+});
+
+test('clicks on the raised crater select the volcano, not land behind it', () => {
+  for (const zoom of [0.04, 0.3, 1, 2]) {
+    const scale = coneScale(8, zoom);
+    assert.ok(hitsCone(0, -400 * zoom, scale));
+    assert.ok(hitsCone(0, 0, scale));
+    assert.ok(!hitsCone(400 * zoom, 0, scale));
+  }
 });

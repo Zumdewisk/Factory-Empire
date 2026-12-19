@@ -226,3 +226,34 @@ export function tropicalCoast(seed:string, area:number, offset:number) {
  })
  return {rows,center,x:rows[center].west,width:offset+2*center+1,height:rows.length}
 }
+
+// Keep the cone, apron and crystal fields inland, even on an already developed island.
+export function tropicalVolcano(coast: ReturnType<typeof tropicalCoast>, occupied: Set<string>) {
+  const x = coast.x + Math.round(coast.center * 1.48), y = coast.center;
+  for (const radius of [8, 6, 4, 2]) {
+    const margin = radius + 6;
+    for (let d = 0; d <= coast.center * 2; d++) {
+      for (let j = -d; j <= d; j++) {
+        const cy = y + j;
+        if (cy < margin || cy + margin >= coast.height) continue;
+        for (const cx of [x - d + Math.abs(j), x + d - Math.abs(j)]) {
+          if (cx < coast.x + 12 || cx >= coast.width) continue;
+          let clear = true;
+          for (let v = -margin; v <= margin && clear; v++) {
+            const row = coast.rows[cy + v];
+            const span = Math.floor(Math.sqrt(margin ** 2 - v ** 2));
+            if (cx - span < row.west + 3 || cx + span > row.east - 3) clear = false;
+            if (!occupied.size || Math.abs(v) > radius) continue;
+            const reach = Math.floor(Math.sqrt(radius ** 2 - v ** 2));
+            for (let u = -reach; u <= reach; u++) {
+              if (occupied.has((cx + u) + ',' + (cy + v))) { clear = false; break; }
+            }
+          }
+          if (clear) return { x: cx, y: cy, radius };
+        }
+      }
+    }
+  }
+  // An old save may have no free footprint at all.
+  return null;
+}

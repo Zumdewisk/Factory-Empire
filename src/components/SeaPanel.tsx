@@ -1,3 +1,4 @@
+import { useI18n } from '../i18n/translations';
 import { soundEngine } from '../audio/soundEngine';
 import React, { useState } from 'react';
 import { Anchor, X } from 'lucide-react';
@@ -116,6 +117,7 @@ export function SeaPanel({
   close: () => void;
   follow: (id: string) => void;
 }) {
+  const { lang } = useI18n();
   const [tab, setTab] = useState('Build'),
     [error, setError] = useState(''),
     [kind, setKind] = useState('Harbor'),
@@ -303,7 +305,7 @@ export function SeaPanel({
             {cell && m.discovered && (
               <p>
                 {cell.coastal ? 'Coast · ' : ''}
-                {cell.resource ? ITEMS[cell.resource].name + ' × ' + cell.left : 'Land'} ·{' '}
+                {cell.volcano ? (lang === 'sv' ? 'Vulkan · Byggförbud' : 'Volcano · Construction prohibited') : cell.resource ? ITEMS[cell.resource].name + ' × ' + cell.left : 'Land'} ·{' '}
                 {cell.owned ? (
                   'Owned'
                 ) : (
@@ -408,12 +410,12 @@ export function SeaPanel({
                     </p>
                   ))}
                 <button
-                  disabled={!point || !unlocked(def.tech)}
+                  disabled={!point || cell?.volcano || !unlocked(def.tech)}
                   onClick={() => act(build(s, point!.x, point!.y, kind))}
                 >
                   Build · {money(def.price)}
                 </button>
-                {cell?.owned &&
+                {cell?.owned && !cell.volcano &&
                   keys(def.bill).some((k) => (m.island[k] || 0) < def.bill[k]!) &&
                   m.routes.map((r) => (
                     <button key={r.id} onClick={() => act(requestMaterials(s, def.bill, r))}>
