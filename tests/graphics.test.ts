@@ -193,11 +193,11 @@ test('Tropica is visible before research, stays locked and reuses terrain across
   assert.equal(sea(s).buildings.length, 0);
 });
 
-test('each higher graphics preset keeps building models visible farther into the overview', () => {
+test('each higher graphics preset keeps terrain and building models visible farther into the overview', () => {
   const presets = ['ultra_low', 'performance', 'balanced', 'high', 'ultra'] as const;
   let previous = OVERVIEW_ZOOM;
   for (const preset of presets) {
-    const threshold = detail[preset].buildingZoom;
+    const threshold = detail[preset].detailZoom;
     assert.ok(threshold < previous && threshold >= MIN_ZOOM, preset);
     previous = threshold;
   }
@@ -225,4 +225,44 @@ test('changing quality at the same overview zoom switches buildings between mark
   assert.equal(draw('performance'), 0);
   assert.ok(draw('ultra') > 0);
   assert.equal(draw('performance'), 0);
+});
+
+test('both islands gain terrain detail at the same zoom and reuse it after rotation', () => {
+  const state = sandbox();
+  const map = ocean(state);
+  const cam = { ...camera(), x: map.width / 2, y: map.center, zoom: 0.1 };
+  const surfaces: HTMLCanvasElement[] = [];
+  let mainland = 0, tropica = 0;
+  const layer = {
+    fillRect(x: number, _y: number, width: number) {
+      if (width <= 1) return;
+      if (x >= map.x * width) tropica++;
+      else mainland++;
+    },
+  };
+  const ctx = new Proxy({
+    canvas: { ownerDocument: { createElement: () => ({ getContext: () => layer }) } },
+    drawImage(surface: HTMLCanvasElement) {
+      if (surface.width >= map.width) surfaces.push(surface);
+    },
+    createLinearGradient: () => ({ addColorStop() {} }),
+    createRadialGradient: () => ({ addColorStop() {} }),
+    measureText: () => ({ width: 10 }),
+  }, {
+    get: (target, key) => Reflect.get(target, key) ?? (() => {}),
+  }) as unknown as CanvasRenderingContext2D;
+  const draw = (quality: 'balanced' | 'high') =>
+    drawOcean(ctx, state, cam, 1280, 760, null, false, true, 'sv', quality);
+  draw('balanced');
+  mainland = tropica = 0;
+  draw('high');
+  assert.ok(mainland > 0 && tropica > 0);
+  assert.ok(surfaces[1].width > surfaces[0].width);
+  const painted = mainland + tropica;
+  cam.rotation = 1;
+  draw('balanced');
+  draw('high');
+  assert.equal(surfaces[2], surfaces[0]);
+  assert.equal(surfaces[3], surfaces[1]);
+  assert.equal(mainland + tropica, painted);
 });

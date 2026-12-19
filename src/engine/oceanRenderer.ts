@@ -1,7 +1,9 @@
 import { railPosition, isTrack, isStation } from './tropicalRail';
-import { getLayoutRevision } from './stateCache';
-import { detail } from './artDirection';
-import { drawOverviewBuildings, gridToScreen } from './renderer';
+import { BUILDINGS } from '../data/buildings';
+import { getLayoutCache, getLayoutRevision } from './stateCache';
+import { detail, noise } from './artDirection';
+import { biomeTopColor, drawOverviewBuildings, gridToScreen } from './renderer';
+import { getExpansionOreItem, isExpansionDeposit } from './landExpansion';
 import { getEffectiveTileElevation } from './placement';
 import { drawIsoBoxTextured, drawIsoCylinder, shadeHex } from './buildingRenderer';
 import { ocean, terrain, position, type Point } from './maritime';
@@ -65,8 +67,129 @@ function palm(c: Context) {
 }
 export const OVERVIEW_ZOOM = 0.36;
 
-// One pixel per tile in world coordinates. Pan, zoom and rotation only change
-// the canvas transform. Ships and trains are drawn separately every frame.
+// Keep both resolutions in world coordinates. Crossing a zoom threshold
+// reuses the previous surface instead of repainting every tile during a gesture.
+const TILE_PIXELS = 6;
+const texturedMaps = new WeakMap<GameState, {
+  canvas: HTMLCanvasElement;
+  terrain: number;
+  exhausted: number;
+}>();
+
+const oreColors = {
+  stone: '#b3b6a9', iron: '#aa7054', coal: '#323941', copper: '#c6884f',
+  sand: '#efd49b', clay: '#ad5a43', oil: '#282536', rare: '#b478dc',
+};
+
+// Small clusters with a shaded side stay legible even when the island is only
+// a few hundred pixels wide. Use the same seed at every zoom and rotation.
+function cluster(ctx: Context, x: number, y: number, color: string, tree = false) {
+  const u = x * TILE_PIXELS + Math.floor(noise(x, y) * 3);
+  const v = y * TILE_PIXELS + Math.floor(noise(y, x, 3) * 3);
+  ctx.fillStyle = tree ? '#174a37' : '#423b42';
+  ctx.fillRect(u, v + 1, 4, 3);
+  ctx.fillStyle = color;
+  ctx.fillRect(u, v, 3, 3);
+  ctx.fillStyle = tree ? '#73aa52' : '#fff3ce';
+  ctx.fillRect(u, v, 2, 1);
+}
+
+function texturedOverview(s: GameState, owner: Document) {
+  const cached = texturedMaps.get(s);
+  const terrain = s.terrainRevision ?? 0;
+  const depleted = s.maritime?.depleted ?? {};
+  const exhausted = Object.values(depleted).filter(n => n >= 50000).length;
+  if (cached && cached.terrain === terrain && cached.exhausted === exhausted) return cached.canvas;
+
+  const map = ocean(s);
+  const canvas = cached?.canvas ?? owner.createElement('canvas');
+  const size = TILE_PIXELS;
+  canvas.width = map.width * size;
+  canvas.height = Math.max(s.height, map.height) * size;
+  const ctx = canvas.getContext('2d')!;
+  for (const tile of s.tiles) {
+    const { x, y, biome, deposit } = tile;
+    const u = x * size, v = y * size;
+    if (biome === 'water') {
+      const coast = (x > 0 && s.tiles[y*s.width+x-1].biome !== 'water') ||
+        (x+1 < s.width && s.tiles[y*s.width+x+1].biome !== 'water') ||
+        (y > 0 && s.tiles[(y-1)*s.width+x].biome !== 'water') ||
+        (y+1 < s.height && s.tiles[(y+1)*s.width+x].biome !== 'water');
+      if (coast) {
+        ctx.fillStyle = '#3b99ad';
+        ctx.fillRect(u, v, size, size);
+      }
+      continue;
+    }
+    ctx.fillStyle = biomeTopColor(tile, 0, true);
+    ctx.fillRect(u, v, size, size);
+    const north = s.tiles[(y - 1) * s.width + x];
+    if (north && tile.elevation !== north.elevation) {
+      ctx.fillStyle = tile.elevation > north.elevation ? '#fff1be66' : '#21333966';
+      ctx.fillRect(u, v, size, 1);
+    }
+    if (deposit && deposit !== 'wood' && tile.depositAmount > 0) {
+      const color = isExpansionDeposit(deposit) ? ITEMS[getExpansionOreItem(deposit)].color : oreColors[deposit];
+      cluster(ctx, x, y, color);
+    } else if (biome === 'forest' || deposit === 'wood') {
+      cluster(ctx, x, y, '#336f41', true);
+    }
+  }
+
+  map.rows.forEach(({ west, east }, y) => {
+    if (west > east) return;
+    const v = y * size;
+    for (const [i, color] of ['', '#50c6b8', '#35afae', '#299ca7', '#21869e', '#217692'].entries()) {
+      if (!i) continue;
+      ctx.fillStyle = color;
+      ctx.fillRect((west - i) * size, v, size, size);
+      ctx.fillRect((east + i) * size, v, size, size);
+    }
+    for (let x = west; x <= east; x++) {
+      const resource = map.deposits[y][x - west];
+      ctx.fillStyle = tropicalGround(x, y, west, east, resource);
+      ctx.fillRect(x * size, v, size, size);
+      if (!resource || (depleted[x + ',' + y] ?? 0) >= 50000) continue;
+      if (resource === 'mahogany') cluster(ctx, x, y, '#287548', true);
+      else cluster(ctx, x, y, ITEMS[resource].color);
+    }
+  });
+  texturedMaps.set(s, { canvas, terrain, exhausted });
+  return canvas;
+}
+
+// Keep transport networks visible underneath the models without rebuilding
+// the terrain every time the player places a road or conveyor.
+const networks = new WeakMap<GameState, { revision: number; canvas?: HTMLCanvasElement }>();
+function networkOverview(s: GameState, owner: Document) {
+  const layout = getLayoutCache(s);
+  const cached = networks.get(s);
+  if (cached?.revision === layout.rev) return cached.canvas;
+  let canvas: HTMLCanvasElement | undefined;
+  let ctx: Context | undefined;
+  for (const b of layout.all) {
+    const def = BUILDINGS[b.defId];
+    if (!def || !(def.isRoad || def.isBelt || def.isRail || def.isPlatform || def.isPowerLine || def.isWaterPipe)) continue;
+    if (!ctx) {
+      canvas = cached?.canvas ?? owner.createElement('canvas');
+      canvas.width = s.width;
+      canvas.height = s.height;
+      ctx = canvas.getContext('2d')!;
+    }
+    ctx.fillStyle = def.isBelt ? '#c99643' : def.isWaterPipe ? '#4994ba' : '#606473';
+    ctx.fillRect(b.x, b.y, 1, 1);
+  }
+  networks.set(s, { revision: layout.rev, canvas });
+  return canvas;
+}
+
+function tropicalGround(x: number, y: number, west: number, east: number, resource: string | null) {
+  if (Math.min(x - west, east - x) < 3) return '#ecc98d';
+  if (resource === 'volcanic_crystal') return '#724946';
+  if (resource === 'mahogany') return '#398854';
+  return (x * 7 + y * 13) % 5 ? '#72ad61' : '#7fb95f';
+}
+
 const overviewCache = new WeakMap<GameState, {
   canvas: HTMLCanvasElement;
   layout: number;
@@ -118,7 +241,7 @@ export function drawOcean(
   quality: GraphicsQuality = 'balanced',
 ) {
   if (w < 1 || h < 1) return;
-  const showModels = cam.zoom >= detail[quality].buildingZoom;
+  const showDetails = cam.zoom >= detail[quality].detailZoom;
   const map = ocean(s),
     m = s.maritime,
     z = cam.zoom,
@@ -144,10 +267,21 @@ export function drawOcean(
     c.save();
     c.transform(right.sx - origin.sx, right.sy - origin.sy,
       down.sx - origin.sx, down.sy - origin.sy, origin.sx, origin.sy);
-    c.imageSmoothingEnabled = z < 0.05;
-    c.drawImage(overview(s, c.canvas.ownerDocument), 0, 0);
+    const owner = c.canvas.ownerDocument;
+    c.imageSmoothingEnabled = showDetails || z < 0.05;
+    if (showDetails) {
+      const surface = texturedOverview(s, owner);
+      c.drawImage(surface, 0, 0, surface.width / TILE_PIXELS, surface.height / TILE_PIXELS);
+      const network = networkOverview(s, owner);
+      if (network) {
+        c.imageSmoothingEnabled = false;
+        c.drawImage(network, 0, 0);
+      }
+    } else {
+      c.drawImage(overview(s, owner), 0, 0);
+    }
     c.restore();
-    if (showModels) drawOverviewBuildings(c, s, cam, w, h, quality);
+    if (showDetails) drawOverviewBuildings(c, s, cam, w, h, quality);
   } else if (cam.x + radius >= map.x - 16) {
     const key = [
       w,
@@ -222,16 +356,7 @@ export function drawOcean(
           if (sx < -40 * z || sx > w + 40 * z || sy < -20 * z || sy > h + 60 * z) continue;
           const cell = terrain(s, x, y)!,
             r = cell.resource;
-          const beach = Math.min(x - row.west, row.east - x) < 3;
-          const color = beach
-            ? '#ecc98d'
-            : r === 'volcanic_crystal'
-              ? '#724946'
-              : r === 'mahogany'
-                ? '#398854'
-                : (x * 7 + y * 13) % 5
-                  ? '#72ad61'
-                  : '#7fb95f';
+          const color = tropicalGround(x, y, row.west, row.east, r);
           const a = 32 * z + 0.6,
             b = 16 * z + 0.5;
           poly(
@@ -251,7 +376,7 @@ export function drawOcean(
               selected?.x === x && selected.y === y ? 'white' : cell.owned ? '#f8dc9677' : '#16223550';
             c.stroke();
           }
-          if (z > 0.42 && r && cell.left > 0 && !occupied.has(y * map.width + x)) {
+          if (r && cell.left > 0 && !occupied.has(y * map.width + x)) {
             if (r === 'mahogany') {
               if ((x * 13 + y * 7) % 5 !== 0)
                 trees.push({
@@ -325,7 +450,7 @@ export function drawOcean(
   for (const b of m?.buildings || []) {
     const { sx, sy } = project(b.x, b.y, b.tropical ? 3 : getEffectiveTileElevation(s, b.x, b.y));
     if (sx < -80 || sx > w + 80 || sy < -60 || sy > h + 100) continue;
-    if (!showModels) {
+    if (!showDetails) {
       const size = Math.max(2, 32 * z);
       c.fillStyle = isTrack(b) ? '#535866' : '#ffc069';
       c.fillRect(sx - size / 2, sy - size / 4, size, Math.max(2, size / 2));

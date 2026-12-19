@@ -155,7 +155,7 @@ function getInterpolatedElevation(state: GameState, gx: number, gy: number): num
   return e0 + (e1 - e0) * ty;
 }
 
-function biomeTopColor(tile: Tile, timeSec: number, staticWater = false): string {
+export function biomeTopColor(tile: Tile, timeSec: number, staticWater = false): string {
   const shade = Math.round(5 * Math.sin(tile.x * .47 + tile.y * .28) + 4 * Math.cos(tile.y * .74 - tile.x * .17) + 4 * noise(tile.x, tile.y) - 2);
   if (tile.biome === 'water') {
     if (staticWater) return 'rgb(33, 125, 160)';
