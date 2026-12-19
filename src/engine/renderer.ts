@@ -5085,6 +5085,64 @@ const IDLE_CACHEABLE_EXCLUDED_DEFS = new Set<string>([
   'livestock_farm',
 ]);
 
+// Keep the expensive terrain pass out of the overview. Cache projected anchors
+// in camera-independent coordinates, in back-to-front order for this rotation.
+type OverviewAnchor = { b: BuildingInstance; x: number; y: number };
+const overviewAnchors = new WeakMap<GameState, {
+  revision: number;
+  rotation: Direction;
+  anchors: OverviewAnchor[];
+}>();
+
+function buildingAnchors(state: GameState, rotation: Direction) {
+  const layout = getLayoutCache(state);
+  const cached = overviewAnchors.get(state);
+  if (cached?.revision === layout.rev && cached.rotation === rotation) return cached.anchors;
+
+  const anchors: OverviewAnchor[] = [];
+  for (const b of layout.all) {
+    const def = BUILDINGS[b.defId];
+    if (!def || def.isRoad || def.isBelt || def.isPlatform || def.isPowerLine || def.isWaterPipe ||
+        (def.isRail && b.defId !== 'train_station' && b.defId !== 'sales_tunnel')) continue;
+    const { w, h } = getRotatedFootprint(def, b.rotation);
+    const { rx, ry } = rotateGrid(b.x + (w - 1) / 2, b.y + (h - 1) / 2, state.width, state.height, rotation);
+    anchors.push({ b, x: (rx - ry) * TILE_W / 2, y: (rx + ry) * TILE_H / 2 });
+  }
+  anchors.sort((a, b) => a.y - b.y);
+  overviewAnchors.set(state, { revision: layout.rev, rotation, anchors });
+  return anchors;
+}
+
+export function drawOverviewBuildings(
+  ctx: CanvasRenderingContext2D, state: GameState, camera: CameraState,
+  width: number, height: number, quality: GraphicsQuality
+) {
+  const { zoom, rotation } = camera;
+  const { rx, ry } = rotateGrid(camera.x, camera.y, state.width, state.height, rotation);
+  const left = width / 2 - (rx - ry) * TILE_W / 2 * zoom;
+  const top = height / 2 - (rx + ry) * TILE_H / 2 * zoom;
+  const margin = 200 * zoom;
+  const previous = getRenderEffectsConfig();
+  setRenderEffectsConfig({
+    ...previous, quality, reducedMotion: true, showShadows: detail[quality].shadow > 0,
+    showBuildingDetails: quality !== 'ultra_low' && quality !== 'performance',
+    showAnimatedMachinery: false, showAmbientAnimations: false, showParticlesAndSmoke: false,
+    showCouriers: false,
+  });
+  try {
+    for (const { b, x, y } of buildingAnchors(state, rotation)) {
+      const sx = left + x * zoom;
+      const sy = top + y * zoom;
+      if (sy > height + margin) break;
+      if (sy < -margin || sx < -margin || sx > width + margin) continue;
+      drawBuildingVisual(ctx, sx, sy, zoom, b, false, 0, rotation, false, state,
+        undefined, undefined, undefined, true);
+    }
+  } finally {
+    setRenderEffectsConfig(previous);
+  }
+}
+
 function drawBuildingVisual(
   ctx: CanvasRenderingContext2D,
   sx: number,
@@ -5098,7 +5156,8 @@ function drawBuildingVisual(
   state: GameState,
   warningHitboxes?: WarningBadgeHitbox[],
   highlightedWarningId?: string | null,
-  waterWheelPos?: WaterWheelRenderCoords
+  waterWheelPos?: WaterWheelRenderCoords,
+  overview = false
 ): void {
   const def = BUILDINGS[b.defId];
   if (!def) return;
@@ -5120,7 +5179,7 @@ function drawBuildingVisual(
   }
 
   let stationSignalStatus: 'green' | 'yellow' | 'red' | 'idle' | undefined;
-  if (b.defId === 'train_station') {
+  if (!overview && b.defId === 'train_station') {
     let totalStored = 0;
     const inv = b.storageInventory;
     if (inv) {
@@ -5142,7 +5201,7 @@ function drawBuildingVisual(
   const fx = getRenderEffectsConfig();
   const isRunning = b.status === 'running';
   const distant = z < .78 && !isSelected;
-  const motion = b.id==='__ghost__' ? null : sampleMotion(b,state.simTimeSec,fx.wallTime ?? timeSec);
+  const motion = overview || b.id==='__ghost__' ? null : sampleMotion(b,state.simTimeSec,fx.wallTime ?? timeSec);
   const age = !motion || fx.reducedMotion ? 1 : Math.max(0,Math.min(1,((fx.wallTime ?? timeSec)-motion.upgrade)/.68));
   const phase = motion?.phase ?? b.craftProgress;
   const layered = !distant && (newWorkshops.has(b.defId) || b.defId === 'distribution_center');
@@ -5252,6 +5311,7 @@ function drawBuildingVisual(
     );
   }
 
+  if (overview) return;
   if (age<1) sparks(ctx,sx,sy,z,age,true);
   if (motion && z>=.85 && state.simTimeSec-motion.produced < .45) {
     sparks(ctx,sx,sy-17*z,z,(state.simTimeSec-motion.produced)/.45,false);

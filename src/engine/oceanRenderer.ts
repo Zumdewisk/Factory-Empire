@@ -1,12 +1,13 @@
 import { railPosition, isTrack, isStation } from './tropicalRail';
 import { getLayoutRevision } from './stateCache';
-import { gridToScreen } from './renderer';
+import { detail } from './artDirection';
+import { drawOverviewBuildings, gridToScreen } from './renderer';
 import { getEffectiveTileElevation } from './placement';
 import { drawIsoBoxTextured, drawIsoCylinder, shadeHex } from './buildingRenderer';
 import { ocean, terrain, position, type Point } from './maritime';
 import { sites } from '../data/maritime';
 import { ITEMS } from '../data/items';
-import type { GameState, CameraState } from '../types/game';
+import type { GameState, CameraState, GraphicsQuality } from '../types/game';
 
 type Context = CanvasRenderingContext2D;
 const layers = new WeakMap<GameState, { key: string; canvas: HTMLCanvasElement }>();
@@ -114,8 +115,10 @@ export function drawOcean(
   planning: boolean,
   reduced: boolean,
   language = 'en',
+  quality: GraphicsQuality = 'balanced',
 ) {
   if (w < 1 || h < 1) return;
+  const showModels = cam.zoom >= detail[quality].buildingZoom;
   const map = ocean(s),
     m = s.maritime,
     z = cam.zoom,
@@ -144,6 +147,7 @@ export function drawOcean(
     c.imageSmoothingEnabled = z < 0.05;
     c.drawImage(overview(s, c.canvas.ownerDocument), 0, 0);
     c.restore();
+    if (showModels) drawOverviewBuildings(c, s, cam, w, h, quality);
   } else if (cam.x + radius >= map.x - 16) {
     const key = [
       w,
@@ -321,9 +325,15 @@ export function drawOcean(
   for (const b of m?.buildings || []) {
     const { sx, sy } = project(b.x, b.y, b.tropical ? 3 : getEffectiveTileElevation(s, b.x, b.y));
     if (sx < -80 || sx > w + 80 || sy < -60 || sy > h + 100) continue;
+    if (!showModels) {
+      const size = Math.max(2, 32 * z);
+      c.fillStyle = isTrack(b) ? '#535866' : '#ffc069';
+      c.fillRect(sx - size / 2, sy - size / 4, size, Math.max(2, size / 2));
+      continue;
+    }
     c.save();
     c.translate(sx, sy);
-    c.scale(Math.max(z, 0.24), Math.max(z, 0.24));
+    c.scale(z, z);
     const def = sites[b.kind],
       port = b.kind === 'Harbor' || b.kind === 'Shipyard',
       roof = b.output

@@ -461,7 +461,10 @@ export const GameViewport: React.FC<GameViewportProps> = ({
             h,
             ts / 1000
           );
-          drawOcean(ctx,world,cameraRef.current,w,h,marine.current.point,marine.current.maritimeOpen,!!rp.settings.reducedMotion,rp.settings.language);
+          drawOcean(
+            ctx, world, cam, w, h, marine.current.point, marine.current.maritimeOpen,
+            !!rp.settings.reducedMotion, rp.settings.language, quality
+          );
           ctx.restore();
         }
 

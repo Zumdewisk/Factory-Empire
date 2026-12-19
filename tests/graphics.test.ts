@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { drawOcean } from '../src/engine/oceanRenderer';
+import { detail } from '../src/engine/artDirection';
+import { drawOcean, OVERVIEW_ZOOM } from '../src/engine/oceanRenderer';
 import { build, ocean, purchase, sea } from '../src/engine/maritime';
 import { bumpLayoutRevision } from '../src/engine/stateCache';
 import { MIN_ZOOM, advanceCamera, focusCamera, stopCamera, zoomCamera } from '../src/engine/cameraMotion';
@@ -190,4 +191,38 @@ test('Tropica is visible before research, stays locked and reuses terrain across
   assert.ok(purchase(s, map.x, map.center));
   assert.ok(build(s, map.x, map.center, 'Harbor'));
   assert.equal(sea(s).buildings.length, 0);
+});
+
+test('each higher graphics preset keeps building models visible farther into the overview', () => {
+  const presets = ['ultra_low', 'performance', 'balanced', 'high', 'ultra'] as const;
+  let previous = OVERVIEW_ZOOM;
+  for (const preset of presets) {
+    const threshold = detail[preset].buildingZoom;
+    assert.ok(threshold < previous && threshold >= MIN_ZOOM, preset);
+    previous = threshold;
+  }
+});
+
+test('changing quality at the same overview zoom switches buildings between markers and models', () => {
+  const state = sandbox();
+  const cam = { ...camera(), x: state.width / 2, y: state.height / 2, zoom: 0.1 };
+  let shapes = 0;
+  const layer = { fillRect() {} };
+  const ctx = new Proxy({
+    canvas: { ownerDocument: { createElement: () => ({ getContext: () => layer }) } },
+    beginPath() { shapes++; },
+    createLinearGradient: () => ({ addColorStop() {} }),
+    createRadialGradient: () => ({ addColorStop() {} }),
+    measureText: () => ({ width: 10 }),
+  }, {
+    get: (target, key) => Reflect.get(target, key) ?? (() => {}),
+  }) as unknown as CanvasRenderingContext2D;
+  const draw = (quality: 'performance' | 'ultra') => {
+    shapes = 0;
+    drawOcean(ctx, state, cam, 1280, 760, null, false, true, 'sv', quality);
+    return shapes;
+  };
+  assert.equal(draw('performance'), 0);
+  assert.ok(draw('ultra') > 0);
+  assert.equal(draw('performance'), 0);
 });

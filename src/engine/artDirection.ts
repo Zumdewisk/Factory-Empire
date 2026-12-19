@@ -21,11 +21,11 @@ export const palette = {
 
 // The legacy battery preset stays available for existing devices.
 export const detail = {
-  ultra_low: { shadow: 0, grass: 0, plumes: 0, glints: 0, density: 0.75 },
-  performance: { shadow: 1, grass: 2, plumes: 1, glints: 0, density: 1 },
-  balanced: { shadow: 3, grass: 5, plumes: 3, glints: 1, density: 1.5 },
-  high: { shadow: 5, grass: 8, plumes: 5, glints: 2, density: 2 },
-  ultra: { shadow: 7, grass: 12, plumes: 7, glints: 3, density: 2.5 },
+  ultra_low: { buildingZoom: 0.30, shadow: 0, grass: 0, plumes: 0, glints: 0, density: 0.75 },
+  performance: { buildingZoom: 0.22, shadow: 1, grass: 2, plumes: 1, glints: 0, density: 1 },
+  balanced: { buildingZoom: 0.14, shadow: 3, grass: 5, plumes: 3, glints: 1, density: 1.5 },
+  high: { buildingZoom: 0.08, shadow: 5, grass: 8, plumes: 5, glints: 2, density: 2 },
+  ultra: { buildingZoom: 0.04, shadow: 7, grass: 12, plumes: 7, glints: 3, density: 2.5 },
 } satisfies Record<GraphicsQuality, Record<string, number>>;
 
 type Brush = CanvasRenderingContext2D;
