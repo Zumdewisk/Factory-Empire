@@ -15,120 +15,17 @@ function buildingCenter(b: BuildingInstance): { cx: number; cy: number } {
   return { cx: b.x + w * 0.5, cy: b.y + h * 0.5 };
 }
 
+// Fuel plants retain pilot output only when staffed and supplied with water.
+export function plantEfficiency(b: BuildingInstance, waterEfficiency: number) {
+  const d = BUILDINGS[b.defId];
+  const staff = d.workersRequired ? Math.min(1, b.assignedWorkers / d.workersRequired) : 1;
+  const water = d.waterDemandL ? (b.hasWater ? waterEfficiency : 0) : 1;
+  const fuel = d.powerFuelItem!;
+  return staff * water * (b.inputInventory[fuel] || b.storageInventory[fuel] ? 1 : 0.25);
+}
+
 export function updateUtilityGrids(state: GameState): void {
   const all = getLayoutCache(state).all;
-
-  // --- ELECTRICITY GRID ---
-  const powerNodes: { b: BuildingInstance; radius: number; isGen: boolean }[] = [];
-  let powerProducedMW = 0;
-
-  for (const b of all) {
-    if (b.constructionProgress < 1) continue;
-    const def = BUILDINGS[b.defId];
-    if (!def) continue;
-
-    if (def.powerOutputMW && def.powerOutputMW > 0) {
-      let output = def.powerOutputMW;
-      if (b.defId === 'water_wheel') {
-        const { house, wheel } = getWaterWheelTiles(b.x, b.y, b.rotation);
-        const hTile = getTile(state, house.x, house.y);
-        const wTile = getTile(state, wheel.x, wheel.y);
-        if (!wTile || wTile.biome !== 'water' || !hTile || hTile.biome === 'water') {
-          output = 0;
-        } else if (def.workersRequired > 0) {
-          output *= Math.min(1, b.assignedWorkers / def.workersRequired);
-        }
-      } else if (b.defId === 'wind_turbine') {
-        // Coal power plant needs coal or water to run at full power; wind scales lightly with elevation
-        const tile = state.tiles[b.y * state.width + b.x];
-        if (tile && tile.elevation >= 5) output *= 1.35;
-      } else if (def.powerFuelItem) {
-        const fuelQty =
-          (b.inputInventory[def.powerFuelItem] || 0) +
-          (b.storageInventory[def.powerFuelItem] || 0);
-        // Fuel-fired plants run at 25% pilot output if fuel isn't fed yet, 100% when fueled
-        if (fuelQty <= 0) output *= 0.25;
-      }
-      if (output > 0 && b.level > 1) {
-        output *= 1 + (b.level - 1) * 0.15;
-      }
-      if (output > 0) {
-        powerProducedMW += output;
-        powerNodes.push({ b, radius: def.powerRadius || 8, isGen: true });
-      }
-    } else if (def.isPowerLine || b.defId === 'electrical_substation') {
-      powerNodes.push({ b, radius: def.powerRadius || 6, isGen: false });
-    }
-  }
-
-  // BFS from generators through power lines/substations
-  const energizedIds = new Set<string>();
-  const queue: number[] = [];
-  const centers = powerNodes.map((n) => buildingCenter(n.b));
-
-  for (let i = 0; i < powerNodes.length; i++) {
-    if (powerNodes[i].isGen) {
-      energizedIds.add(powerNodes[i].b.id);
-      queue.push(i);
-    }
-  }
-
-  let head = 0;
-  while (head < queue.length) {
-    const idx = queue[head++];
-    const node = powerNodes[idx];
-    const c1 = centers[idx];
-    for (let j = 0; j < powerNodes.length; j++) {
-      if (energizedIds.has(powerNodes[j].b.id)) continue;
-      const c2 = centers[j];
-      const dx = c1.cx - c2.cx;
-      const dy = c1.cy - c2.cy;
-      const reach = Math.max(node.radius, powerNodes[j].radius) + 1.5;
-      if (dx * dx + dy * dy <= reach * reach) {
-        energizedIds.add(powerNodes[j].b.id);
-        queue.push(j);
-      }
-    }
-  }
-
-  // Determine which consumers are connected to an energized node
-  let powerConsumedMW = state.maritime?.homeMW || 0;
-  const energizedNodes = powerNodes
-    .map((n, i) => ({ n, c: centers[i] }))
-    .filter((item) => energizedIds.has(item.n.b.id));
-
-  for (const b of all) {
-    const def = BUILDINGS[b.defId];
-    if (!def || b.constructionProgress < 1) continue;
-    if (def.powerDemandMW <= 0) {
-      b.hasPower = true;
-      continue;
-    }
-
-    const bc = buildingCenter(b);
-    let connected = false;
-    for (const en of energizedNodes) {
-      const dx = bc.cx - en.c.cx;
-      const dy = bc.cy - en.c.cy;
-      const rad = en.n.radius + 0.5;
-      if (dx * dx + dy * dy <= rad * rad) {
-        connected = true;
-        break;
-      }
-    }
-    b.hasPower = connected;
-    if (connected) {
-      const levelMult = getMachinePowerMultiplier(def, b.level);
-      powerConsumedMW += def.powerDemandMW * levelMult;
-    }
-  }
-
-  const powerEfficiency =
-    powerConsumedMW <= 0
-      ? 1
-      : powerProducedMW <= 0
-      ? 0
-      : Math.min(1, powerProducedMW / powerConsumedMW);
 
   // --- WATER NETWORK ---
   const waterNodes: { b: BuildingInstance; radius: number; isSource: boolean }[] = [];
@@ -218,6 +115,113 @@ export function updateUtilityGrids(state: GameState): void {
       : waterProducedL <= 0
       ? 0
       : Math.min(1, waterProducedL / waterConsumedL);
+
+  // --- ELECTRICITY GRID ---
+  const powerNodes: { b: BuildingInstance; radius: number; isGen: boolean }[] = [];
+  let powerProducedMW = 0;
+
+  for (const b of all) {
+    if (b.constructionProgress < 1) continue;
+    const def = BUILDINGS[b.defId];
+    if (!def) continue;
+
+    if (def.powerOutputMW && def.powerOutputMW > 0) {
+      let output = def.powerOutputMW;
+      if (b.defId === 'water_wheel') {
+        const { house, wheel } = getWaterWheelTiles(b.x, b.y, b.rotation);
+        const hTile = getTile(state, house.x, house.y);
+        const wTile = getTile(state, wheel.x, wheel.y);
+        if (!wTile || wTile.biome !== 'water' || !hTile || hTile.biome === 'water') {
+          output = 0;
+        } else if (def.workersRequired > 0) {
+          output *= Math.min(1, b.assignedWorkers / def.workersRequired);
+        }
+      } else if (b.defId === 'wind_turbine') {
+        const tile = state.tiles[b.y * state.width + b.x];
+        if (tile && tile.elevation >= 5) output *= 1.35;
+      } else if (def.powerFuelItem) {
+        output *= plantEfficiency(b, waterEfficiency);
+      }
+      if (output > 0 && b.level > 1) {
+        output *= 1 + (b.level - 1) * 0.15;
+      }
+      if (output > 0) {
+        powerProducedMW += output;
+        powerNodes.push({ b, radius: def.powerRadius || 8, isGen: true });
+      }
+    } else if (def.isPowerLine || b.defId === 'electrical_substation') {
+      powerNodes.push({ b, radius: def.powerRadius || 6, isGen: false });
+    }
+  }
+
+  // BFS from generators through power lines/substations
+  const energizedIds = new Set<string>();
+  const queue: number[] = [];
+  const centers = powerNodes.map((n) => buildingCenter(n.b));
+
+  for (let i = 0; i < powerNodes.length; i++) {
+    if (powerNodes[i].isGen) {
+      energizedIds.add(powerNodes[i].b.id);
+      queue.push(i);
+    }
+  }
+
+  let head = 0;
+  while (head < queue.length) {
+    const idx = queue[head++];
+    const node = powerNodes[idx];
+    const c1 = centers[idx];
+    for (let j = 0; j < powerNodes.length; j++) {
+      if (energizedIds.has(powerNodes[j].b.id)) continue;
+      const c2 = centers[j];
+      const dx = c1.cx - c2.cx;
+      const dy = c1.cy - c2.cy;
+      const reach = Math.max(node.radius, powerNodes[j].radius) + 1.5;
+      if (dx * dx + dy * dy <= reach * reach) {
+        energizedIds.add(powerNodes[j].b.id);
+        queue.push(j);
+      }
+    }
+  }
+
+  // Determine which consumers are connected to an energized node
+  let powerConsumedMW = state.maritime?.homeMW || 0;
+  const energizedNodes = powerNodes
+    .map((n, i) => ({ n, c: centers[i] }))
+    .filter((item) => energizedIds.has(item.n.b.id));
+
+  for (const b of all) {
+    const def = BUILDINGS[b.defId];
+    if (!def || b.constructionProgress < 1) continue;
+    if (def.powerDemandMW <= 0) {
+      b.hasPower = true;
+      continue;
+    }
+
+    const bc = buildingCenter(b);
+    let connected = false;
+    for (const en of energizedNodes) {
+      const dx = bc.cx - en.c.cx;
+      const dy = bc.cy - en.c.cy;
+      const rad = en.n.radius + 0.5;
+      if (dx * dx + dy * dy <= rad * rad) {
+        connected = true;
+        break;
+      }
+    }
+    b.hasPower = connected;
+    if (connected) {
+      const levelMult = getMachinePowerMultiplier(def, b.level);
+      powerConsumedMW += def.powerDemandMW * levelMult;
+    }
+  }
+
+  const powerEfficiency =
+    powerConsumedMW <= 0
+      ? 1
+      : powerProducedMW <= 0
+      ? 0
+      : Math.min(1, powerProducedMW / powerConsumedMW);
 
   state.utilities = {
     powerProducedMW: Math.round(powerProducedMW * 10) / 10,

@@ -1,5 +1,4 @@
 import { CONNECTED_WATER_VERSION, ISLAND_VERSION, BAYS_VERSION, carveBays, addCoast, extendWater } from './waterways';
-import { MAX_ERA, TECHNOLOGIES } from '../data/technologies';
 import { BUILDINGS } from '../data/buildings';
 import { CAMPAIGN_MISSIONS } from '../data/campaigns';
 import {
@@ -434,6 +433,10 @@ export function isUnshiftedCorruptedSave(state: GameState): boolean {
   return false;
 }
 
+export function campaignName(name: string, seed: string) {
+  return name === `Empire (${seed})` || name === `Sandbox (${seed})` ? 'Factory Empire' : name;
+}
+
 export function migrateGameState(rawState: GameState): GameState {
   const state: GameState = { ...rawState };
 
@@ -451,14 +454,22 @@ export function migrateGameState(rawState: GameState): GameState {
   } else {
     state.jobPriorityOrder = [...new Set(state.jobPriorityOrder.filter((id) => typeof id === 'string'))];
   }
-  if (!state.sandboxOptions || typeof state.sandboxOptions !== 'object') {
-    state.sandboxOptions = {
-      unlimitedMoney: false,
-      instantBuild: false,
-      unlockAllTech: false,
-      unlimitedStorage: false,
-    };
+  // Read legacy worlds as campaigns, retaining their inventory and research.
+  state.saveName = campaignName(state.saveName, state.seed);
+  Reflect.deleteProperty(state, 'activeChallenge');
+  if (state.mode !== 'campaign' && state.sandboxOptions?.unlimitedStorage) {
+    state.buildings = { ...state.buildings };
+    for (const [id, b] of Object.entries(state.buildings)) {
+      const capacity = BUILDINGS[b.defId]?.storageCapacity;
+      if (capacity === undefined || b.storageLimit !== 999999) continue;
+      // Keep excess stock. Further deliveries wait until there is room again.
+      state.buildings[id] = { ...b, storageLimit: Math.ceil(capacity * 1.1 ** (b.level - 1)) };
+    }
   }
+  state.mode = 'campaign';
+  state.sandboxOptions = {
+    unlimitedMoney: false, instantBuild: false, unlockAllTech: false, unlimitedStorage: false,
+  };
   if (!Array.isArray(state.history)) {
     state.history = [];
   }
@@ -673,11 +684,6 @@ export function migrateGameState(rawState: GameState): GameState {
   }
   state.version = EXPANSION_SAVE_VERSION;
 
-  if (state.sandboxOptions.unlockAllTech) {
-    state.currentEra = MAX_ERA;
-    state.unlockedTechs = TECHNOLOGIES.map((tech) => tech.id);
-    state.activeTechId = null;
-  }
   return state;
 }
 

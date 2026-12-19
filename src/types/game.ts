@@ -571,19 +571,8 @@ export interface CampaignMission {
   completed: boolean;
 }
 
-export interface ChallengeDef {
-  id: string;
-  title: string;
-  description: string;
-  difficulty: 'Standard' | 'Hard' | 'Master';
-  timeLimitSec: number; // 0 = no timer
-  mapSize: MapSize;
-  startingMoney: number;
-  objectives: QuestObjective[];
-}
-
 export type MapSize = 'small' | 'medium' | 'large';
-export type GameMode = 'campaign' | 'sandbox' | 'challenge';
+export type GameMode = 'campaign';
 export type DifficultyLevel = 'casual' | 'balanced' | 'hardcore';
 export type ResourceAbundance = 'scarce' | 'standard' | 'rich';
 
@@ -603,7 +592,6 @@ export interface NewGameConfig {
   abundance: ResourceAbundance;
   initialSpeed: number;
   startingEra: number;
-  challengeId?: string;
   sandboxOptions: SandboxOptions;
   enableTutorial: boolean;
 }
@@ -704,13 +692,6 @@ export interface GameState {
   currentEra: number;
   missions: CampaignMission[];
   activeMissionIndex: number;
-  activeChallenge: {
-    def: ChallengeDef;
-    elapsedSec: number;
-    completed: boolean;
-    failed: boolean;
-    score: number;
-  } | null;
   tutorialStep: number;
   tutorialDismissed: boolean;
   tutorialRewardedSteps?: string[];

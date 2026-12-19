@@ -1,6 +1,6 @@
 import { totalStock, breakdown, gate, tickSea, add } from './maritime';
 import { BUILDINGS } from '../data/buildings';
-import { CAMPAIGN_MISSIONS, CHALLENGES } from '../data/campaigns';
+import { CAMPAIGN_MISSIONS } from '../data/campaigns';
 import { EXPANSION_SAVE_VERSION } from '../data/expansions';
 import {
   CONSUMER_ITEMS,
@@ -33,8 +33,8 @@ import {
   getWaterWheelTiles,
 } from './placement';
 import { getTilePollution, updatePollutionGrid } from './pollution';
-import { updateUtilityGrids } from './powerWater';
-import { findConnectedSalesTunnel, stepRailways } from './railway';
+import { plantEfficiency, updateUtilityGrids } from './powerWater';
+import { stepRailways } from './railway';
 import { bumpLayoutRevision, getLayoutCache, getLayoutRevision } from './stateCache';
 import { generateWorld } from './worldGen';
 
@@ -64,12 +64,7 @@ export function createNewGameState(config: NewGameConfig): GameState {
   }
 
   const unlockedTechs: string[] = [];
-  const startEra =
-    config.mode === 'challenge' && config.challengeId === 'chal_steel_rush'
-      ? 3
-      : config.mode === 'challenge' && config.challengeId === 'chal_freight_baron'
-      ? 3
-      : config.startingEra;
+  const startEra = config.startingEra;
 
   if (config.sandboxOptions.unlockAllTech || startEra > 1) {
     for (const tech of TECHNOLOGIES) {
@@ -82,20 +77,7 @@ export function createNewGameState(config: NewGameConfig): GameState {
   const diffMult =
     config.difficulty === 'casual' ? 1.3 : config.difficulty === 'hardcore' ? 0.75 : 1.0;
 
-  let challengeState: GameState['activeChallenge'] = null;
-  let startingMoney = config.startingMoney;
-  if (config.mode === 'challenge' && config.challengeId) {
-    const cDef = CHALLENGES.find((c) => c.id === config.challengeId) || CHALLENGES[0];
-    startingMoney = cDef.startingMoney;
-    challengeState = {
-      def: { ...cDef, objectives: cloneObjectives(cDef.objectives) },
-      elapsedSec: 0,
-      completed: false,
-      failed: false,
-      score: 0,
-    };
-  }
-
+  const startingMoney = config.startingMoney;
   const missions = CAMPAIGN_MISSIONS.map((m) => ({
     ...m,
     objectives: cloneObjectives(m.objectives),
@@ -105,13 +87,8 @@ export function createNewGameState(config: NewGameConfig): GameState {
   const state: GameState = {
     version: SAVE_FORMAT_VERSION,
     saveId: `save_${Date.now()}`,
-    saveName:
-      config.mode === 'sandbox'
-        ? `Sandbox (${config.seed})`
-        : config.mode === 'challenge'
-        ? challengeState?.def.title || 'Challenge'
-        : `Empire (${config.seed})`,
-    mode: config.mode,
+    saveName: 'Factory Empire',
+    mode: 'campaign',
     difficulty: config.difficulty,
     seed: config.seed,
     mapSize: config.mapSize,
@@ -179,7 +156,6 @@ export function createNewGameState(config: NewGameConfig): GameState {
     currentEra: config.sandboxOptions.unlockAllTech ? MAX_ERA : Math.max(1, startEra),
     missions,
     activeMissionIndex: 0,
-    activeChallenge: challengeState,
     tutorialStep: 0,
     tutorialDismissed: !config.enableTutorial || config.mode !== 'campaign',
     tutorialRewardedSteps: [],
@@ -969,7 +945,7 @@ function updatePopulationAndServices(
   return { retailSales, taxIncome };
 }
 
-function evaluateQuestsAndChallenges(state: GameState): void {
+function evaluateQuests(state: GameState): void {
   const completedBuildings = getLayoutCache(state).completedNonInfra;
   const countBuildings = (defId: string) => {
     let n = 0;
@@ -1013,13 +989,7 @@ function evaluateQuestsAndChallenges(state: GameState): void {
       }
       case 'rail': {
         const trains = Object.values(state.trains);
-        obj.currentQty = state.mode === 'challenge'
-          ? trains.filter((train) => {
-              const station = train.homeStationId && state.buildings[train.homeStationId];
-              return station && train.cyclePhase !== 'no_track' &&
-                findConnectedSalesTunnel(state, station, train.targetTunnelId);
-            }).length
-          : trains.length;
+        obj.currentQty = trains.length;
         break;
       }
       case 'era': {
@@ -1059,21 +1029,6 @@ function evaluateQuestsAndChallenges(state: GameState): void {
     }
   }
 
-  if (state.mode === 'challenge' && state.activeChallenge && !state.activeChallenge.completed && !state.activeChallenge.failed) {
-    const ch = state.activeChallenge;
-    if (ch.def.timeLimitSec > 0 && ch.elapsedSec + 1e-9 >= ch.def.timeLimitSec) {
-      ch.failed = true;
-      pushAlert(state, 'error', `Challenge Time Expired: ${ch.def.title}`);
-      return;
-    }
-    for (const o of ch.def.objectives) updateObj(o);
-    if (ch.def.objectives.every((o) => o.completed)) {
-      ch.completed = true;
-      const timeBonus = ch.def.timeLimitSec > 0 ? Math.max(0, ch.def.timeLimitSec - ch.elapsedSec) * 5 : 500;
-      ch.score = Math.round(1000 + timeBonus + state.economy.money * 0.1);
-      pushAlert(state, 'success', `Challenge Completed: ${ch.def.title} (Score: ${ch.score})`);
-    }
-  }
 }
 
 interface SimRuntimeAcc {
@@ -1173,9 +1128,6 @@ export function stepRealtimeSimulation(state: GameState, realDtSec: number): voi
 function advanceRealtimeMotion(state: GameState, acc: SimRuntimeAcc, totalSimDt: number): void {
   const clampedRealDt = totalSimDt / state.simSpeed;
   state.simTimeSec += totalSimDt;
-  if (state.activeChallenge && !state.activeChallenge.completed && !state.activeChallenge.failed) {
-    state.activeChallenge.elapsedSec += totalSimDt;
-  }
 
   const allBuildings = getLayoutCache(state).all;
   advanceConstructionProgress(state, allBuildings, totalSimDt);
@@ -1220,9 +1172,6 @@ function stepEconomyAndProductionTick(
 
   if (!realtimeMode) {
     state.simTimeSec += dtSec;
-    if (state.activeChallenge && !state.activeChallenge.completed && !state.activeChallenge.failed) {
-      state.activeChallenge.elapsedSec += dtSec;
-    }
   }
 
   const currentTick = Math.floor(state.simTimeSec * 10);
@@ -1241,8 +1190,13 @@ function stepEconomyAndProductionTick(
 
   // 2. Utility Grids (Power & Water) & Pollution Grid (throttled unless layout/levels change)
   let levelSum = 0;
-  for (const b of allBuildings) levelSum += b.level || 1;
-  const utilSig = `${allBuildings.length}:${completedCount}:${levelSum}`;
+  let generation = 0;
+  for (const b of allBuildings) {
+    levelSum += b.level || 1;
+    const fuel = BUILDINGS[b.defId]?.powerFuelItem;
+    if (fuel) generation = (generation * 31 + b.assignedWorkers * 2 + Number(!!(b.inputInventory[fuel] || b.storageInventory[fuel]))) | 0;
+  }
+  const utilSig = `${allBuildings.length}:${completedCount}:${levelSum}:${generation}`;
   if (utilSig !== acc.lastUtilSig || Math.abs(state.simTimeSec - acc.lastUtilTime) >= 1.5) {
     updateUtilityGrids(state);
     acc.lastUtilSig = utilSig;
@@ -1298,28 +1252,27 @@ function stepEconomyAndProductionTick(
         b.idleTicks++;
         continue;
       }
-      let fuelQty = b.inputInventory[fuelItem] || 0;
-      const consumeRate = def.powerFuelRate ?? 0.08;
-      if (fuelQty > 0 && Math.random() < consumeRate * dtSec) {
-        b.inputInventory[fuelItem] = fuelQty - 1;
-        if ((b.inputInventory[fuelItem] || 0) <= 0) delete b.inputInventory[fuelItem];
-        fuelQty = b.inputInventory[fuelItem] || 0;
-      }
-      if (def.waterDemandL > 0 && !b.hasWater) {
+      if (def.waterDemandL > 0 && (!b.hasWater || !state.utilities.waterEfficiency)) {
         b.status = 'no_water';
         b.efficiency = 0;
         b.idleTicks++;
-      } else if (fuelQty <= 0 && (b.storageInventory[fuelItem] || 0) <= 0) {
+        continue;
+      }
+      const bin = b.inputInventory[fuelItem] ? b.inputInventory : b.storageInventory;
+      const rate = (def.powerFuelRate ?? 0.08) * plantEfficiency(b, state.utilities.waterEfficiency);
+      if (bin[fuelItem] && Math.random() < rate * dtSec) {
+        if (--bin[fuelItem]! <= 0) delete bin[fuelItem];
+        consumedItemsTick[fuelItem] = (consumedItemsTick[fuelItem] || 0) + 1;
+      }
+      b.efficiency = plantEfficiency(b, state.utilities.waterEfficiency);
+      if (!bin[fuelItem]) {
         b.status = 'missing_input';
         b.missingItem = fuelItem;
-        b.efficiency = workerRatio * 0.25;
-        b.activeTicks++;
       } else {
         b.status = 'running';
         delete b.missingItem;
-        b.efficiency = workerRatio;
-        b.activeTicks++;
       }
+      b.activeTicks++;
       continue;
     }
 
@@ -1727,8 +1680,8 @@ function stepEconomyAndProductionTick(
     avgTransitSec: Math.round(avgTransit * 10) / 10,
   };
 
-  // 8. Quests & Challenges
-  evaluateQuestsAndChallenges(state);
+  // 8. Quests
+  evaluateQuests(state);
 
   // 9. Real-data Time-Series History (every 5 simulated seconds)
   const lastHist = state.history[state.history.length - 1];

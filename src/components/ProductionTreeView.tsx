@@ -13,9 +13,9 @@ import {
 import { BUILDINGS } from '../data/buildings';
 import { EXPANSION_REGIONS } from '../data/expansions';
 import { ITEMS } from '../data/items';
-import { RECIPES } from '../data/recipes';
+import { RECIPES, machines, recipeEra, offshoreRecipes } from '../data/productionCatalog';
 import { getMachineSpeedMultiplier } from '../engine/placement';
-import { getLayoutCache, getLayoutRevision } from '../engine/stateCache';
+import { getLayoutCache } from '../engine/stateCache';
 import { getBuildingName, getItemName, getRecipeName, getTechName } from '../i18n/gameContent';
 import { useI18n } from '../i18n/translations';
 import { AppLanguage, ExpansionRegionId, GameState, ItemId, RecipeDef } from '../types/game';
@@ -45,6 +45,7 @@ interface TreeEdge {
 }
 
 const FINAL_PRODUCT_ITEMS: ItemId[] = [
+  'quantum_core',
   'quantum_processor',
   'fusion_core',
   'industrial_robot',
@@ -63,14 +64,16 @@ const NODE_H = 104;
 const COL_GAP = 86;
 const ROW_GAP = 26;
 
-function pickPrimaryRecipe(itemId: ItemId): RecipeDef | null {
+function pickPrimaryRecipe(itemId: ItemId, machine: string): RecipeDef | null {
   const candidates = RECIPES.filter((r) => r.outputs.some((o) => o.itemId === itemId));
   if (candidates.length === 0) return null;
+  const preferred = candidates.find(r => r.buildingId === machine);
+  if (preferred) return preferred;
   // Prefer recipe where primary output is first output
   return candidates.find((r) => r.outputs[0]?.itemId === itemId) || candidates[0];
 }
 
-function buildProductionGraph(rootItemId: ItemId): {
+function buildProductionGraph(rootItemId: ItemId, machine: string): {
   nodes: TreeNode[];
   edges: TreeEdge[];
   width: number;
@@ -95,7 +98,7 @@ function buildProductionGraph(rootItemId: ItemId): {
     if (visiting.has(itemId)) return 0;
     visiting.add(itemId);
 
-    const recipe = pickPrimaryRecipe(itemId);
+    const recipe = pickPrimaryRecipe(itemId, machine);
     if (!recipe || recipe.inputs.length === 0) {
       rawNodes.set(itemId, {
         itemId,
@@ -189,7 +192,8 @@ function buildProductionGraph(rootItemId: ItemId): {
   return { nodes, edges, width, height: totalCanvasH, maxStage };
 }
 
-const EXPANSION_MACHINES = Object.values(BUILDINGS).filter((b) => b.isExpansionMachine);
+const PRODUCTION_MACHINES = [...new Set(RECIPES.map(recipe => recipe.buildingId))].map(id => machines[id]);
+const seaProducts = new Set(offshoreRecipes.map(r => r.outputs[0].itemId));
 
 interface ProductionTreeEdgesSvgProps {
   edges: TreeEdge[];
@@ -268,7 +272,7 @@ interface TreeNodeCardProps {
 
 const TreeNodeCard = React.memo<TreeNodeCardProps>(
   ({ node, isSelected, isRoot, stock, lang, rawDepositLabel, inStockLabel, onSelectNode }) => {
-    const bDef = node.recipe ? BUILDINGS[node.recipe.buildingId] : null;
+    const bDef = node.recipe ? machines[node.recipe.buildingId] : null;
     const outObj = node.outputs.find((o) => o.itemId === node.itemId) || node.outputs[0];
     const outQty = outObj?.qty || 1;
     const rateMin = node.recipe
@@ -330,7 +334,7 @@ export const ProductionTreeView: React.FC<ProductionTreeViewProps> = ({ state })
 
   const [rootItemId, setRootItemId] = useState<ItemId>('quantum_processor');
   const [selectedItemId, setSelectedItemId] = useState<ItemId>('quantum_processor');
-  const [regionFilter, setRegionFilter] = useState<'all' | ExpansionRegionId>('all');
+  const [regionFilter, setRegionFilter] = useState<'all' | 'sea' | ExpansionRegionId>('all');
   const [machineFilter, setMachineFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -346,7 +350,7 @@ export const ProductionTreeView: React.FC<ProductionTreeViewProps> = ({ state })
     return Object.values(ITEMS).filter((it) => {
       const hasProducer = RECIPES.some((r) => r.outputs.some((o) => o.itemId === it.id));
       if (!hasProducer) return false;
-      if (regionFilter !== 'all' && it.regionId !== regionFilter) return false;
+      if (regionFilter === 'sea' ? !seaProducts.has(it.id) : regionFilter !== 'all' && it.regionId !== regionFilter) return false;
       if (machineFilter !== 'all') {
         const usedByMachine = RECIPES.some(
           (r) =>
@@ -365,7 +369,7 @@ export const ProductionTreeView: React.FC<ProductionTreeViewProps> = ({ state })
     });
   }, [lang, machineFilter, regionFilter, searchQuery]);
 
-  const graph = useMemo(() => buildProductionGraph(rootItemId), [rootItemId]);
+  const graph = useMemo(() => buildProductionGraph(rootItemId, machineFilter), [rootItemId, machineFilter]);
 
   const nodeMap = useMemo(() => {
     const m = new Map<string, TreeNode>();
@@ -375,7 +379,7 @@ export const ProductionTreeView: React.FC<ProductionTreeViewProps> = ({ state })
 
   const activeNode = nodeMap.get(selectedItemId) || nodeMap.get(rootItemId) || graph.nodes[0];
   const activeRecipe = activeNode?.recipe || null;
-  const activeBuilding = activeRecipe ? BUILDINGS[activeRecipe.buildingId] : null;
+  const activeBuilding = activeRecipe ? machines[activeRecipe.buildingId] : null;
 
   const downstreamUsage = useMemo(() => {
     if (!activeNode) return [];
@@ -393,9 +397,12 @@ export const ProductionTreeView: React.FC<ProductionTreeViewProps> = ({ state })
     setPan({ x: 16, y: 12 });
   };
 
-  const layoutRev = getLayoutRevision(state);
-  const activeBuiltCount = useMemo(() => {
+  const activeBuiltCount = (() => {
     if (!activeRecipe) return 0;
+    if (activeRecipe.id.startsWith('sea/')) {
+      return state.maritime?.buildings.filter(b => b.kind === activeRecipe.buildingId &&
+        b.output === activeRecipe.outputs[0].itemId).length ?? 0;
+    }
     const completed = getLayoutCache(state).completedNonInfra;
     let count = 0;
     for (const b of completed) {
@@ -404,8 +411,7 @@ export const ProductionTreeView: React.FC<ProductionTreeViewProps> = ({ state })
       }
     }
     return count;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeRecipe, layoutRev]);
+  })();
 
   const prodRate = state.itemProdRates?.[activeNode?.itemId || rootItemId] || 0;
   const consRate = state.itemConsRates?.[activeNode?.itemId || rootItemId] || 0;
@@ -455,15 +461,18 @@ export const ProductionTreeView: React.FC<ProductionTreeViewProps> = ({ state })
             <select
               value={regionFilter}
               onChange={(e) => {
-                const val = e.target.value as 'all' | ExpansionRegionId;
+                const val = e.target.value as 'all' | 'sea' | ExpansionRegionId;
                 setRegionFilter(val);
                 if (val !== 'all') {
-                  selectRoot(REGION_ROOT_ITEMS[val]);
+                  setMachineFilter('all');
+                  setSearchQuery('');
+                  selectRoot(val === 'sea' ? 'quantum_core' : REGION_ROOT_ITEMS[val]);
                 }
               }}
               className="bg-base border border-line rounded-lg px-2 py-1 text-xs text-ice focus:outline-none focus:border-signal"
             >
               <option value="all">{t('treeAllRegions')}</option>
+              <option value="sea">{sv ? 'Sjöfart och Tropica' : 'Maritime industry and Tropica'}</option>
               {EXPANSION_REGIONS.map((reg) => (
                 <option key={reg.id} value={reg.id}>
                   {sv ? reg.nameSv : reg.name}
@@ -473,11 +482,20 @@ export const ProductionTreeView: React.FC<ProductionTreeViewProps> = ({ state })
 
             <select
               value={machineFilter}
-              onChange={(e) => setMachineFilter(e.target.value)}
+              onChange={(e) => {
+                const id = e.target.value;
+                setMachineFilter(id);
+                const recipe = RECIPES.find(r => r.buildingId === id);
+                if (recipe) {
+                  setRegionFilter('all');
+                  setSearchQuery('');
+                  selectRoot(recipe.outputs[0].itemId);
+                }
+              }}
               className="bg-base border border-line rounded-lg px-2 py-1 text-xs text-ice focus:outline-none focus:border-signal"
             >
               <option value="all">{t('treeAllMachines')}</option>
-              {EXPANSION_MACHINES.map((m) => (
+              {PRODUCTION_MACHINES.map((m) => (
                 <option key={m.id} value={m.id}>
                   {getBuildingName(m.id, lang)}
                 </option>
@@ -489,6 +507,8 @@ export const ProductionTreeView: React.FC<ProductionTreeViewProps> = ({ state })
               onChange={(e) => selectRoot(e.target.value as ItemId)}
               className="bg-base border border-line rounded-lg px-2 py-1 text-xs text-signal max-w-[200px] focus:outline-none focus:border-signal"
             >
+              {!selectableItems.some(item => item.id === rootItemId) &&
+                <option hidden value={rootItemId}>{sv ? 'Välj produkt' : 'Select product'}</option>}
               {selectableItems.map((it) => (
                 <option key={it.id} value={it.id}>
                   {getItemName(it.id, lang)}
@@ -688,12 +708,12 @@ export const ProductionTreeView: React.FC<ProductionTreeViewProps> = ({ state })
                         {t('power')}:{' '}
                         <span className="text-signal">{activeBuilding.powerDemandMW} MW</span>
                       </span>
-                      <span>
+                      {BUILDINGS[activeBuilding.id] && <span>
                         Lv5:{' '}
                         <span className="text-success">
-                          {getMachineSpeedMultiplier(activeBuilding, 5)}×
+                          {getMachineSpeedMultiplier(BUILDINGS[activeBuilding.id], 5)}×
                         </span>
-                      </span>
+                      </span>}
                     </div>
                     {reqTech && (
                       <div
@@ -710,7 +730,7 @@ export const ProductionTreeView: React.FC<ProductionTreeViewProps> = ({ state })
                             <Lock className="w-3 h-3 shrink-0" />
                           )}
                           <span className="truncate">
-                            {t('eraPrefix')} 0{activeBuilding.eraRequired} · {getTechName(reqTech, lang)}
+                            {t('eraPrefix')} {String(recipeEra(activeRecipe)).padStart(2, '0')} · {getTechName(reqTech, lang)}
                           </span>
                         </span>
                         <span className="font-mono-num text-[10px] shrink-0">

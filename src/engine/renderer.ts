@@ -5115,7 +5115,7 @@ function buildingAnchors(state: GameState, rotation: Direction) {
 
 export function drawOverviewBuildings(
   ctx: CanvasRenderingContext2D, state: GameState, camera: CameraState,
-  width: number, height: number, quality: GraphicsQuality
+  width: number, height: number, quality: GraphicsQuality, settings: {showShadows?: boolean; showBuildingDetails?: boolean} = {}
 ) {
   const { zoom, rotation } = camera;
   const { rx, ry } = rotateGrid(camera.x, camera.y, state.width, state.height, rotation);
@@ -5124,8 +5124,8 @@ export function drawOverviewBuildings(
   const margin = 200 * zoom;
   const previous = getRenderEffectsConfig();
   setRenderEffectsConfig({
-    ...previous, quality, reducedMotion: true, showShadows: detail[quality].shadow > 0,
-    showBuildingDetails: quality !== 'ultra_low' && quality !== 'performance',
+    ...previous, quality, reducedMotion: true, showShadows: settings.showShadows ?? detail[quality].shadow > 0,
+    showBuildingDetails: settings.showBuildingDetails ?? (quality !== 'ultra_low' && quality !== 'performance'),
     showAnimatedMachinery: false, showAmbientAnimations: false, showParticlesAndSmoke: false,
     showCouriers: false,
   });

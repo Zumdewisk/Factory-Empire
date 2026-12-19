@@ -81,7 +81,7 @@ export function hitsCone(x: number, y: number, scale: number) {
   return hit;
 }
 
-export function drawCone(c: CanvasRenderingContext2D, x: number, y: number, scale: number, time: number) {
+export function drawCone(c: CanvasRenderingContext2D, x: number, y: number, scale: number, time: number, particles = 16) {
   c.save();
   c.translate(x, y);
   c.scale(scale, scale);
@@ -97,7 +97,7 @@ export function drawCone(c: CanvasRenderingContext2D, x: number, y: number, scal
   glow.addColorStop(1, 'rgba(255,54,0,0)');
   c.fillStyle = glow;
   c.fillRect(-165,-565,330,330);
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < particles; i++) {
     const t = (time * .45 + noise(i, 19)) % 1;
     c.globalAlpha = 1 - t;
     c.fillStyle = '#ffac28';

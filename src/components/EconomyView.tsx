@@ -406,7 +406,7 @@ export const EconomyView: React.FC<EconomyViewProps> = ({
                       reserveQty={m.reserveQty}
                       autoSell={m.autoSell}
                       stock={stock}
-                      locations={state.maritime && stock?((b)=>'Home '+b.home+' · Tropica '+b.island+' · Sea '+b.transit)(breakdown(state,item.id)):undefined}
+                      locations={state.maritime && stock?((b)=>(lang === 'sv' ? 'Huvudön ' : 'Home ')+b.home+' · Tropica '+b.island+(lang === 'sv' ? ' · Under transport ' : ' · In transit ')+b.transit)(breakdown(state,item.id)):undefined}
                       sellableStock={sellableStock}
                       onSellItem={onSellItem}
                       onToggleAutoSell={onToggleAutoSell}

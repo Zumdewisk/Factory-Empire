@@ -9,6 +9,7 @@ import {
 import { migrateGameState } from '../src/engine/landExpansion';
 import {
   sea,
+  refuel, servesPort, PORT_RADIUS,
   cancelJob,
   requestMaterials,
   recover,
@@ -33,7 +34,7 @@ import { MAX_ERA, TECH_MAP } from '../src/data/technologies';
 
 function setup() {
   const s = createNewGameState({
-    mode: 'sandbox',
+    mode: 'campaign',
     mapSize: 'small',
     seed: 'island',
     difficulty: 'balanced',
@@ -348,4 +349,53 @@ test('legacy saves keep worked ore and move the cone clear of existing infrastru
   assert.equal(site.left,49950);
   assert.ok(ocean(loaded).volcano);
   assert.deepEqual(ocean(structuredClone(loaded)).volcano,ocean(loaded).volcano);
+});
+
+test('food, water and diesel are limited by supplies and counted in consumption', () => {
+  const {s,m,map} = connected();
+  m.routes[0].paused = true;
+  const y = map.center;
+  for (const [i,kind] of ["Workers' House",'Small Diesel Generator','Food Distribution Center','Water Supply Station'].entries())
+    assert.equal(build(s,map.x+i+1,y,kind),'');
+  const consumed = {};
+  const fuel = m.island.marine_fuel!;
+  const bread = m.island.bread!;
+  for (let i=0;i<90;i++) tickSea(s,1,{},consumed);
+  assert.deepEqual(consumed,{marine_fuel:fuel-m.island.marine_fuel!,bread:bread-m.island.bread!});
+  assert.equal(m.waterCapacity,100);
+  m.island.bread = m.food = 0;
+  tickSea(s,1);
+  const hungry = m.happiness;
+  m.buildings.find(b => b.kind === 'Food Distribution Center')!.paused = true;
+  tickSea(s,1);
+  assert.equal(m.happiness,hungry);
+  m.buildings.find(b => b.kind === 'Small Diesel Generator')!.paused = true;
+  tickSea(s,1);
+  assert.equal(m.waterCapacity,0);
+});
+
+test('port upgrades only affect nearby harbors on the same island', () => {
+  const {s,m,home,v} = setup();
+  const depot = {...home,id:'depot',kind:'Harbor Fuel Depot',x:home.x+PORT_RADIUS+1};
+  m.buildings.push(depot);
+  assert.equal(refuel(s,v),'');
+  assert.equal(v.tank,stats(v).fuel*2);
+  depot.x--;
+  assert.equal(refuel(s,v),'');
+  assert.equal(v.tank,stats(v).fuel*4);
+  depot.tropical = true;
+  assert.ok(!servesPort(depot,home));
+  depot.tropical = false;
+  depot.paused = true;
+  assert.ok(!servesPort(depot,home));
+});
+
+test('ship fuel is counted once per leg, not again when refueling', () => {
+  const {s,v} = connected();
+  const consumed = {};
+  for (let i=0;i<20;i++) tickSea(s,1,{},consumed);
+  assert.equal(v.phase,'sailing');
+  assert.deepEqual(consumed,{marine_fuel:stats(v).fuel});
+  for (let i=0;i<90;i++) tickSea(s,1,{},consumed);
+  assert.deepEqual(consumed,{marine_fuel:2*stats(v).fuel});
 });

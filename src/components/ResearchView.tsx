@@ -1,3 +1,4 @@
+import { seaText } from '../i18n/seaText';
 import {gate} from '../engine/maritime';
 import {sites} from '../data/maritime';
 import {Anchor,Ship,Layers,Gem} from 'lucide-react';
@@ -175,8 +176,8 @@ export const ResearchView: React.FC<ResearchViewProps> = ({ state, onSelectTech 
               </h2>
               <p className="text-xs text-mist mt-1.5 leading-relaxed">
                 {getTechDesc(inspected.id, lang)}
-                {!unlockedSet.has(inspected.id) && <strong className="block text-signal">{gate(state,inspected.id)}</strong>}
-                {inspected.era>=9 && <span className="block mt-2">{Object.keys(sites).filter(k=>sites[k].tech===inspected.id).join(' · ')}</span>}
+                {!unlockedSet.has(inspected.id) && <strong className="block text-signal">{seaText(gate(state,inspected.id), lang)}</strong>}
+                {inspected.era>=9 && <span className="block mt-2">{Object.keys(sites).filter(k=>sites[k].tech===inspected.id).map(k => getBuildingName(k,lang)).join(' · ')}</span>}
               </p>
             </div>
 

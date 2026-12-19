@@ -1,12 +1,14 @@
+import { BUILDING_LIST } from './buildings';
 import { TechDef } from '../types/game';
 
 const oceanEras:Record<number,string> = {
   9:'Transoceanic Industry',10:'Autonomous Freight Fleets',11:'Oceanic Superalloys',12:'Volcanic Quantum Energy'
 };
-function oceanTech(id:string,name:string,era:number,costRP:number,previous:string,description:string):TechDef {
- return {id,name,era,costRP,eraName:oceanEras[era],prerequisites:[previous],description,unlocksBuildings:[],unlocksRecipes:id==='maritime'?['marine_fuel']:[]}
+type Research = Omit<TechDef, 'unlocksBuildings'>;
+function oceanTech(id:string,name:string,era:number,costRP:number,previous:string,description:string):Research {
+ return {id,name,era,costRP,eraName:oceanEras[era],prerequisites:[previous],description,unlocksRecipes:id==='maritime'?['marine_fuel']:[]}
 }
-export const TECHNOLOGIES: TechDef[] = [
+const research: Research[] = [
   // ERA 1: PRIMITIVE INDUSTRY
   {
     id: 'woodworking',
@@ -16,7 +18,6 @@ export const TECHNOLOGIES: TechDef[] = [
     costRP: 20,
     prerequisites: [],
     description: 'Unlocks Woodcutter Camps for faster timber harvesting.',
-    unlocksBuildings: ['woodcutter'],
     unlocksRecipes: ['extract_logs_cutter'],
   },
   {
@@ -27,7 +28,6 @@ export const TECHNOLOGIES: TechDef[] = [
     costRP: 25,
     prerequisites: [],
     description: 'Unlocks Stone Cutters, Sand Extractors, and Clay Pits.',
-    unlocksBuildings: ['stone_cutter', 'sand_extractor', 'clay_extractor'],
     unlocksRecipes: ['cut_stone_blocks', 'extract_sand', 'extract_clay'],
   },
   {
@@ -38,7 +38,6 @@ export const TECHNOLOGIES: TechDef[] = [
     costRP: 30,
     prerequisites: [],
     description: 'Unlocks Fruit Orchards, Livestock, Dairy, Butcher, and Water Towers.',
-    unlocksBuildings: ['fruit_orchard', 'livestock_farm', 'dairy_farm', 'butcher', 'water_tower'],
     unlocksRecipes: ['farm_fruit', 'farm_livestock', 'farm_dairy', 'butcher_meat', 'farm_cotton_wheat'],
   },
   {
@@ -49,7 +48,6 @@ export const TECHNOLOGIES: TechDef[] = [
     costRP: 25,
     prerequisites: ['woodworking'],
     description: 'Unlocks Grain Silos for specialized agricultural warehousing.',
-    unlocksBuildings: ['grain_silo'],
     unlocksRecipes: [],
   },
 
@@ -62,7 +60,6 @@ export const TECHNOLOGIES: TechDef[] = [
     costRP: 45,
     prerequisites: ['stone_processing'],
     description: 'Unlocks Blast Furnaces and Copper Mines for metal ingots.',
-    unlocksBuildings: ['furnace', 'copper_mine'],
     unlocksRecipes: ['furnace_iron', 'furnace_copper', 'extract_copper'],
   },
   {
@@ -73,7 +70,6 @@ export const TECHNOLOGIES: TechDef[] = [
     costRP: 55,
     prerequisites: ['iron_processing', 'woodworking'],
     description: 'Unlocks Tool Workshops, Furniture, Textiles, Clothing, and Showrooms.',
-    unlocksBuildings: ['tool_workshop', 'furniture_factory', 'textile_mill', 'clothing_factory', 'furniture_store', 'clothing_store'],
     unlocksRecipes: ['craft_tools', 'craft_furniture', 'weave_fabric', 'tailor_clothing'],
   },
   {
@@ -84,7 +80,6 @@ export const TECHNOLOGIES: TechDef[] = [
     costRP: 60,
     prerequisites: ['stone_processing'],
     description: 'Unlocks Brickworks, Glassworks, Townhouses, Windows, and Fire Stations.',
-    unlocksBuildings: ['brickworks', 'glass_factory', 'construction_materials_factory', 'medium_house', 'fire_station'],
     unlocksRecipes: ['kiln_bricks', 'make_glass', 'make_windows'],
   },
   {
@@ -94,8 +89,7 @@ export const TECHNOLOGIES: TechDef[] = [
     eraName: 'Early Industry',
     costRP: 70,
     prerequisites: ['basic_tools'],
-    description: 'Unlocks Sorter Filters, Large Warehouses, and Grocery Stores.',
-    unlocksBuildings: ['filter_belt', 'large_warehouse', 'grocery_store'],
+    description: 'Unlocks Sorter Filters, Large Warehouses, Distribution Centers, and Grocery Stores.',
     unlocksRecipes: [],
   },
   {
@@ -106,7 +100,6 @@ export const TECHNOLOGIES: TechDef[] = [
     costRP: 85,
     prerequisites: ['iron_processing', 'basic_tools'],
     description: 'Unlocks Machinery Factories, Worker Barracks, and Town Administration.',
-    unlocksBuildings: ['machinery_factory', 'worker_housing', 'administration_building'],
     unlocksRecipes: ['build_machinery'],
   },
 
@@ -118,8 +111,7 @@ export const TECHNOLOGIES: TechDef[] = [
     eraName: 'Industrial Revolution',
     costRP: 110,
     prerequisites: ['basic_machinery'],
-    description: 'Unlocks Coal Power Plants, Power Lines, Industrial Smelters, and Maintenance Workshops.',
-    unlocksBuildings: ['coal_power_plant', 'power_line', 'iron_smelter', 'maintenance_facility'],
+    description: 'Unlocks Coal Power Plants, Industrial Smelters, and Maintenance Workshops.',
     unlocksRecipes: ['smelter_iron_bulk', 'smelter_copper_bulk'],
   },
   {
@@ -130,7 +122,6 @@ export const TECHNOLOGIES: TechDef[] = [
     costRP: 130,
     prerequisites: ['steam_power'],
     description: 'Unlocks Steel Furnaces for producing structural steel beams.',
-    unlocksBuildings: ['steel_furnace'],
     unlocksRecipes: ['forge_steel'],
   },
   {
@@ -141,7 +132,6 @@ export const TECHNOLOGIES: TechDef[] = [
     costRP: 140,
     prerequisites: ['steel_production'],
     description: 'Unlocks Railway Tracks, Bridges, Train Stations, Sales Tunnels, and Freight Trains.',
-    unlocksBuildings: ['railway', 'bridge_rail', 'train_station', 'sales_tunnel'],
     unlocksRecipes: [],
   },
   {
@@ -151,8 +141,7 @@ export const TECHNOLOGIES: TechDef[] = [
     eraName: 'Industrial Revolution',
     costRP: 120,
     prerequisites: ['brick_production', 'steam_power'],
-    description: 'Unlocks Manor Residences, Distribution Centers, and City Hospitals.',
-    unlocksBuildings: ['large_house', 'distribution_center', 'hospital'],
+    description: 'Unlocks Manor Residences and City Hospitals.',
     unlocksRecipes: [],
   },
   {
@@ -163,7 +152,6 @@ export const TECHNOLOGIES: TechDef[] = [
     costRP: 125,
     prerequisites: ['basic_agriculture', 'basic_machinery'],
     description: 'Unlocks Glass Greenhouses and Automated Mega-Farms.',
-    unlocksBuildings: ['greenhouse', 'large_automated_farm'],
     unlocksRecipes: ['greenhouse_veg', 'greenhouse_fruit', 'auto_farm_wheat', 'auto_farm_cotton'],
   },
 
@@ -176,7 +164,6 @@ export const TECHNOLOGIES: TechDef[] = [
     costRP: 180,
     prerequisites: ['steam_power'],
     description: 'Unlocks Substations, Wind Turbines, Hydro Dams, Apartments, Cold Storage, and Water Treatment.',
-    unlocksBuildings: ['electrical_substation', 'wind_turbine', 'hydroelectric_plant', 'apartment_building', 'refrigerated_storage', 'water_treatment'],
     unlocksRecipes: [],
   },
   {
@@ -187,7 +174,6 @@ export const TECHNOLOGIES: TechDef[] = [
     costRP: 190,
     prerequisites: ['electricity', 'mechanized_agriculture'],
     description: 'Unlocks Food Processing Plants for cheese and canned rations.',
-    unlocksBuildings: ['food_processing_facility'],
     unlocksRecipes: ['process_cheese', 'process_rations'],
     efficiencyBonus: 0.08,
   },
@@ -199,7 +185,6 @@ export const TECHNOLOGIES: TechDef[] = [
     costRP: 230,
     prerequisites: ['electricity', 'steel_production'],
     description: 'Unlocks Electronics Factories and Grand Emporium retail centers.',
-    unlocksBuildings: ['electronics_factory', 'shopping_center'],
     unlocksRecipes: ['make_circuit_boards', 'make_electronics'],
   },
 
@@ -212,7 +197,6 @@ export const TECHNOLOGIES: TechDef[] = [
     costRP: 280,
     prerequisites: ['electronics'],
     description: 'Unlocks Oil Derricks, Oil Refineries, Liquid Tanks, and Turbine Power Stations.',
-    unlocksBuildings: ['oil_pump', 'oil_refinery', 'liquid_storage_tank', 'advanced_power_plant'],
     unlocksRecipes: ['extract_oil', 'refine_fuel', 'refine_plastic'],
   },
   {
@@ -223,7 +207,6 @@ export const TECHNOLOGIES: TechDef[] = [
     costRP: 310,
     prerequisites: ['oil_processing'],
     description: 'Unlocks Chemical Plants for industrial chemical synthesis.',
-    unlocksBuildings: ['chemical_plant'],
     unlocksRecipes: ['synth_chemicals'],
   },
   {
@@ -234,7 +217,6 @@ export const TECHNOLOGIES: TechDef[] = [
     costRP: 340,
     prerequisites: ['oil_processing'],
     description: 'Unlocks Vehicle Assembly Plants.',
-    unlocksBuildings: ['vehicle_factory'],
     unlocksRecipes: ['assemble_vehicles'],
   },
   {
@@ -245,7 +227,6 @@ export const TECHNOLOGIES: TechDef[] = [
     costRP: 300,
     prerequisites: ['improved_transportation', 'electronics'],
     description: 'Unlocks Industrial Depots with 900-item capacity.',
-    unlocksBuildings: ['industrial_storage'],
     unlocksRecipes: [],
     efficiencyBonus: 0.1,
   },
@@ -257,7 +238,6 @@ export const TECHNOLOGIES: TechDef[] = [
     costRP: 320,
     prerequisites: ['oil_processing'],
     description: 'Unlocks Solar Arrays and prefabricated Construction Kits.',
-    unlocksBuildings: ['solar_panel'],
     unlocksRecipes: ['make_construction_kits'],
   },
 
@@ -270,7 +250,6 @@ export const TECHNOLOGIES: TechDef[] = [
     costRP: 420,
     prerequisites: ['advanced_chemistry', 'vehicles'],
     description: 'Unlocks High-Tech Robotics Fabs and +15% global factory speed.',
-    unlocksBuildings: ['advanced_component_factory'],
     unlocksRecipes: ['make_robotics'],
     efficiencyBonus: 0.15,
   },
@@ -282,7 +261,6 @@ export const TECHNOLOGIES: TechDef[] = [
     costRP: 440,
     prerequisites: ['robotics'],
     description: 'Unlocks Deep Core Extractors for rare minerals.',
-    unlocksBuildings: ['advanced_mineral_extractor'],
     unlocksRecipes: ['extract_rare'],
   },
   {
@@ -293,7 +271,6 @@ export const TECHNOLOGIES: TechDef[] = [
     costRP: 500,
     prerequisites: ['robotics', 'advanced_materials'],
     description: 'Unlocks Autonomous Core fabrication for smart logistics.',
-    unlocksBuildings: [],
     unlocksRecipes: ['make_ai_cores'],
     efficiencyBonus: 0.15,
   },
@@ -305,7 +282,6 @@ export const TECHNOLOGIES: TechDef[] = [
     costRP: 480,
     prerequisites: ['automated_warehouses', 'robotics'],
     description: 'Unlocks high-density Arcology Residential Complexes.',
-    unlocksBuildings: ['advanced_residential_complex'],
     unlocksRecipes: [],
   },
 
@@ -318,7 +294,6 @@ export const TECHNOLOGIES: TechDef[] = [
     costRP: 620,
     prerequisites: ['artificial_intelligence'],
     description: 'Unlocks superalloy composites required for fusion containment.',
-    unlocksBuildings: [],
     unlocksRecipes: ['make_quantum_alloys'],
   },
   {
@@ -329,7 +304,6 @@ export const TECHNOLOGIES: TechDef[] = [
     costRP: 780,
     prerequisites: ['experimental_materials', 'autonomous_logistics'],
     description: 'Unlocks 600 MW Fusion Reactors powering an automated industrial civilization.',
-    unlocksBuildings: ['fusion_reactor'],
     unlocksRecipes: [],
     efficiencyBonus: 0.25,
   },
@@ -344,7 +318,6 @@ export const TECHNOLOGIES: TechDef[] = [
     prerequisites: ['fusion_energy'],
     description:
       'Unlocks Territorial Land Expansion plots, the Mineral Registry, and Advanced Ore Extractors for all 12 regional deposits.',
-    unlocksBuildings: ['advanced_ore_extractor'],
     unlocksRecipes: [
       'extract_copperite',
       'extract_ferronite',
@@ -369,7 +342,6 @@ export const TECHNOLOGIES: TechDef[] = [
     prerequisites: ['frontier_extraction'],
     description:
       'Unlocks Industrial Crushers and Centrifugal Ore Separators to enrich regional ores into concentrates.',
-    unlocksBuildings: ['industrial_crusher', 'ore_separator'],
     unlocksRecipes: [
       'crush_copperite',
       'crush_ferronite',
@@ -406,7 +378,6 @@ export const TECHNOLOGIES: TechDef[] = [
     prerequisites: ['mineral_beneficiation'],
     description:
       'Unlocks Advanced Smelters and Chemical Refineries for pure frontier metals, sulfur compounds, and electrolytes.',
-    unlocksBuildings: ['advanced_smelter', 'chemical_refinery'],
     unlocksRecipes: [
       'smelt_copperite',
       'smelt_ferronite',
@@ -428,7 +399,6 @@ export const TECHNOLOGIES: TechDef[] = [
     prerequisites: ['exotic_metallurgy'],
     description:
       'Unlocks Crystal Processors and Alloy Foundries for refined resonance crystals and reinforced superalloys.',
-    unlocksBuildings: ['crystal_processor', 'alloy_foundry'],
     unlocksRecipes: [
       'process_crystallis',
       'process_azurite',
@@ -448,7 +418,6 @@ export const TECHNOLOGIES: TechDef[] = [
     prerequisites: ['crystalline_alloys'],
     description:
       'Unlocks Electronic Fabricators and Energy Cell Manufacturers for quantum boards and high-capacity cells.',
-    unlocksBuildings: ['electronic_fabricator', 'energy_cell_manufacturer'],
     unlocksRecipes: [
       'fab_advanced_circuit',
       'fab_quantum_circuit',
@@ -466,7 +435,6 @@ export const TECHNOLOGIES: TechDef[] = [
     prerequisites: ['quantum_energetics'],
     description:
       'Unlocks Quantum Assembly Plants and Robotics Assembly Plants (+15% global factory speed).',
-    unlocksBuildings: ['quantum_assembly_plant', 'robotics_assembly_plant'],
     unlocksRecipes: ['assemble_quantum_processor', 'assemble_industrial_robot'],
     efficiencyBonus: 0.15,
   },
@@ -479,7 +447,6 @@ export const TECHNOLOGIES: TechDef[] = [
     prerequisites: ['quantum_robotics'],
     description:
       'Unlocks Fusion Core Factories and Advanced Reactor Factories for apex mega-reactor construction (+20% factory speed).',
-    unlocksBuildings: ['fusion_core_factory', 'advanced_reactor_factory'],
     unlocksRecipes: ['assemble_fusion_core', 'assemble_advanced_reactor'],
     efficiencyBonus: 0.2,
   },
@@ -493,6 +460,12 @@ export const TECHNOLOGIES: TechDef[] = [
   oceanTech('volcanic','Volcanic Crystal Engineering',12,11000,'containers','Mine volcanic deposits and refine crystals.'),
   oceanTech('propulsion','Quantum Propulsion',12,12500,'volcanic','Assemble energy cells and quantum cores for fleet upgrades.'),
 ];
+
+// Placement and the build menu both read techRequired from the same definitions.
+export const TECHNOLOGIES: TechDef[] = research.map(tech => ({
+  ...tech,
+  unlocksBuildings: BUILDING_LIST.filter(b => b.techRequired === tech.id).map(b => b.id),
+}));
 
 export const MAX_ERA = Math.max(...TECHNOLOGIES.map((tech) => tech.era));
 

@@ -5,7 +5,6 @@ import {
   ArrowLeft,
   Cloud,
   CloudOff,
-  Compass,
   Download,
   FolderOpen,
   HardDrive,
@@ -14,19 +13,16 @@ import {
   PlusCircle,
   Settings,
   ShieldAlert,
-  Sparkles,
   Trash2,
-  Trophy,
   Upload,
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import { useSaveSlots } from '../hooks/useSaveSlots';
 import { useAuth } from '../contexts/AuthContext';
-import { CHALLENGES } from '../data/campaigns';
 import { CURRENT_GAME_VERSION, LATEST_RELEASE } from '../data/releaseNotes';
 import { deleteCloudSaveMeta } from '../firebase';
 import { usePWAInstall } from '../hooks/usePWAInstall';
-import { getChallengeMeta, getEraName } from '../i18n/gameContent';
+import { getEraName } from '../i18n/gameContent';
 import { useI18n } from '../i18n/translations';
 import {
   deleteSaveSlot,
@@ -43,7 +39,6 @@ import {
   MapSize,
   NewGameConfig,
   ResourceAbundance,
-  SandboxOptions,
 } from '../types/game';
 
 interface MainMenuProps {
@@ -56,7 +51,6 @@ interface MainMenuProps {
 }
 
 type MenuView = 'hub' | 'new' | 'load';
-type NewGameModeTab = 'campaign' | 'sandbox' | 'challenges';
 
 const WORLD_SEED = 'IRONVALLEY';
 
@@ -97,7 +91,6 @@ export const MainMenu: React.FC<MainMenuProps> = ({
     usePWAInstall();
 
   const [view, setView] = useState<MenuView>('hub');
-  const [newTab, setNewTab] = useState<NewGameModeTab>('campaign');
   const { slots: saves, refresh: refreshSaves, unavailable } = useSaveSlots(user);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
@@ -114,12 +107,6 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   const [initialSpeed, setInitialSpeed] = useState<number>(1);
   const [startingEra, setStartingEra] = useState<number>(1);
   const [enableTutorial, setEnableTutorial] = useState<boolean>(true);
-  const [sandboxOptions, setSandboxOptions] = useState<SandboxOptions>({
-    unlimitedMoney: false,
-    instantBuild: false,
-    unlockAllTech: true,
-    unlimitedStorage: false,
-  });
 
   const handleCloseReleaseNotes = useCallback(() => {
     setLastSeenGameVersion(CURRENT_GAME_VERSION);
@@ -189,42 +176,6 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         unlimitedStorage: false,
       },
       enableTutorial,
-    });
-  };
-
-  const launchSandbox = () => {
-    onStartNewGame({
-      mode: 'sandbox',
-      mapSize,
-      seed: WORLD_SEED,
-      difficulty,
-      startingMoney: sandboxOptions.unlimitedMoney ? 999999 : startingMoney,
-      abundance,
-      initialSpeed,
-      startingEra,
-      sandboxOptions,
-      enableTutorial: false,
-    });
-  };
-
-  const launchChallenge = (challengeId: string, chMapSize: MapSize, chMoney: number) => {
-    onStartNewGame({
-      mode: 'challenge',
-      challengeId,
-      mapSize: chMapSize,
-      seed: WORLD_SEED,
-      difficulty: 'balanced',
-      startingMoney: chMoney,
-      abundance: 'standard',
-      initialSpeed: 1,
-      startingEra: 1,
-      sandboxOptions: {
-        unlimitedMoney: false,
-        instantBuild: false,
-        unlockAllTech: false,
-        unlimitedStorage: false,
-      },
-      enableTutorial: false,
     });
   };
 
@@ -378,35 +329,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                     {t('back')}
                   </button>
 
-                  <div className="flex flex-wrap items-center border-2 border-base bg-deck">
-                    {(
-                      [
-                        { id: 'campaign', label: t('campaign'), icon: Compass },
-                        { id: 'sandbox', label: t('sandbox'), icon: Sparkles },
-                        { id: 'challenges', label: t('challenges'), icon: Trophy },
-                      ] as const
-                    ).map((item) => {
-                      const Icon = item.icon;
-                      const active = newTab === item.id;
-                      return (
-                        <button
-                          key={item.id}
-                          onClick={() => setNewTab(item.id)}
-                          className={`flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-stencil font-bold uppercase tracking-wider transition-colors cursor-pointer ${
-                            active
-                              ? 'bg-signal text-ink'
-                              : 'text-mist hover:text-signal'
-                          }`}
-                        >
-                          <Icon className="w-3.5 h-3.5" />
-                          {item.label}
-                        </button>
-                      );
-                    })}
-                  </div>
                 </div>
 
-                {(newTab === 'campaign' || newTab === 'sandbox') && (
                   <div className="bg-base/90 border-2 border-raised p-5 space-y-4">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div className="md:col-span-2">
@@ -524,7 +448,6 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                       </div>
                     </div>
 
-                    {newTab === 'campaign' ? (
                       <label className="flex items-center gap-2 text-xs text-ice cursor-pointer">
                         <input
                           type="checkbox"
@@ -534,88 +457,14 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                         />
                         {t('includeTutorial')}
                       </label>
-                    ) : (
-                      <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-raised">
-                        {(
-                          [
-                            { key: 'unlimitedMoney', label: t('unlimitedMoney') },
-                            { key: 'instantBuild', label: t('instantBuild') },
-                            { key: 'unlockAllTech', label: t('unlockAllTech') },
-                            { key: 'unlimitedStorage', label: t('unlimitedStorage') },
-                          ] as const
-                        ).map((opt) => (
-                          <label
-                            key={opt.key}
-                            className="flex items-center gap-2 text-xs text-ice cursor-pointer"
-                          >
-                            <input
-                              type="checkbox"
-                              checked={sandboxOptions[opt.key]}
-                              onChange={(e) =>
-                                setSandboxOptions((prev) => ({
-                                  ...prev,
-                                  [opt.key]: e.target.checked,
-                                }))
-                              }
-                              className="accent-signal w-4 h-4"
-                            />
-                            {opt.label}
-                          </label>
-                        ))}
-                      </div>
-                    )}
 
                     <div className="max-w-xs pt-1">
                       <MenuAction
-                        label={newTab === 'campaign' ? t('startCampaign') : t('launchSandbox')}
-                        onClick={newTab === 'campaign' ? launchCampaign : launchSandbox}
+                        label={t('startCampaign')}
+                        onClick={launchCampaign}
                       />
                     </div>
                   </div>
-                )}
-
-                {newTab === 'challenges' && (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 max-h-[380px] overflow-y-auto pr-1">
-                    {CHALLENGES.map((ch) => {
-                      const chMeta = getChallengeMeta(ch, lang);
-                      return (
-                      <div
-                        key={ch.id}
-                        className="bg-base/90 border-2 border-raised p-4 flex flex-col justify-between gap-3"
-                      >
-                        <div>
-                          <div className="flex items-center justify-between text-[11px] font-mono-num text-signal mb-1">
-                            <span>{chMeta.difficulty}</span>
-                            <span>
-                              {ch.mapSize.toUpperCase()} ·{' '}
-                              {ch.timeLimitSec > 0
-                                ? `${Math.round(ch.timeLimitSec / 60)}m`
-                                : t('untimed')}
-                            </span>
-                          </div>
-                          <h3 className="font-stencil font-bold text-base text-ice">
-                            {chMeta.title}
-                          </h3>
-                          <p className="text-xs text-mist mt-1">{chMeta.description}</p>
-                        </div>
-                        <div className="flex items-center justify-between pt-2 border-t border-line/60">
-                          <span className="text-xs font-mono-num text-mist">
-                            ${ch.startingMoney.toLocaleString()}
-                          </span>
-                          <button
-                            onClick={() =>
-                              launchChallenge(ch.id, ch.mapSize, ch.startingMoney)
-                            }
-                            className="px-3.5 py-1.5 bg-signal hover:bg-sun text-ink font-stencil font-bold text-xs uppercase cursor-pointer"
-                          >
-                            {t('start')}
-                          </button>
-                        </div>
-                      </div>
-                      );
-                    })}
-                  </div>
-                )}
               </div>
             )}
 
@@ -676,7 +525,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                             )}
                           </div>
                           <div className="text-[11px] text-mist font-mono-num mt-0.5">
-                            {s.mode} · Seed {s.seed} · {t('eraPrefix')} {s.era} · Pop {s.population}{' '}
+                            {t('eraPrefix')} {s.era} · Pop {s.population}{' '}
                             · ${s.money.toLocaleString()}
                           </div>
                         </div>

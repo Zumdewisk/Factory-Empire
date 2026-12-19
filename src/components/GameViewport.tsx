@@ -464,7 +464,7 @@ export const GameViewport: React.FC<GameViewportProps> = ({
           );
           drawOcean(
             ctx, world, cam, w, h, marine.current.point, marine.current.maritimeOpen,
-            !!rp.settings.reducedMotion, rp.settings.language, quality
+            !!rp.settings.reducedMotion, rp.settings.language, quality, rp.settings
           );
           ctx.restore();
         }
@@ -1477,7 +1477,7 @@ export const GameViewport: React.FC<GameViewportProps> = ({
           </>
         ) : (
           <span>
-            SECTOR {stateRef.current.width}×{stateRef.current.height} · SEED {stateRef.current.seed}
+            SECTOR {stateRef.current.width}×{stateRef.current.height}
           </span>
         )}
       </div>

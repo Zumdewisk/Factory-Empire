@@ -1,4 +1,4 @@
-import { CampaignMission, ChallengeDef } from '../types/game';
+import { CampaignMission } from '../types/game';
 
 export const CAMPAIGN_MISSIONS: CampaignMission[] = [
   {
@@ -790,112 +790,6 @@ export const CAMPAIGN_MISSIONS: CampaignMission[] = [
   },
 ];
 
-export const CHALLENGES: ChallengeDef[] = [
-  {
-    id: 'chal_steel_rush',
-    title: 'Steel Rush',
-    description: 'Produce 100 Steel Beams before the 12-minute mark using Era 3 tech.',
-    difficulty: 'Standard',
-    timeLimitSec: 720,
-    mapSize: 'small',
-    startingMoney: 4500,
-    objectives: [
-      {
-        id: 'c1_o1',
-        description: 'Produce 100 Steel Beams',
-        type: 'produce',
-        targetId: 'steel',
-        targetQty: 100,
-        currentQty: 0,
-        completed: false,
-      },
-    ],
-  },
-  {
-    id: 'chal_breadbasket',
-    title: 'Granary Metropolis',
-    description: 'Grow and feed a thriving city of 100 residents within 15 minutes.',
-    difficulty: 'Standard',
-    timeLimitSec: 900,
-    mapSize: 'medium',
-    startingMoney: 3500,
-    objectives: [
-      {
-        id: 'c2_o1',
-        description: 'Reach 100 Residents',
-        type: 'population',
-        targetQty: 100,
-        currentQty: 0,
-        completed: false,
-      },
-      {
-        id: 'c2_o2',
-        description: 'Produce 80 Fresh Bread',
-        type: 'produce',
-        targetId: 'bread',
-        targetQty: 80,
-        currentQty: 0,
-        completed: false,
-      },
-    ],
-  },
-  {
-    id: 'chal_freight_baron',
-    title: 'Transcontinental Rail Baron',
-    description: 'Deploy a 2-train freight network across a large map and earn $25,000.',
-    difficulty: 'Hard',
-    timeLimitSec: 1200,
-    mapSize: 'large',
-    startingMoney: 6000,
-    objectives: [
-      {
-        id: 'c3_o1',
-        description: 'Connect 2 Freight Trains to Sales Tunnels',
-        type: 'rail',
-        targetQty: 2,
-        currentQty: 0,
-        completed: false,
-      },
-      {
-        id: 'c3_o2',
-        description: 'Hold $25,000 in Treasury',
-        type: 'money',
-        targetQty: 25000,
-        currentQty: 0,
-        completed: false,
-      },
-    ],
-  },
-  {
-    id: 'chal_compact_profit',
-    title: 'Compact Industrialist',
-    description: 'Accumulate $15,000 on a resource-tight Small map with no time limit.',
-    difficulty: 'Master',
-    timeLimitSec: 0,
-    mapSize: 'small',
-    startingMoney: 1600,
-    objectives: [
-      {
-        id: 'c4_o1',
-        description: 'Hold $15,000 in Treasury',
-        type: 'money',
-        targetQty: 15000,
-        currentQty: 0,
-        completed: false,
-      },
-      {
-        id: 'c4_o2',
-        description: 'Produce 40 Heavy Machinery',
-        type: 'produce',
-        targetId: 'machinery',
-        targetQty: 40,
-        currentQty: 0,
-        completed: false,
-      },
-    ],
-  },
-];
-
 export interface TutorialStepDef {
   title: string;
   body: string;
@@ -950,7 +844,7 @@ export const TUTORIAL_STEPS: TutorialStepDef[] = [
   },
   {
     title: '10. Research & Eras',
-    body: 'Build a Research Center and open the Tech Tree to unlock Iron Metallurgy, Railways, Electricity, and Fusion across 8 Eras.',
+    body: 'Build a Research Center and open the Tech Tree to unlock Iron Metallurgy, Railways, Electricity, and Fusion.',
     hint: 'Tutorial complete—you can replay this guide anytime from Quests.',
   },
 ];

@@ -431,7 +431,6 @@ export async function syncFullSaveToCloud(
       currentEra: state.currentEra,
       missions: state.missions,
       activeMissionIndex: state.activeMissionIndex,
-      activeChallenge: state.activeChallenge,
       tutorialStep: state.tutorialStep,
       tutorialDismissed: state.tutorialDismissed,
       tutorialRewardedSteps: state.tutorialRewardedSteps || [],

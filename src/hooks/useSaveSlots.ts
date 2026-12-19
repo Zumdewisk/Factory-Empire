@@ -1,3 +1,4 @@
+import { campaignName } from '../engine/landExpansion';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import { watchCloudSaves } from '../firebase';
@@ -13,7 +14,7 @@ export function useSaveSlots(user: User | null) {
   const refresh = useCallback(async () => {
     const request = ++generation.current;
     const merged = await listMergedSaveSlots(user, remote.current);
-    if (request === generation.current) setSlots(merged);
+    if (request === generation.current) setSlots(merged.map(slot => ({...slot, name: campaignName(slot.name, slot.seed)})));
   }, [user]);
 
   useEffect(() => {

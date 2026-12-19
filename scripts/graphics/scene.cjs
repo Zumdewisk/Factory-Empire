@@ -3,7 +3,7 @@ module.exports = async function scene(kind) {
   const { BUILDINGS } = await import('/src/data/buildings.ts');
   const { renderWorld } = await import('/src/engine/renderer.ts');
   const s = createNewGameState({
-    mode: 'sandbox',
+    mode: 'campaign',
     mapSize: 'small',
     seed: 'IRONVALLEY',
     difficulty: 'balanced',

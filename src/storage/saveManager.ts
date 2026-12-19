@@ -560,7 +560,7 @@ export function exportSaveAsJson(state: GameState): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${state.saveName.replace(/[^a-z0-9_-]/gi, '_')}_${state.seed}.json`;
+  a.download = `${state.saveName.replace(/[^a-z0-9_-]/gi, '_')}.json`;
   document.body.appendChild(a);
   a.click();
   a.remove();

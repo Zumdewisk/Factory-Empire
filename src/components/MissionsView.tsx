@@ -1,7 +1,6 @@
 import React from 'react';
 import { BookOpen, CheckCircle2, Trophy } from 'lucide-react';
 import {
-  getChallengeMeta,
   getMissionDesc,
   getMissionTitle,
   getObjectiveDesc,
@@ -25,11 +24,7 @@ export const MissionsView: React.FC<MissionsViewProps> = ({ state, onReplayTutor
               {t('missKicker')}
             </div>
             <h1 className="font-stencil text-xl font-bold tracking-wider uppercase text-signal mt-0.5">
-              {state.mode === 'challenge'
-                ? t('missChallengeTitle')
-                : state.mode === 'sandbox'
-                ? t('missSandboxTitle')
-                : t('missCampaignTitle')}
+              {t('missCampaignTitle')}
             </h1>
           </div>
           <button
@@ -41,48 +36,6 @@ export const MissionsView: React.FC<MissionsViewProps> = ({ state, onReplayTutor
           </button>
         </div>
 
-        {state.activeChallenge && (() => {
-          const chMeta = getChallengeMeta(state.activeChallenge.def, lang);
-          return (
-            <div className="bg-panel border border-signal rounded-lg p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Trophy className="w-4 h-4 text-signal" />
-                  <h2 className="font-tech text-base font-semibold text-ice">
-                    {chMeta.title}
-                  </h2>
-                </div>
-                <span className="font-mono-num text-xs text-signal">
-                  {state.activeChallenge.completed
-                    ? `${lang === 'sv' ? 'KLAR · POÄNG' : 'COMPLETED · SCORE'} ${state.activeChallenge.score}`
-                    : state.activeChallenge.failed
-                    ? lang === 'sv'
-                      ? 'TIDEN UTE'
-                      : 'TIME EXPIRED'
-                    : `${lang === 'sv' ? 'TID' : 'ELAPSED'} ${Math.floor(state.activeChallenge.elapsedSec)}s`}
-                </span>
-              </div>
-              <p className="text-xs text-mist">{chMeta.description}</p>
-              <div className="space-y-1.5 pt-2 border-t border-line">
-                {state.activeChallenge.def.objectives.map((o) => (
-                  <div key={o.id} className="flex items-center justify-between text-xs">
-                    <span className="flex items-center gap-2 text-ice">
-                      {o.completed ? (
-                        <CheckCircle2 className="w-4 h-4 text-success" />
-                      ) : (
-                        <span className="w-2 h-2 bg-signal" />
-                      )}
-                      {getObjectiveDesc(o.id, o.description, lang)}
-                    </span>
-                    <span className="font-mono-num text-mist">
-                      {Math.min(o.currentQty, o.targetQty)}/{o.targetQty}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          );
-        })()}
 
         <div className="space-y-3">
           {state.missions.map((m, idx) => {

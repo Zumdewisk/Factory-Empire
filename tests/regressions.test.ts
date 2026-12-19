@@ -1,15 +1,17 @@
+import { sea } from '../src/engine/maritime';
+import { TECHNOLOGIES } from '../src/data/technologies';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createNewGameState, stepRealtimeSimulation, stepSimulation } from '../src/engine/simulation';
 import { migrateGameState } from '../src/engine/landExpansion';
 import { demolishBuilding, placeBuilding, restoreDemolishedBuildingForUndo, validatePlacement } from '../src/engine/placement';
-import { createTrainAtStation } from '../src/engine/railway';
+import { createTrainAtStation, stepRailways } from '../src/engine/railway';
 import { saveBeforeUpdate } from '../src/hooks/saveBeforeUpdate';
 import type { GameState } from '../src/types/game';
 
-function game(challengeId?: string) {
+function game() {
   return createNewGameState({
-    mode: challengeId ? 'challenge' : 'sandbox', challengeId, mapSize: 'small',
+    mode: 'campaign', mapSize: 'small',
     seed: 'test', difficulty: 'balanced', abundance: 'standard', startingMoney: 30000,
     initialSpeed: 1, startingEra: 1, enableTutorial: false,
     sandboxOptions: { instantBuild: true, unlockAllTech: true, unlimitedMoney: false, unlimitedStorage: false },
@@ -44,29 +46,14 @@ test('undo restores the station, train, cargo and balance', () => {
   assert.equal(s.economy.money, balance);
 });
 
-test('rail challenge requires connected trains and counts loading time', () => {
-  const s = game('chal_freight_baron');
-  s.economy.money = 30000;
-  for (let count = 0; count < 2; count++) {
-    const { b } = station(s);
-    stepSimulation(s, 0.2);
-    assert.equal(s.activeChallenge!.def.objectives[0].currentQty, count);
-    assert.equal(s.activeChallenge!.completed, false);
-    assert.ok(placeBuilding(s, 'sales_tunnel', b.x + 5, b.y, 1).ok);
-  }
-  stepSimulation(s, 0.2);
-  assert.equal(s.activeChallenge!.completed, true);
-});
-
-test('steel challenge requires completion strictly before the deadline', () => {
-  for (const start of [719.7, 719.8, 719.9]) {
-    const s = game('chal_steel_rush');
-    const ch = s.activeChallenge!;
-    ch.elapsedSec = start;
-    s.producedLifetime.steel = 100;
-    stepSimulation(s, 0.2);
-    assert.equal(ch.completed, start < 719.8);
-    assert.equal(ch.failed, !ch.completed);
+test('legacy worlds continue as campaigns with no timer or free construction', () => {
+  for (const mode of ['challenge', 'sandbox']) {
+    const s = game();
+    const converted = migrateGameState(Object.assign(s, {mode, activeChallenge: {elapsedSec: 8}}));
+    assert.equal(converted.mode, 'campaign');
+    assert.ok(!('activeChallenge' in converted));
+    assert.ok(Object.values(converted.sandboxOptions).every(flag => !flag));
+    assert.deepEqual(converted.unlockedTechs, s.unlockedTechs);
   }
 });
 
@@ -81,11 +68,18 @@ test('8x runs the same economy ticks at 12.5 and 60 fps', () => {
   assert.deepEqual(run(100), run(480));
 });
 
-test('unlock all sets era 12 for new and existing games', () => {
-  const s = game();
-  assert.equal(s.currentEra, 12);
-  s.currentEra = 7;
-  assert.equal(migrateGameState(s).currentEra, 12);
+test('campaign starting era grants only earlier technology and survives loading', () => {
+  for (const startingEra of [1, 8, 12]) {
+    const s = createNewGameState({
+      mode: 'campaign', mapSize: 'small', seed: 'IRONVALLEY', difficulty: 'balanced',
+      abundance: 'standard', startingMoney: 1800, initialSpeed: 1, startingEra, enableTutorial: false,
+      sandboxOptions: { instantBuild: false, unlockAllTech: false, unlimitedMoney: false, unlimitedStorage: false },
+    });
+    const load = migrateGameState(s);
+    assert.equal(load.currentEra, startingEra);
+    assert.deepEqual(load.unlockedTechs, TECHNOLOGIES.filter(t => t.era < startingEra).map(t => t.id));
+    assert.ok(!load.saveName.includes(s.seed));
+  }
 });
 
 test('update waits for saving and never runs after a failed save', async () => {
@@ -172,4 +166,34 @@ test('autosaves stay separate per world and reuse their slot after reload', asyn
   assert.equal((await loadGameFromSlot(first.meta.id)).economy.money, 8844);
   const other = {uid: 'other', emailVerified: true} as import('firebase/auth').User;
   await assert.rejects(syncLocalSlot(other, first.meta.id), /unavailable/);
+});
+
+test('unwatered and unstaffed coal plants cannot supply power or waste coal', () => {
+  const s = game();
+  const plants = [];
+  for (const tile of s.tiles) {
+    const b = placeBuilding(s, 'coal_power_plant', tile.x, tile.y, 0).building;
+    if (!b) continue;
+    b.inputInventory.coal = 100;
+    plants.push(b);
+    if (plants.length === 2) break;
+  }
+  assert.equal(plants.length, 2);
+  stepSimulation(s, 4);
+  assert.equal(s.utilities.powerProducedMW, 0);
+  assert.ok(plants.every(b => b.inputInventory.coal === 100 && b.efficiency === 0));
+});
+
+test('rail sales credit refined maritime goods and exclude regular cargo', () => {
+  const s = game();
+  const {b,train} = station(s);
+  const tunnel = placeBuilding(s,'sales_tunnel',b.x+5,b.y,1).building!;
+  const m = sea(s);
+  train.targetTunnelId = tunnel.id;
+  train.cyclePhase = 'at_depot';
+  train.waitTimer = 0;
+  train.cargo = { advanced_battery: 3, titanium_alloy: 2, logs: 12, refined_cobalt: 5 };
+  stepRailways(s,1);
+  assert.equal(m.railSales,10);
+  assert.deepEqual(train.cargo,{});
 });

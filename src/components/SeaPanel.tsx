@@ -2,12 +2,14 @@ import { useI18n } from '../i18n/translations';
 import { soundEngine } from '../audio/soundEngine';
 import React, { useState } from 'react';
 import { Anchor, X } from 'lucide-react';
-import { ITEMS, ITEM_LIST } from '../data/items';
+import { getItemName, getTechName } from '../i18n/gameContent';
+import { seaText } from '../i18n/seaText';
+import { ITEM_LIST } from '../data/items';
 import { menuSites } from '../data/buildMenu';
 import { TECH_MAP } from '../data/technologies';
 import { sites, sizes, slots, docks, handling, modules, processes, type Stock } from '../data/maritime';
 import {
-  cancelJob,
+  PORT_RADIUS, servesPort, cancelJob,
   breakdown,
   requestMaterials,
   recover,
@@ -38,10 +40,6 @@ import { recomputeGlobalStock } from '../engine/simulation';
 import type { GameState, CameraState, ItemId } from '../types/game';
 import { ItemIcon } from './ItemIcon';
 
-const list = (s: Stock) =>
-  keys(s)
-    .map((k) => s[k] + ' ' + ITEMS[k].name)
-    .join(', ');
 const money = (n: number) => '$' + n.toLocaleString();
 function numberField(n: number, update: (value: number) => void, max = 100000) {
   return (
@@ -54,13 +52,13 @@ function numberField(n: number, update: (value: number) => void, max = 100000) {
     />
   );
 }
-function orders(rows: Order[], refresh: () => void) {
+function orders(rows: Order[], refresh: () => void, lang: 'sv' | 'en') {
   return (
     <>
       {rows.map((o, i) => (
         <div className="flex gap-1 items-center" key={i}>
           <select
-            aria-label="Cargo"
+            aria-label={seaText('Cargo',lang)}
             value={o.item}
             onChange={(e) => {
               o.item = e.target.value as ItemId;
@@ -69,7 +67,7 @@ function orders(rows: Order[], refresh: () => void) {
           >
             {ITEM_LIST.map((it) => (
               <option key={it.id} value={it.id}>
-                {it.name}
+                {getItemName(it.id, lang)}
               </option>
             ))}
           </select>
@@ -118,6 +116,10 @@ export function SeaPanel({
   follow: (id: string) => void;
 }) {
   const { lang } = useI18n();
+  const tr = (text: string) => seaText(text, lang);
+  const list = (stock: Stock) => keys(stock).map(k => stock[k] + ' ' + getItemName(k, lang)).join(', ');
+  const name = (value: string) => value.replace(/^(.*) (\d+)$/, (_, kind, n) => tr(kind) + ' ' + n);
+  const service = ['Cargo Warehouse','Cargo Crane','Automated Cargo Terminal','Harbor Fuel Depot'];
   const [tab, setTab] = useState('Build'),
     [error, setError] = useState(''),
     [kind, setKind] = useState('Harbor'),
@@ -171,10 +173,10 @@ export function SeaPanel({
     const id = 'route' + s.nextEntityNum++;
     m.routes.push(
       source
-        ? { ...structuredClone(source), id, name: source.name + ' copy', paused: true }
+        ? { ...structuredClone(source), id, name: source.name + (lang === 'sv' ? ' kopia' : ' copy'), paused: true }
         : {
             id,
-            name: 'Pacific ' + (m.routes.length + 1),
+            name: (lang === 'sv' ? 'Rutt ' : 'Pacific ') + (m.routes.length + 1),
             from: homes[0].id,
             to: away[0].id,
             out: [{ item: 'steel', qty: 100, reserve: 0 }],
@@ -228,7 +230,7 @@ export function SeaPanel({
     >
       <header className="flex gap-2 items-center text-signal font-bold uppercase">
         <Anchor size={16} />
-        Maritime industry
+        {tr('Maritime industry')}
         <button className="ml-auto" onClick={close}>
           <X size={15} />
         </button>
@@ -243,7 +245,7 @@ export function SeaPanel({
               act();
             }}
           >
-            {k}
+            {tr(k)}
           </button>
         ))}
       </nav>
@@ -260,9 +262,9 @@ export function SeaPanel({
             )
           }
         >
-          World
+          {tr('World')}
         </button>
-        <button onClick={() => go({ x: s.width / 2, y: s.height / 2 })}>Home</button>
+        <button onClick={() => go({ x: s.width / 2, y: s.height / 2 })}>{tr('Home')}</button>
         <button
           onClick={() =>
             go(
@@ -273,44 +275,45 @@ export function SeaPanel({
             )
           }
         >
-          East coast
+          {tr('East coast')}
         </button>
-        {m.discovered && <button onClick={() => go(landing)}>Landing</button>}
+        {m.discovered && <button onClick={() => go(landing)}>{tr('Landing')}</button>}
       </div>
       {error && (
         <p role="alert" className="text-signal py-2">
-          {error}
+          {tr(error)}
         </p>
       )}
       {tab === 'Build' && (
         <>
           <p className="my-2 text-signal">
-            {goal || 'Quantum Core manufactured · Maritime objectives complete'}
+            {tr(String(goal || 'Quantum Core manufactured · Maritime objectives complete'))}
           </p>
           <section>
-            <strong>Tropica · {m.discovered ? m.owned.length + ' sectors' : 'Uncharted'}</strong>
+            <strong>Tropica · {m.discovered ? m.owned.length + ' ' + tr('sectors') : tr('Uncharted')}</strong>
             {m.discovered && (
               <p>
-                {Math.floor(m.people)} / {m.housing} residents · {m.jobsNeeded} jobs ·{' '}
-                {Math.round(m.happiness * 100)}% satisfaction
+                {Math.floor(m.people)} / {m.housing} {tr('residents')} · {m.jobsNeeded} {tr('jobs')} ·{' '}
+                {Math.round(m.happiness * 100)}% {tr('satisfaction')}
                 <br />
-                {m.power} / {m.demand} MW supplied / needed · {Math.round(m.charge)} MJ stored
+                {m.power} / {m.demand} {tr('MW supplied / needed')} · {Math.round(m.charge)} {tr('MJ stored')}
                 <br />
-                Food {Math.ceil(m.food)}s · {m.island.marine_fuel || 0} fuel
+                {lang === 'sv' ? 'Vattenkapacitet' : 'Water capacity'} · {m.waterCapacity ?? 0} {tr('residents')}<br />
+                {tr('Food')} {Math.ceil(m.food)}s · {m.island.marine_fuel || 0} {tr('fuel')}
               </p>
             )}
           </section>
           <section>
-            <b>{point ? 'Tile ' + point.x + ' / ' + point.y : 'Select a map tile'}</b>
+            <b>{point ? tr('Tile') + ' ' + point.x + ' / ' + point.y : tr('Select a map tile')}</b>
             {cell && m.discovered && (
               <p>
-                {cell.coastal ? 'Coast · ' : ''}
-                {cell.volcano ? (lang === 'sv' ? 'Vulkan · Byggförbud' : 'Volcano · Construction prohibited') : cell.resource ? ITEMS[cell.resource].name + ' × ' + cell.left : 'Land'} ·{' '}
+                {cell.coastal ? tr('Coast') + ' · ' : ''}
+                {cell.volcano ? (lang === 'sv' ? 'Vulkan · Byggförbud' : 'Volcano · Construction prohibited') : cell.resource ? getItemName(cell.resource, lang) + ' × ' + cell.left : tr('Land')} ·{' '}
                 {cell.owned ? (
-                  'Owned'
+                  tr('Owned')
                 ) : (
                   <button disabled={!cell.adjacent} onClick={() => act(purchase(s, point!.x, point!.y))}>
-                    Buy {money(cell.price)}
+                    {tr('Buy')} {money(cell.price)}
                   </button>
                 )}
               </p>
@@ -318,7 +321,10 @@ export function SeaPanel({
             {selected ? (
               <>
                 <h3>
-                  {selected.name} · {selected.status}
+                   {name(selected.name)} · {tr(selected.status)}
+                  {service.includes(selected.kind) && <small className="block">
+                    {lang === 'sv' ? 'Hamnar inom räckhåll' : 'Harbors in range'} · {ports.filter(port => servesPort(selected,port)).map(port => name(port.name)).join(', ') || '—'}
+                  </small>}
                 </h3>
                 {selected.output && (
                   <select
@@ -331,7 +337,7 @@ export function SeaPanel({
                   >
                     {recipes(s, selected).map((p) => (
                       <option key={p.item} value={p.item}>
-                        {ITEMS[p.item].name}
+                        {getItemName(p.item, lang)}
                       </option>
                     ))}
                   </select>
@@ -343,7 +349,7 @@ export function SeaPanel({
                       act();
                     }}
                   >
-                    {selected.paused ? 'Resume' : 'Pause'}
+                    {selected.paused ? tr('Resume') : tr('Pause')}
                   </button>
                 )}
                 <button
@@ -359,13 +365,13 @@ export function SeaPanel({
                     )
                   }
                   onClick={() => {
-                    if (confirm('Remove ' + selected.name + ' without refund?')) {
+                    if (confirm(lang === 'sv' ? 'Ta bort ' + name(selected.name) + ' utan återbetalning?' : 'Remove ' + selected.name + ' without refund?')) {
                       m.buildings.splice(m.buildings.indexOf(selected), 1);
                       act();
                     }
                   }}
                 >
-                  Remove
+                  {tr('Remove')}
                 </button>
               </>
             ) : (
@@ -373,13 +379,13 @@ export function SeaPanel({
                 <select className="w-full" value={kind} onChange={(e) => setKind(e.target.value)}>
                   {menuSites.map(([k, d]) => (
                     <option key={k} value={k}>
-                      Era {TECH_MAP[d.tech].era} · {k}
-                      {unlocked(d.tech) ? '' : ' · ' + TECH_MAP[d.tech].name}
+                      Era {TECH_MAP[d.tech].era} · {tr(k)}
+                      {unlocked(d.tech) ? '' : ' · ' + getTechName(d.tech, lang)}
                     </option>
                   ))}
                 </select>
                 <p>
-                  {{
+                  {tr({
                     'Tropical Track': 'Lay a continuous line from a freight station to a harbor.',
                     'Tropical Freight Station':
                       'Place beside a producer. Its train carries batches to port, saving 20% of each connected production cycle.',
@@ -390,15 +396,19 @@ export function SeaPanel({
                     'Small Diesel Generator': 'Uses 1 Marine Fuel per minute.',
                     'Industrial Fuel Generator': 'Uses 3 Marine Fuel per minute.',
                     'Advanced Energy Storage Facility': 'Stores 18,000 MJ of surplus power.',
-                  }[kind] || ''}
+                    'Water Supply Station': 'Supplies up to 100 residents at full power.',
+                    'Food Distribution Center': 'Requires bread to improve happiness.',
+                    'Medical Center': 'Healthcare depends on the water supply.',
+                  }[kind] || '')}
+                  {service.includes(kind) && <span> {lang === 'sv' ? 'Räckvidd till hamn' : 'Harbor range'} · {PORT_RADIUS} {lang === 'sv' ? 'rutor' : 'tiles'}</span>}
                 </p>
                 <p>
                   {def.where === 'tropic'
                     ? 'Tropica'
                     : def.where === 'home'
-                      ? 'Mainland'
-                      : 'Either island'}{' '}
-                  · {def.mw} MW · {def.workers} tropical jobs
+                      ? tr('Mainland')
+                      : tr('Either island')}{' '}
+                  · {def.mw} MW · {def.workers} {tr('tropical jobs')}
                   <br />
                   {list(def.bill)}
                 </p>
@@ -406,20 +416,23 @@ export function SeaPanel({
                   .filter((p) => p.site === kind)
                   .map((p) => (
                     <p key={p.item}>
-                      {list(p.input)} → {p.qty} {ITEMS[p.item].name} / {p.seconds}s
+                      {list(p.input)} → {p.qty} {getItemName(p.item, lang)} / {p.seconds}s
                     </p>
                   ))}
+                {point && service.includes(kind) && !ports.some(port =>
+                  Math.hypot(port.x-point.x, port.y-point.y) <= PORT_RADIUS
+                ) && <p className="text-signal">{lang === 'sv' ? 'Ingen hamn inom räckhåll. Byggnaden ger ingen bonus här ännu.' : 'No harbor in range. This building will have no effect here yet.'}</p>}
                 <button
                   disabled={!point || cell?.volcano || !unlocked(def.tech)}
                   onClick={() => act(build(s, point!.x, point!.y, kind))}
                 >
-                  Build · {money(def.price)}
+                  {tr('Build')} · {money(def.price)}
                 </button>
                 {cell?.owned && !cell.volcano &&
                   keys(def.bill).some((k) => (m.island[k] || 0) < def.bill[k]!) &&
                   m.routes.map((r) => (
                     <button key={r.id} onClick={() => act(requestMaterials(s, def.bill, r))}>
-                      Request materials via {r.name}
+                      {tr('Request materials via')} {r.name}
                     </button>
                   ))}
               </>
@@ -429,35 +442,35 @@ export function SeaPanel({
       )}
       {tab === 'Ports' && (
         <>
-          {!ports.length && 'Choose Build to place your first harbor.'}
+          {!ports.length && tr('Choose Build to place your first harbor.')}
           {ports.map((b) => (
             <section key={b.id}>
               <input
-                value={b.name}
+                value={name(b.name)}
                 onChange={(e) => {
                   b.name = e.target.value;
                   refresh();
                 }}
               />
-              <button onClick={() => go(b)}>Locate</button>
+              <button onClick={() => go(b)}>{tr('Locate')}</button>
               <p>
-                {b.tropical ? 'Tropica' : 'Home'} · Lv {b.level} · {used(m, b.id)}/{slots[b.level]} slots
-                · {docks[b.level]} docks · {handling[b.level]}×
+                {b.tropical ? 'Tropica' : tr('Home')} · {tr('Lv')} {b.level} · {used(m, b.id)}/{slots[b.level]} {tr('slots')}
+                · {docks[b.level]} {tr('docks')} · {handling[b.level]}×
               </p>
               {b.level < 5 && (
                 <button onClick={() => act(upgradePort(s, b))}>
-                  Upgrade · {money(250000 * b.level ** 2)} + {100 * b.level} steel
+                  {tr('Upgrade')} · {money(250000 * b.level ** 2)} + {100 * b.level} {tr('steel')}
                 </button>
               )}
             </section>
           ))}
           {yards.map((y) => (
             <section key={y.id}>
-              <b>{y.name} · Home berth</b>
+              <b>{name(y.name)} · {tr('Home berth')}</b>
               <select value={current?.id || ''} onChange={(e) => setHome(e.target.value)}>
                 {homes.map((b) => (
                   <option key={b.id} value={b.id}>
-                    {b.name}
+                    {name(b.name)}
                   </option>
                 ))}
               </select>
@@ -467,9 +480,9 @@ export function SeaPanel({
                     disabled={!current || !unlocked(d.tech)}
                     onClick={() => act(commission(s, y, current, i))}
                   >
-                    {d.name} · {money(d.price)} · {d.seconds / 60} min
+                    {tr(d.name)} · {money(d.price)} · {d.seconds / 60} min
                   </button>
-                  <svg width="104" height="32" viewBox="0 0 104 32" aria-label={d.name + ' cargo ship'}>
+                  <svg width="104" height="32" viewBox="0 0 104 32" aria-label={tr(d.name) + (lang === 'sv' ? ' fraktfartyg' : ' cargo ship')}>
                     <path d={'M3 19 H' + (61 + 20 * i) + ' l-9 10 H10Z'} fill="#83969e" />
                     <path d="M7 18V7H21V18Z" fill="#ecddc4" />
                     <path d="M9 10h10" stroke="#262f37" strokeWidth="3" />
@@ -485,14 +498,14 @@ export function SeaPanel({
                     ))}
                   </svg>
                   <p>
-                    Lv {i + 1} · {d.capacity} units · {d.fuel} fuel · {d.time}s<br />
+                    {tr('Lv')} {i + 1} · {d.capacity} {tr('units')} · {d.fuel} {tr('fuel')} · {d.time}s<br />
                     {list(d.bill)}
                   </p>
                   {keys(d.bill).map((k) => {
                     const missing = d.bill[k]! - breakdown(s, k).home;
                     return missing > 0 ? (
                       <span className="text-signal" key={k}>
-                        −{missing} {ITEMS[k].name}{' '}
+                        −{missing} {getItemName(k, lang)}{' '}
                       </span>
                     ) : null;
                   })}
@@ -502,11 +515,11 @@ export function SeaPanel({
                 .filter((j) => j.yard === y.id)
                 .map((j, i) => (
                   <div key={i}>
-                    {sizes[j.size].name} → {ports.find((b) => b.id === j.home)?.name} ·{' '}
+                    {tr(sizes[j.size].name)} → {name(ports.find((b) => b.id === j.home)?.name || '')} ·{' '}
                     {Math.ceil(j.time)}s
                     <progress max={sizes[j.size].seconds} value={sizes[j.size].seconds - j.time} />
                     <button onClick={() => act(cancelJob(s, j))}>
-                      Cancel · recover {Math.floor((j.time * 100) / sizes[j.size].seconds)}% unused
+                      {tr('Cancel · recover')} {Math.floor((j.time * 100) / sizes[j.size].seconds)}% {tr('unused')}
                     </button>
                   </div>
                 ))}
@@ -516,7 +529,7 @@ export function SeaPanel({
       )}
       {tab === 'Fleet' && (
         <>
-          {!m.ships.length && 'Build a ship at a shipyard under Ports.'}
+          {!m.ships.length && tr('Build a ship at a shipyard under Ports.')}
           {m.ships.map((v) => {
             const a = stats(v),
               idle = v.phase === 'idle',
@@ -524,24 +537,24 @@ export function SeaPanel({
             return (
               <section key={v.id}>
                 <input
-                  value={v.name}
+                  value={name(v.name)}
                   onChange={(e) => {
                     v.name = e.target.value;
                     refresh();
                   }}
                 />
-                <button onClick={() => go(position(s, v), v.id)}>Follow</button>
+                <button onClick={() => go(position(s, v), v.id)}>{tr('Follow')}</button>
                 <p>
-                  {v.status} · {at?.name || 'Survey'}{' '}
-                  {v.target ? '→ ' + (ports.find((b) => b.id === v.target)?.name || 'Tropica') : ''} ·{' '}
+                  {tr(v.status)} · {at ? name(at.name) : tr('Survey')}{' '}
+                  {v.target ? '→ ' + name(ports.find((b) => b.id === v.target)?.name || 'Tropica') : ''} ·{' '}
                   {Math.ceil(v.time)}s<br />
-                  {sum(v.cargo)} / {a.capacity} units · {v.tank} fuel · {a.fuel} per leg
+                  {sum(v.cargo)} / {a.capacity} {tr('units')} · {v.tank} {tr('fuel')} · {a.fuel} {tr('per leg')}
                   <br />
                   {list(v.cargo)}
                 </p>
                 {!m.discovered && !v.size && (
                   <button disabled={!idle} onClick={() => act(explore(s, v))}>
-                    Survey · $5M + 2,500 RP + 500 steel, 250 logs, 100 fuel
+                    {tr('Survey · $5M + 2,500 RP + 500 steel, 250 logs, 100 fuel')}
                   </button>
                 )}
                 <select
@@ -554,7 +567,7 @@ export function SeaPanel({
                     act();
                   }}
                 >
-                  <option value="">Unassigned</option>
+                  <option value="">{tr('Unassigned')}</option>
                   {m.routes.map((r) => (
                     <option key={r.id} value={r.id}>
                       {r.name}
@@ -568,10 +581,10 @@ export function SeaPanel({
                     act();
                   }}
                 >
-                  Depart
+                  {tr('Depart')}
                 </button>
                 <button disabled={!idle} onClick={() => act(refuel(s, v))}>
-                  Refuel
+                  {tr('Refuel')}
                 </button>
                 {idle && at && at.id !== v.home && (
                   <button
@@ -581,52 +594,52 @@ export function SeaPanel({
                       act();
                     }}
                   >
-                    Transfer home here
+                    {tr('Transfer home here')}
                   </button>
                 )}
                 {idle && v.home !== v.port && (
                   <button onClick={() => act(recover(s, v))}>
-                    Tow home · {money(150000 * (v.size + 1))} · {a.seconds * 3}s
+                    {tr('Tow home')} · {money(150000 * (v.size + 1))} · {a.seconds * 3}s
                   </button>
                 )}
                 {idle && v.home === v.port && (
                   <button
                     onClick={() => {
-                      if (confirm('Retire ship without refund?')) {
+                      if (confirm(tr('Retire ship without refund?'))) {
                         m.ships.splice(m.ships.indexOf(v), 1);
                         act();
                       }
                     }}
                   >
-                    Retire
+                    {tr('Retire')}
                   </button>
                 )}
                 <details>
                   <summary>
-                    Upgrades · {a.seconds}s / {a.speed.toFixed(0)} units per second
+                    {tr('Upgrades')} · {a.seconds}s / {a.speed.toFixed(0)} {tr('units per second')}
                   </summary>
                   {modules.map((k) => {
                     const l = v.up[k],
                       next = stats({ ...v, up: { ...v.up, [k]: l + 1 } });
                     return (
                       <button key={k} disabled={!idle || l >= 3} onClick={() => act(upgrade(s, v, k))}>
-                        {k} {l}{' '}
+                        {tr(k)} {l}{' '}
                         {l < 3
                           ? '→ ' +
                             (l + 1) +
                             ' · ' +
                             money(100000 * (l + 1)) +
                             ' + ' +
-                            ['5 machinery', '15 titanium alloy', '1 core'][l] +
+                            [tr('5 machinery'), tr('15 titanium alloy'), tr('1 core')][l] +
                             ' · ' +
                             next.seconds +
                             's / ' +
                             next.capacity +
-                            ' units / ' +
+                            ' ' + tr('units') + ' / ' +
                             next.fuel +
-                            ' fuel / ' +
+                            ' ' + tr('fuel') + ' / ' +
                             next.speed.toFixed(0) +
-                            ' u/s'
+                            (lang === 'sv' ? ' enh/s' : ' u/s')
                           : 'MAX'}
                       </button>
                     );
@@ -639,8 +652,8 @@ export function SeaPanel({
       )}
       {tab === 'Routes' && (
         <>
-          <button onClick={() => newRoute()}>+ New route</button>
-          <p>Assign ships in Fleet. Cargo loads in list order. Set quantity and local reserve.</p>
+          <button onClick={() => newRoute()}>{tr('+ New route')}</button>
+          <p>{tr('Assign ships in Fleet. Cargo loads in list order. Set quantity and local reserve.')}</p>
           {m.routes.map((r) => {
             const assigned = m.ships.filter((v) => v.route === r.id);
             return (
@@ -658,9 +671,9 @@ export function SeaPanel({
                     refresh();
                   }}
                 >
-                  {r.paused ? 'Resume' : 'Pause'}
+                  {r.paused ? tr('Resume') : tr('Pause')}
                 </button>
-                <p>{assigned.map((v) => v.name + ' · ' + v.status).join(', ') || 'No ships assigned'}</p>
+                <p>{assigned.map((v) => name(v.name) + ' · ' + tr(v.status)).join(', ') || tr('No ships assigned')}</p>
                 {(['from', 'to'] as const).map((k) => (
                   <div key={k}>
                     <select
@@ -673,12 +686,12 @@ export function SeaPanel({
                     >
                       {(k === 'from' ? homes : away).map((b) => (
                         <option key={b.id} value={b.id}>
-                          {b.name}
+                          {name(b.name)}
                         </option>
                       ))}
                     </select>
-                    <b>{k === 'from' ? 'Outbound' : 'Return'}</b>
-                    {orders(k === 'from' ? r.out : r.back, refresh)}
+                    <b>{k === 'from' ? tr('Outbound') : tr('Return')}</b>
+                    {orders(k === 'from' ? r.out : r.back, refresh, lang)}
                   </div>
                 ))}
                 <div>
@@ -691,14 +704,14 @@ export function SeaPanel({
                     },
                     100,
                   )}{' '}
-                  Wait sec{' '}
+                  {tr('Wait sec')}{' '}
                   {numberField(r.wait, (n) => {
                     r.wait = n;
                     refresh();
                   })}
                 </div>
                 <div>
-                  Keep fuel{' '}
+                  {tr('Keep fuel')}{' '}
                   {numberField(r.reserve, (n) => {
                     r.reserve = n;
                     refresh();
@@ -717,14 +730,14 @@ export function SeaPanel({
                     />{' '}
                     {
                       [
-                        'Repeat automatically · Era 10',
-                        'Automatic refueling',
-                        'Depart on first priority',
+                        tr('Repeat automatically · Era 10'),
+                        tr('Automatic refueling'),
+                        tr('Depart on first priority'),
                       ][i]
                     }
                   </label>
                 ))}
-                <button onClick={() => newRoute(r)}>Duplicate</button>
+                <button onClick={() => newRoute(r)}>{tr('Duplicate')}</button>
                 <button
                   disabled={assigned.some((v) => v.phase !== 'idle')}
                   onClick={() => {
@@ -736,7 +749,7 @@ export function SeaPanel({
                     act();
                   }}
                 >
-                  Delete
+                  {tr('Delete')}
                 </button>
               </section>
             );
@@ -746,13 +759,12 @@ export function SeaPanel({
       {tab === 'Stock' && (
         <>
           <p>
-            Global totals and location breakdown are in Economy. Forward imports to a mainland train
-            station below.
+            {lang === 'sv' ? 'Under Ekonomi ser du var varorna finns. Skicka importen till en tågstation på huvudön nedan.' : 'See totals by location in Economy. Forward imports to a mainland station below.'}
           </p>
           {keys(m.home).map((k) => (
             <section key={k}>
               <ItemIcon itemId={k} />
-              {ITEMS[k].name} × {m.home[k]}
+              {getItemName(k, lang)} × {m.home[k]}
               {stations.map((b) => (
                 <button
                   key={b.id}
@@ -764,7 +776,7 @@ export function SeaPanel({
                     act();
                   }}
                 >
-                  → Rail {b.x},{b.y}
+                  → {tr('Rail')} {b.x},{b.y}
                 </button>
               ))}
             </section>

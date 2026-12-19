@@ -1870,7 +1870,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     id: 'research_center',
     name: 'Research Center',
     category: 'infrastructure',
-    description: 'Generates Research Points to unlock new technologies across 8 eras.',
+    description: 'Generates Research Points to unlock new technologies.',
     width: 2,
     height: 2,
     cost: 220,

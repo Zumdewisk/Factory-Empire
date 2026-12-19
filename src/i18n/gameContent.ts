@@ -1,3 +1,4 @@
+import { seaSwedish } from './seaSwedish';
 import { BUILDINGS } from '../data/buildings';
 import { EXPANSION_MINERALS } from '../data/expansions';
 import { ITEMS, STORE_RETAILER_ALLOWLIST } from '../data/items';
@@ -8,7 +9,6 @@ import {
   BiomeType,
   BuildingStatus,
   CampaignMission,
-  ChallengeDef,
   DepositType,
   ItemId,
 } from '../types/game';
@@ -369,7 +369,7 @@ const BUILDINGS_SV: Record<string, LocalizedPair> = {
   },
   research_center: {
     name: 'Forskningscenter',
-    description: 'Alstrar forskningspoäng (FP) för att låsa upp teknologier i 8 eror.',
+    description: 'Alstrar forskningspoäng (FP) för att låsa upp teknologier.',
   },
   hospital: {
     name: 'Stadssjukhus',
@@ -768,7 +768,7 @@ const TECHS_SV: Record<string, LocalizedPair> = {
   },
   improved_transportation: {
     name: 'Avancerad bandlogistik',
-    description: 'Låser upp Sorteringsfilter, Stora lager och Livsmedelsbutik.',
+    description: 'Låser upp Sorteringsfilter, stora lager, distributionscentraler och livsmedelsbutiker.',
   },
   basic_machinery: {
     name: 'Maskinteknik',
@@ -776,7 +776,7 @@ const TECHS_SV: Record<string, LocalizedPair> = {
   },
   steam_power: {
     name: 'Ångkraft & Elnät',
-    description: 'Låser upp Kolkraftverk, Elkablar, Industriella smältverk och Underhållsverkstad.',
+    description: 'Låser upp Kolkraftverk, Industriella smältverk och Underhållsverkstad.',
   },
   steel_production: {
     name: 'Bessemer-ståltillverkning',
@@ -788,7 +788,7 @@ const TECHS_SV: Record<string, LocalizedPair> = {
   },
   advanced_factories: {
     name: 'Urban stadsplanering',
-    description: 'Låser upp Herrgårdsvillor, Distributionscentraler och Stadssjukhus.',
+    description: 'Låser upp Herrgårdsvillor och Stadssjukhus.',
   },
   mechanized_agriculture: {
     name: 'Mekaniserat jordbruk',
@@ -1047,29 +1047,6 @@ const OBJECTIVES_SV: Record<string, string> = {
   c4_o2: 'Producera 40 Tunga maskiner',
 };
 
-const CHALLENGES_SV: Record<string, { title: string; description: string; difficulty: string }> = {
-  chal_steel_rush: {
-    title: 'Stålrusch',
-    description: 'Producera 100 Stålbalkar före 12-minutersgränsen med era 3-teknik.',
-    difficulty: 'Normal',
-  },
-  chal_breadbasket: {
-    title: 'Spannmålsmetropol',
-    description: 'Bygg upp och mätta en blomstrande stad med 100 invånare inom 15 minuter.',
-    difficulty: 'Normal',
-  },
-  chal_freight_baron: {
-    title: 'Järnvägsbaron',
-    description: 'Driv ett godstågsnät med 2 tåg över en stor karta och tjäna $25 000.',
-    difficulty: 'Svår',
-  },
-  chal_compact_profit: {
-    title: 'Kompakt industrialist',
-    description: 'Samla $15 000 på en resursknapp liten karta utan tidsgräns.',
-    difficulty: 'Mästare',
-  },
-};
-
 const BIOMES_SV: Record<BiomeType, string> = {
   grassland: 'Gräsmark',
   forest: 'Skog',
@@ -1107,6 +1084,7 @@ const DEPOSITS_SV: Record<DepositType, string> = {
 
 export function getBuildingName(defId: string, lang: AppLanguage): string {
   if (lang === 'sv' && BUILDINGS_SV[defId]) return BUILDINGS_SV[defId].name;
+  if (lang === 'sv' && Object.hasOwn(seaSwedish, defId)) return seaSwedish[defId];
   return BUILDINGS[defId]?.name || defId;
 }
 
@@ -1134,6 +1112,7 @@ export function getItemDesc(itemId: ItemId, lang: AppLanguage): string {
 }
 
 export function getRecipeName(recipeId: string, lang: AppLanguage): string {
+  if (recipeId.startsWith('sea/')) return getItemName(recipeId.split('/')[2], lang);
   if (lang === 'sv' && RECIPES_SV[recipeId]) return RECIPES_SV[recipeId];
   return RECIPE_MAP[recipeId]?.name || recipeId;
 }
@@ -1166,15 +1145,6 @@ export function getMissionDesc(m: CampaignMission, lang: AppLanguage): string {
 export function getObjectiveDesc(objId: string, fallback: string, lang: AppLanguage): string {
   if (lang === 'sv' && OBJECTIVES_SV[objId]) return OBJECTIVES_SV[objId];
   return fallback;
-}
-
-export function getChallengeMeta(ch: ChallengeDef, lang: AppLanguage): {
-  title: string;
-  description: string;
-  difficulty: string;
-} {
-  if (lang === 'sv' && CHALLENGES_SV[ch.id]) return CHALLENGES_SV[ch.id];
-  return { title: ch.title, description: ch.description, difficulty: ch.difficulty };
 }
 
 export function getBiomeName(biome: BiomeType, lang: AppLanguage): string {

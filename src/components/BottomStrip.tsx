@@ -1,3 +1,4 @@
+import { seaText } from '../i18n/seaText';
 import React, { useState } from 'react';
 import {
   AlertTriangle,
@@ -11,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { TUTORIAL_STEP_SPECS, TutorialLocateKind } from '../engine/tutorial';
-import { getChallengeMeta, getMissionTitle, getObjectiveDesc } from '../i18n/gameContent';
+import { getMissionTitle, getObjectiveDesc } from '../i18n/gameContent';
 import { useI18n } from '../i18n/translations';
 import { GameState } from '../types/game';
 
@@ -45,11 +46,10 @@ export const BottomStrip: React.FC<BottomStripProps> = ({
 
   const mission =
     state.mode === 'campaign' ? state.missions[state.activeMissionIndex] : null;
-  const challenge = state.mode === 'challenge' ? state.activeChallenge : null;
   const tut = !state.tutorialDismissed ? TUTORIAL_STEP_SPECS[state.tutorialStep] || null : null;
   const latestAlert = state.alerts[0] || null;
 
-  if (!tut && !mission && !challenge && !latestAlert) {
+  if (!tut && !mission && !latestAlert) {
     return null;
   }
 
@@ -193,7 +193,7 @@ export const BottomStrip: React.FC<BottomStripProps> = ({
         )}
 
         {/* Active Directive Tracker */}
-        {(mission || challenge) && (
+        {mission && (
           <button
             onClick={onOpenQuests}
             className="pointer-events-auto text-left bg-panel border border-line hover:border-signal rounded-lg px-3.5 py-2.5 w-full sm:w-auto max-w-sm transition-colors cursor-pointer shadow-xl"
@@ -203,18 +203,11 @@ export const BottomStrip: React.FC<BottomStripProps> = ({
                 <Target className="w-3.5 h-3.5" />
                 {mission
                   ? `${t('directive')} ${mission.number}: ${getMissionTitle(mission, lang)}`
-                  : challenge
-                  ? getChallengeMeta(challenge.def, lang).title
                   : null}
               </span>
-              {challenge && challenge.def.timeLimitSec > 0 && (
-                <span className="font-mono-num text-ice">
-                  {Math.max(0, Math.ceil(challenge.def.timeLimitSec - challenge.elapsedSec))}s
-                </span>
-              )}
             </div>
             <div className="space-y-1">
-              {(mission ? mission.objectives : challenge?.def.objectives || []).map((obj) => (
+              {mission.objectives.map((obj) => (
                 <div
                   key={obj.id}
                   className="flex items-center justify-between gap-3 text-[11px] text-ice"
@@ -261,7 +254,7 @@ export const BottomStrip: React.FC<BottomStripProps> = ({
             ) : (
               <Info className="w-3.5 h-3.5 text-signal shrink-0" />
             )}
-            <span className="text-ice truncate">{latestAlert.message}</span>
+            <span className="text-ice truncate">{seaText(latestAlert.message, lang)}</span>
           </div>
         )}
       </div>

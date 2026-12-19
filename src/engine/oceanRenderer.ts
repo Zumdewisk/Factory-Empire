@@ -240,6 +240,7 @@ export function drawOcean(
   reduced: boolean,
   language = 'en',
   quality: GraphicsQuality = 'balanced',
+  settings: Partial<import('../types/game').GameSettings> = {},
 ) {
   if (w < 1 || h < 1) return;
   const showDetails = cam.zoom >= detail[quality].detailZoom;
@@ -247,6 +248,7 @@ export function drawOcean(
     m = s.maritime,
     z = cam.zoom,
     t = reduced ? 0 : s.simTimeSec;
+  const machineryTime = settings.showAnimatedMachinery === false ? 0 : t;
   if (z >= OVERVIEW_ZOOM && cam.x - (w / 64 + h / 32 + 4) / z > s.width) {
     c.lineWidth = 1;
     c.strokeStyle = '#75c7cf55';
@@ -282,7 +284,7 @@ export function drawOcean(
       c.drawImage(overview(s, owner), 0, 0);
     }
     c.restore();
-    if (showDetails) drawOverviewBuildings(c, s, cam, w, h, quality);
+    if (showDetails) drawOverviewBuildings(c, s, cam, w, h, quality, settings);
   } else if (cam.x + radius >= map.x - 16) {
     const key = [
       w,
@@ -433,7 +435,7 @@ export function drawOcean(
   const scale = map.volcano ? coneScale(map.volcano.radius, z) : 0;
   const visible = cone && cone.sx > -380 * scale && cone.sx < w + 380 * scale &&
     cone.sy > -190 * scale && cone.sy < h + 565 * scale;
-  if (visible) drawCone(c, cone.sx, cone.sy, scale, t);
+  if (visible) drawCone(c, cone.sx, cone.sy, scale, settings.noFlashes || settings.showAmbientAnimations === false ? 0 : t, settings.showParticlesAndSmoke === false || reduced ? 0 : settings.fewerParticles ? 4 : 16);
   const behindCone = (x: number, y: number) => visible && y < cone.sy &&
     Math.abs(x - cone.sx) < 380 * scale && hitsCone(x - cone.sx, y - cone.sy, scale);
   if (z < OVERVIEW_ZOOM) {
@@ -499,12 +501,14 @@ export function drawOcean(
       continue;
     }
     box(c, 0, 0, 0.98, 0.98, 4, '#89969a');
-    if (port) {
+    if (settings.showBuildingDetails === false) {
+      box(c, 0, -4, 0.72, 0.72, 13, roof);
+    } else if (port) {
       box(c, -8, -6, 0.43, 0.65, 12, '#517693');
       for (let i = 0; i < b.level; i++)
         box(c, 5 + i * 3, 2 - i * 2, 0.24, 0.1, 6, i % 2 ? '#ba623d' : '#539296');
-      crane(c, 5, -4, t);
-      if (b.level > 2) crane(c, -10, -10, t + 2);
+      crane(c, 5, -4, machineryTime);
+      if (b.level > 2) crane(c, -10, -10, machineryTime + 2);
     } else {
       const high = def.beds ? 10 + def.beds / 10 : 13;
       box(c, 0, -4, 0.64, 0.65, high, '#b3b8ad');
@@ -515,7 +519,7 @@ export function drawOcean(
             c.fillStyle = '#ffdc96';
             c.fillRect(-17 + j * 5, -high + i + j * 2, 3, 3);
           }
-      } else if (/Miner|Drill|Excavator/.test(b.kind)) crane(c, 0, -19, t);
+      } else if (/Miner|Drill|Excavator/.test(b.kind)) crane(c, 0, -19, machineryTime);
       else drawIsoCylinder(c, 9, -14, 5, 3, 16, 1, '#596a72', roof, 3);
     }
     if (b.paused || b.status.startsWith('Need')) {

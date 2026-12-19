@@ -1,3 +1,4 @@
+import { processes } from '../data/maritime';
 import { BUILDINGS } from '../data/buildings';
 import { ITEMS } from '../data/items';
 import {
@@ -9,6 +10,8 @@ import {
 } from '../types/game';
 import { getTile } from './placement';
 import { getLayoutCache } from './stateCache';
+
+const maritimeGoods = new Set(processes.map(p => p.item));
 
 export function isRailTile(state: GameState, x: number, y: number): boolean {
   const t = getTile(state, x, y);
@@ -404,7 +407,7 @@ function sellTrainCargoAtDepot(
     if (qty <= 0) continue;
     const m = state.market[itemId];
     const unitPrice = m?.currentPrice ?? ITEMS[itemId]?.basePrice ?? 1;
-    if(state.maritime && ['mahogany','mahogany_planks','titanium_ore','cobalt_ore','tungsten_ore','volcanic_crystal','quantum_core'].includes(itemId)) state.maritime.railSales+=qty;
+    if(state.maritime && maritimeGoods.has(itemId)) state.maritime.railSales+=qty;
     const rev = unitPrice * qty * multiplier;
     totalRevenue += rev;
     totalUnits += qty;

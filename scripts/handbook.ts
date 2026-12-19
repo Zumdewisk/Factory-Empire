@@ -7,7 +7,7 @@ import type { AppLanguage } from '../src/types/game';
 const origin = 'https://factory-empire.cloud.run';
 const sections = {
   home: ['Factory Empire', 'Factory Empire'],
-  play: ['Game modes', 'Spellägen'],
+  play: ['Campaign', 'Kampanj'],
   guide: ['First steps', 'Kom igång'],
   buildings: ['Buildings', 'Byggnader'],
   production: ['Production', 'Produktion'],
@@ -65,8 +65,8 @@ export function handbook(lang: AppLanguage, page: Section) {
       'Spela Factory Empire gratis i webbläsaren. Bygg en stad, frakta råvaror på transportband och automatisera produktionen från timmer till färdiga varor.',
     ),
     play: t(
-      'Choose a guided campaign, build freely in Sandbox or race the clock in a challenge. Learn how to save a world and continue on another device.',
-      'Välj kampanj, bygg fritt i sandlådan eller tävla mot klockan. Så sparar du världen och fortsätter på en annan enhet.',
+      'Choose your starting era and map size. Learn how to save a world and continue on another device.',
+      'Välj startera och kartstorlek. Så sparar du världen och fortsätter på en annan enhet.',
     ),
     guide: t(
       'Complete the first two campaign missions. Find trees, house your workers, collect 20 logs and produce your first 30 planks.',
@@ -163,8 +163,8 @@ export function handbook(lang: AppLanguage, page: Section) {
         return `${image('factory.jpg', t('Conveyors carry materials between workshops in Factory Empire.', 'Transportband fraktar material mellan verkstäder i Factory Empire.'))}
         <h2>${t('How do I start?', 'Hur börjar jag?')}</h2>
         <p>${t(
-          'Sign in with Google or email and choose New game. Start with the campaign to learn how to turn logs into planks. In Sandbox you can unlock all technologies from the start.',
-          'Logga in med Google eller e-post och välj Nytt spel. Börja med kampanjen för att lära dig såga stockar till plankor. I sandlådan kan du låsa upp all teknik från början.',
+          'Sign in with Google or email and choose New game. Start with the campaign to learn how to turn logs into planks.',
+          'Logga in med Google eller e-post och välj Nytt spel. Börja med kampanjen för att lära dig såga stockar till plankor.',
         )}</p>
         <h2>${t('Can I play without installing anything?', 'Måste jag installera spelet?')}</h2>
         <p>${t(
@@ -178,8 +178,6 @@ export function handbook(lang: AppLanguage, page: Section) {
         )}</p>`;
       case 'play':
         return `<h2>${t('Campaign', 'Kampanj')}</h2><p>${t('Build a settlement one mission at a time. The first rewards give you cash and research points for your next production line.', 'Bygg upp ett samhälle ett uppdrag i taget. De första belöningarna ger pengar och forskningspoäng till nästa produktionslinje.')} ${link('guide')} →</p>
-        <h2>${t('Sandbox', 'Sandlåda')}</h2><p>${t('Test a layout before you spend money in your campaign. Select instant building and unlimited money to compare two conveyor routes side by side.', 'Testa en fabrik innan du investerar i kampanjen. Välj direktbygge och obegränsat med pengar för att jämföra två transportvägar sida vid sida.')}</p>
-        <h2>${t('Challenges', 'Utmaningar')}</h2><p>${t('Pick a timed goal. For a rail challenge, plan where the station will load cargo and where the train can reach its destination.', 'Välj ett mål med tidsgräns. I en järnvägsutmaning behöver du planera var tåget lastas och hur det når sitt mål.')}</p>
         <h2>${t('Continue on another device', 'Fortsätt på en annan enhet')}</h2><p>${t('Open Saves on the original device. If a world is local only, connect to the internet, verify your email and select Sync. Wait for Cloud Synced. On the second device, sign in with the same account and select Load game.', 'Öppna Sparfiler på den första enheten. Om världen bara finns lokalt, anslut till internet, verifiera din e-post och välj Synka. Vänta på Molnsynkad. Logga sedan in med samma konto på den andra enheten och välj Ladda spel.')}</p>`;
       case 'guide':
         return `<h2>01 / ${building('lumberjack_hut')}</h2>

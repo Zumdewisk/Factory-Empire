@@ -2,7 +2,7 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { ArrowRight, GitBranch, LayoutGrid, ListFilter, Lock, Search, Unlock } from 'lucide-react';
 import { BUILDING_LIST, BUILDINGS } from '../data/buildings';
 import { ITEM_LIST, ITEMS } from '../data/items';
-import { RECIPES } from '../data/recipes';
+import { RECIPES, machines, recipeEra, type Machine } from '../data/productionCatalog';
 import { TECH_MAP } from '../data/technologies';
 import {
   getBuildingName,
@@ -23,7 +23,7 @@ interface LogicCenterViewProps {
 interface ChainNode {
   itemId: ItemId;
   recipe: RecipeDef;
-  building: BuildingDef;
+  building: Machine;
   stage: number;
   inputs: { itemId: ItemId; qty: number }[];
   outputQty: number;
@@ -101,7 +101,7 @@ function isRecipeAvailableFast(
   recipe: RecipeDef
 ): boolean {
   if (unlockAllTech) return true;
-  const building = BUILDINGS[recipe.buildingId];
+  const building = machines[recipe.buildingId];
   const rTechOk = !recipe.techRequired || unlockedTechSet.has(recipe.techRequired);
   const bTechOk = !building?.techRequired || unlockedTechSet.has(building.techRequired);
   return rTechOk && bTechOk;
@@ -117,7 +117,7 @@ function isBuildingAvailableFast(
 }
 
 function getRecipeRequiredTech(recipe: RecipeDef): string | undefined {
-  const building = BUILDINGS[recipe.buildingId];
+  const building = machines[recipe.buildingId];
   return recipe.techRequired || building?.techRequired;
 }
 
@@ -154,7 +154,7 @@ function buildChainForRecipe(
 
     const overrideId = effectiveOverrides[itemId];
     const recipe = producers.find((r) => r.id === overrideId) || producers[0];
-    const building = BUILDINGS[recipe.buildingId];
+    const building = machines[recipe.buildingId];
     if (!building) {
       visiting.delete(itemId);
       return 0;
@@ -183,7 +183,7 @@ function buildChainForRecipe(
       outputQty,
       ratePerMin,
       unlocked: isRecipeAvailableFast(unlockAllTech, unlockedTechSet, recipe),
-      eraRequired: building.eraRequired,
+      eraRequired: recipeEra(recipe),
       techRequired: techReq,
       alternateCount: producers.length,
     };
@@ -218,7 +218,7 @@ function buildFormulaForRecipe(
   visited = new Set<ItemId>()
 ): string {
   const itemId = getRecipePrimaryOutput(recipe);
-  const building = BUILDINGS[recipe.buildingId];
+  const building = machines[recipe.buildingId];
   const buildingName = building ? getBuildingName(building.id, lang) : recipe.buildingId;
   const itemName = getItemName(itemId, lang);
 
@@ -428,7 +428,7 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
       if (onlyUnlocked && !isRecipeAvailableFast(unlockAllTech, unlockedTechSet, rec)) return false;
       if (!q) return true;
 
-      const bDef = BUILDINGS[rec.buildingId];
+      const bDef = machines[rec.buildingId];
       const matchTexts = [
         getItemName(outItemId, lang),
         outItem.name,
@@ -445,8 +445,8 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
       const itemB = ITEMS[getRecipePrimaryOutput(b)];
       const catDiff = CATEGORY_ORDER[itemA.category] - CATEGORY_ORDER[itemB.category];
       if (catDiff !== 0) return catDiff;
-      const eraA = BUILDINGS[a.buildingId]?.eraRequired || 1;
-      const eraB = BUILDINGS[b.buildingId]?.eraRequired || 1;
+      const eraA = recipeEra(a);
+      const eraB = recipeEra(b);
       if (eraA !== eraB) return eraA - eraB;
       const nameDiff = getItemName(itemA.id, lang).localeCompare(getItemName(itemB.id, lang));
       if (nameDiff !== 0) return nameDiff;
@@ -501,7 +501,7 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
     return filteredRecipes.map((rec) => {
       const outObj = rec.outputs[0];
       const outItem = ITEMS[outObj.itemId];
-      const bDef = BUILDINGS[rec.buildingId];
+      const bDef = machines[rec.buildingId];
       const retail = getRetailBuildings(outObj.itemId);
       return {
         rec,
@@ -512,7 +512,7 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
           retail.length > 0 ? retail.map((rb) => getBuildingName(rb.id, lang)).join(', ') : '',
         buildingName: bDef ? getBuildingName(bDef.id, lang) : rec.buildingId,
         recipeName: getRecipeName(rec.id, lang),
-        era: bDef?.eraRequired || 1,
+        era: recipeEra(rec),
         fullFormula: buildFormulaForRecipe(rec, lang, recipeOverrides),
         rateMin: Math.round(((outObj.qty * 60) / Math.max(0.1, rec.durationSec)) * 10) / 10,
         unlocked: isRecipeAvailableFast(unlockAllTech, unlockedTechSet, rec),
@@ -828,10 +828,10 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
                   {filteredRecipes.map((rec) => {
                     const outObj = rec.outputs[0];
                     const item = ITEMS[outObj.itemId];
-                    const bDef = BUILDINGS[rec.buildingId];
+                    const bDef = machines[rec.buildingId];
                     const active = rec.id === selectedRecipe.id;
                     const unlocked = isRecipeAvailableFast(unlockAllTech, unlockedTechSet, rec);
-                    const era = bDef?.eraRequired || 1;
+                    const era = recipeEra(rec);
 
                     return (
                       <ExplorerRecipeButton
@@ -876,7 +876,7 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
                   <h2 className="font-tech text-lg font-semibold text-ice">
                     {getItemName(selectedItem.id, lang)}
                     <span className="text-sm font-normal text-mist ml-2">
-                      ({BUILDINGS[selectedRecipe.buildingId]
+                      ({machines[selectedRecipe.buildingId]
                         ? getBuildingName(selectedRecipe.buildingId, lang)
                         : selectedRecipe.buildingId}
                       )
@@ -928,7 +928,7 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                     {producingRecipes.map((rec) => {
-                      const bDef = BUILDINGS[rec.buildingId];
+                      const bDef = machines[rec.buildingId];
                       const isActive = selectedRecipe.id === rec.id;
                       const unlocked = isRecipeAvailableFast(unlockAllTech, unlockedTechSet, rec);
                       const reqTech = getRecipeRequiredTech(rec);
@@ -1219,7 +1219,7 @@ export const LogicCenterView: React.FC<LogicCenterViewProps> = ({ state }) => {
                         const outItemId = rec.outputs[0]?.itemId;
                         if (!outItemId) return null;
                         const outItem = ITEMS[outItemId];
-                        const bDef = BUILDINGS[rec.buildingId];
+                        const bDef = machines[rec.buildingId];
                         return (
                           <button
                             key={`down_${rec.id}`}

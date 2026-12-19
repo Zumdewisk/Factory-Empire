@@ -1,3 +1,4 @@
+import { plantEfficiency } from '../engine/powerWater';
 import { BuildingModel } from './BuildingModel';
 import React, { useState } from 'react';
 import {
@@ -808,7 +809,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             : 0;
           const levelMult = b.level > 1 ? 1 + (b.level - 1) * 0.15 : 1;
           const maxMW = Math.round(def.powerOutputMW * levelMult * 10) / 10;
-          const actualMW = fuelItem && fuelStock <= 0 ? Math.round(maxMW * 0.25 * 10) / 10 : maxMW;
+          const actualMW = fuelItem ? Math.round(maxMW * plantEfficiency(b, state.utilities.waterEfficiency) * 10) / 10 : maxMW;
           return (
             <div className="space-y-2 border-t border-line/70 pt-3">
               <div className="flex items-center justify-between text-xs">

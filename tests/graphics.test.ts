@@ -1,10 +1,11 @@
+import { drawOverviewBuildings } from '../src/engine/renderer';
 import { hitsCone, coneScale } from '../src/engine/volcano';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { detail } from '../src/engine/artDirection';
 import { drawOcean, OVERVIEW_ZOOM } from '../src/engine/oceanRenderer';
 import { build, ocean, purchase, sea } from '../src/engine/maritime';
-import { bumpLayoutRevision } from '../src/engine/stateCache';
+import { bumpLayoutRevision, getRenderEffectsConfig } from '../src/engine/stateCache';
 import { MIN_ZOOM, advanceCamera, focusCamera, stopCamera, zoomCamera } from '../src/engine/cameraMotion';
 import { sampleMotion, markConstruction } from '../src/engine/visualMotion';
 import { insertItemIntoBuilding, stepBeltsMotion } from '../src/engine/logistics';
@@ -15,7 +16,7 @@ import type { CameraState, Direction } from '../src/types/game';
 
 function sandbox() {
   return createNewGameState({
-    mode: 'sandbox',
+    mode: 'campaign',
     mapSize: 'small',
     seed: 'IRONVALLEY',
     difficulty: 'balanced',
@@ -277,4 +278,26 @@ test('clicks on the raised crater select the volcano, not land behind it', () =>
     assert.ok(hitsCone(0, 0, scale));
     assert.ok(!hitsCone(400 * zoom, 0, scale));
   }
+});
+
+test('overview uses explicit shadow and detail switches and restores the previous settings', () => {
+  const state = sandbox();
+  const cam = { ...camera(), x: state.width / 2, y: state.height / 2, zoom: 0.24 };
+  const initial = getRenderEffectsConfig();
+  const seen = new Set<string>();
+  const ctx = new Proxy({
+    beginPath() {
+      const fx = getRenderEffectsConfig();
+      seen.add([fx.showShadows,fx.showBuildingDetails].join('/'));
+    },
+    createLinearGradient: () => ({ addColorStop() {} }),
+    createRadialGradient: () => ({ addColorStop() {} }),
+    measureText: () => ({ width: 10 }),
+  }, { get: (target,key) => Reflect.get(target,key) ?? (() => {}) }) as unknown as CanvasRenderingContext2D;
+  drawOverviewBuildings(ctx,state,cam,1280,760,'ultra',{showShadows:false,showBuildingDetails:false});
+  assert.deepEqual([...seen],['false/false']);
+  seen.clear();
+  drawOverviewBuildings(ctx,state,cam,1280,760,'performance',{showShadows:true,showBuildingDetails:true});
+  assert.deepEqual([...seen],['true/true']);
+  assert.deepEqual(getRenderEffectsConfig(),initial);
 });

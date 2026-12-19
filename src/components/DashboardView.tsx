@@ -15,7 +15,6 @@ import { getBeltForwardTarget } from '../engine/logistics';
 import { getLayoutCache, getLayoutRevision } from '../engine/stateCache';
 import {
   getBuildingName,
-  getChallengeMeta,
   getEraName,
   getItemName,
   getMissionTitle,
@@ -220,7 +219,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="flex flex-wrap items-end justify-between gap-4 border-b border-line pb-4">
           <div>
             <div className="font-mono-num text-[11px] uppercase tracking-wider text-dim">
-              {t('dashKicker')} // {state.mode.toUpperCase()} · SEED {state.seed}
+              {t('dashKicker')} // {t('campaign').toUpperCase()}
             </div>
             <h1 className="font-stencil text-xl font-bold tracking-wider uppercase text-signal mt-0.5">
               {t('dashTitle')}
@@ -541,14 +540,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
 
             {/* Current Objectives */}
-            {(activeMission || state.activeChallenge) && (
+            {activeMission && (
               <div className="bg-panel border border-line rounded-lg p-4 space-y-2.5">
                 <div className="flex items-center justify-between border-b border-line pb-2">
                   <h2 className="font-tech text-sm font-semibold text-ice">
                     {activeMission
                       ? `${t('directive')} ${activeMission.number}: ${getMissionTitle(activeMission, lang)}`
-                      : state.activeChallenge
-                      ? getChallengeMeta(state.activeChallenge.def, lang).title
                       : null}
                   </h2>
                   <button
@@ -561,7 +558,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <div className="space-y-1.5">
                   {(activeMission
                     ? activeMission.objectives
-                    : state.activeChallenge?.def.objectives || []
+                    : []
                   ).map((o) => (
                     <div key={o.id} className="flex items-center justify-between text-xs gap-2">
                       <span

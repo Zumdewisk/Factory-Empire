@@ -91,6 +91,7 @@ export interface Maritime {
   volcano?: Point & { radius: number };
   legacySites?: string[];
   depleted: Record<string, number>;
+  waterCapacity?: number;
   happiness: number;
 }
 export function sea(s: GameState): Maritime {
@@ -219,23 +220,24 @@ export function terrain(s: GameState, x: number, y: number) {
 }
 export function gate(s: GameState, id: string) {
   if (s.sandboxOptions.unlockAllTech) return '';
+  const money = s.sandboxOptions.unlimitedMoney ? Infinity : s.economy.money;
   const m = s.maritime,
     p = s.producedLifetime;
-  if (id === 'maritime' && (!p.advanced_reactor || s.economy.money < 500000))
+  if (id === 'maritime' && (!p.advanced_reactor || money < 500000))
     return 'Produce 1 Advanced Reactor and hold $500,000';
-  if (id === 'freight' && (!m?.deliveries || !p.mahogany_planks || s.economy.money < 1000000))
+  if (id === 'freight' && (!m?.deliveries || !p.mahogany_planks || money < 1000000))
     return 'Deliver cargo, produce mahogany planks and hold $1M';
   if (
     id === 'ocean_alloys' &&
     (!m?.ships.some((v) => v.size === 1) ||
       !p.refined_cobalt ||
       !p.tungsten_ingot ||
-      s.economy.money < 2500000)
+      money < 2500000)
   )
     return 'Commission a medium ship, refine cobalt and tungsten and hold $2.5M';
   if (
     id === 'volcanic' &&
-    (!m?.ships.some((v) => v.size === 2) || !p.drill_head || s.economy.money < 5000000)
+    (!m?.ships.some((v) => v.size === 2) || !p.drill_head || money < 5000000)
   )
     return 'Commission a large ship, produce a drill head and hold $5M';
   return '';
@@ -512,7 +514,11 @@ function industry(s: GameState, m: Maritime, dt: number, produced: Stock, consum
     m.housing += d.beds;
     if (d.mw >= 0) m.demand += d.mw;
     else {
-      if (b.progress <= 0 && !pay(s, true, 0, { marine_fuel: d.mw === -45 ? 1 : 3 })) b.progress += 60;
+      const fuel = d.mw === -45 ? 1 : 3;
+      if (b.progress <= 0 && !pay(s, true, 0, { marine_fuel: fuel })) {
+        add(consumed, 'marine_fuel', fuel);
+        b.progress += 60;
+      }
       if (b.progress > 0) {
         m.power -= d.mw;
         b.progress -= dt;
@@ -525,15 +531,21 @@ function industry(s: GameState, m: Maritime, dt: number, produced: Stock, consum
   const draw = Math.min(m.charge / dt, Math.max(0, m.demand - m.power));
   m.charge = Math.max(0, Math.min(cap, m.charge + (m.power - m.demand) * dt));
   const power = m.demand ? Math.min(1, (m.power + draw) / m.demand) : 1;
-  if (m.people > 0 && m.food <= 0 && !pay(s, true, 0, { bread: Math.ceil(m.people / 40) })) m.food = 60;
+  const bread = Math.ceil(m.people / 40);
+  if (bread && m.food <= 0 && !pay(s, true, 0, { bread })) {
+    m.food = 60;
+    add(consumed, 'bread', bread);
+  }
+  m.waterCapacity = Math.floor(local.filter(b => b.kind === 'Water Supply Station').length * 100 * power);
+  const water = Math.min(1, m.waterCapacity / Math.max(1, Math.ceil(m.people)));
   m.food = Math.max(0, m.food - dt);
   m.happiness =
     (0.2 +
-      0.15 * Number(has('Water Supply Station')) +
+      0.15 * water +
       0.2 * Number(m.food > 0) +
-      0.1 * Number(has('Food Distribution Center')) +
+      0.1 * Number(m.food > 0 && has('Food Distribution Center')) +
       0.1 * Number(has('Community Center')) +
-      0.1 * Number(has('Medical Center')) +
+      0.1 * water * Number(has('Medical Center')) +
       0.15 * Math.min(1, m.jobsNeeded / Math.max(1, m.people))) *
     power;
   const target = m.housing * m.happiness;
@@ -589,13 +601,19 @@ export function recover(s: GameState, v: Ship) {
   v.time = v.duration = stats(v).seconds * 3;
   return '';
 }
+export const PORT_RADIUS = 8;
+export function servesPort(b: Facility, port: Facility) {
+  return !b.paused && b.tropical === port.tropical && port.kind === 'Harbor' &&
+    (b.x - port.x) ** 2 + (b.y - port.y) ** 2 <= PORT_RADIUS ** 2;
+}
+
 export function refuel(s: GameState, v: Ship, reserve = 0) {
   const m = sea(s),
     port = m.buildings.find((b) => b.id === v.port);
   if (!port || v.phase !== 'idle') return 'Dock first';
   const fuel = stats(v).fuel;
   const extra = m.buildings.some(
-    (b) => b.tropical === port.tropical && b.kind === 'Harbor Fuel Depot' && !b.paused,
+    (b) => b.kind === 'Harbor Fuel Depot' && servesPort(b, port),
   );
   const need = Math.max(0, (extra ? 4 : 2) * fuel - v.tank);
   if (!need) return '';
@@ -606,7 +624,7 @@ export function refuel(s: GameState, v: Ship, reserve = 0) {
   if (!error) v.tank += take;
   return error;
 }
-function sail(s: GameState, m: Maritime, v: Ship, dt: number) {
+function sail(s: GameState, m: Maritime, v: Ship, dt: number, consumed: Stock) {
   const port = m.buildings.find((b) => b.id === v.port);
   const spec = stats(v);
   if (v.phase === 'sailing' || v.phase === 'tow') {
@@ -639,7 +657,7 @@ function sail(s: GameState, m: Maritime, v: Ship, dt: number) {
       m.buildings.reduce(
         (n, b) =>
           n +
-          (!b.paused && b.tropical === port.tropical
+          (servesPort(b, port)
             ? { 'Cargo Crane': 0.25, 'Automated Cargo Terminal': 0.75, 'Cargo Warehouse': 0.1 }[
                 b.kind
               ] || 0
@@ -720,6 +738,7 @@ function sail(s: GameState, m: Maritime, v: Ship, dt: number) {
   }
   if (pay(s, port.tropical, 0, load)) return;
   v.tank -= spec.fuel;
+  add(consumed, 'marine_fuel', spec.fuel);
   v.cargo = load;
   v.target = dest.id;
   v.phase = 'loading';
@@ -760,6 +779,6 @@ export function tickSea(s: GameState, dt: number, produced: Stock = {}, consumed
       up: { Engine: 0, Cargo: 0, Efficiency: 0, Loading: 0, Navigation: 0 },
     });
   }
-  for (const v of m.ships) sail(s, m, v, dt);
+  for (const v of m.ships) sail(s, m, v, dt, consumed);
   return output;
 }

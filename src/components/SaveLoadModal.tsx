@@ -183,10 +183,6 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
               <h2 className="font-stencil text-sm font-bold uppercase tracking-wider text-signal">
                 {t('saveModalTitle')}
               </h2>
-              <p className="text-[11px] text-mist">
-                IndexedDB · Seed:{' '}
-                <span className="font-mono-num text-ice">{state.seed}</span>
-              </p>
             </div>
           </div>
           <button
@@ -286,7 +282,7 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
                       </div>
                     )}
                     <div className="text-[11px] font-mono-num text-mist mt-0.5">
-                      {slot.mode} · Seed {slot.seed} · {t('eraPrefix')} {slot.era} · Pop{' '}
+                      {t('eraPrefix')} {slot.era} · Pop{' '}
                       {slot.population} · ${slot.money.toLocaleString()} ·{' '}
                       {new Date(slot.updatedAt).toLocaleString()}
                     </div>
