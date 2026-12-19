@@ -12,7 +12,6 @@ import {
   LogOut,
   Play,
   PlusCircle,
-  RotateCcw,
   Settings,
   ShieldAlert,
   Sparkles,
@@ -59,14 +58,7 @@ interface MainMenuProps {
 type MenuView = 'hub' | 'new' | 'load';
 type NewGameModeTab = 'campaign' | 'sandbox' | 'challenges';
 
-const RANDOM_SEEDS = [
-  'IRONVALLEY',
-  'BRASSWORKS',
-  'TIMBERCREEK',
-  'COALRIDGE',
-  'STEAMFORD',
-  'FOUNDRYBAY',
-];
+const WORLD_SEED = 'IRONVALLEY';
 
 interface MenuActionProps {
   label: string;
@@ -116,7 +108,6 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   );
 
   const [mapSize, setMapSize] = useState<MapSize>('medium');
-  const [seed, setSeed] = useState<string>(RANDOM_SEEDS[0]);
   const [difficulty, setDifficulty] = useState<DifficultyLevel>('balanced');
   const startingMoney = 1800;
   const [abundance, setAbundance] = useState<ResourceAbundance>('standard');
@@ -185,7 +176,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
     onStartNewGame({
       mode: 'campaign',
       mapSize,
-      seed: seed.trim() || 'EMPIRE-1',
+      seed: WORLD_SEED,
       difficulty,
       startingMoney,
       abundance,
@@ -205,7 +196,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
     onStartNewGame({
       mode: 'sandbox',
       mapSize,
-      seed: seed.trim() || 'SANDBOX-1',
+      seed: WORLD_SEED,
       difficulty,
       startingMoney: sandboxOptions.unlimitedMoney ? 999999 : startingMoney,
       abundance,
@@ -221,7 +212,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       mode: 'challenge',
       challengeId,
       mapSize: chMapSize,
-      seed: `${challengeId.toUpperCase()}-${Math.floor(Math.random() * 900 + 100)}`,
+      seed: WORLD_SEED,
       difficulty: 'balanced',
       startingMoney: chMoney,
       abundance: 'standard',
@@ -418,35 +409,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 {(newTab === 'campaign' || newTab === 'sandbox') && (
                   <div className="bg-base/90 border-2 border-raised p-5 space-y-4">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      <div>
-                        <label className="block text-[11px] font-mono-num uppercase text-mist mb-1">
-                          {t('worldSeed')}
-                        </label>
-                        <div className="flex gap-2">
-                            <input
-                              type="text"
-                              value={seed}
-                              onChange={(e) => setSeed(e.target.value)}
-                              className="flex-1 bg-base border-2 border-line px-3 py-1.5 text-xs font-mono-num text-ice focus:outline-none focus:border-signal"
-                              placeholder="Seed..."
-                            />
-                            <button
-                              onClick={() =>
-                                setSeed(
-                                  `${RANDOM_SEEDS[Math.floor(Math.random() * RANDOM_SEEDS.length)]}-${Math.floor(
-                                    Math.random() * 900 + 100
-                                  )}`
-                                )
-                              }
-                              className="px-3 py-1.5 bg-raised hover:bg-hovered border-2 border-line text-xs text-signal cursor-pointer"
-                              title="Random seed"
-                            >
-                              <RotateCcw className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-
-                        <div>
+                        <div className="md:col-span-2">
                           <label className="block text-[11px] font-mono-num uppercase text-mist mb-1">
                             {t('mapSize')}
                           </label>
