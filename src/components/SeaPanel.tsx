@@ -2,6 +2,7 @@ import { soundEngine } from '../audio/soundEngine';
 import React, { useState } from 'react';
 import { Anchor, X } from 'lucide-react';
 import { ITEMS, ITEM_LIST } from '../data/items';
+import { menuSites } from '../data/buildMenu';
 import { TECH_MAP } from '../data/technologies';
 import { sites, sizes, slots, docks, handling, modules, processes, type Stock } from '../data/maritime';
 import {
@@ -368,9 +369,9 @@ export function SeaPanel({
             ) : (
               <>
                 <select className="w-full" value={kind} onChange={(e) => setKind(e.target.value)}>
-                  {Object.entries(sites).map(([k, d]) => (
+                  {menuSites.map(([k, d]) => (
                     <option key={k} value={k}>
-                      {k}
+                      Era {TECH_MAP[d.tech].era} · {k}
                       {unlocked(d.tech) ? '' : ' · ' + TECH_MAP[d.tech].name}
                     </option>
                   ))}

@@ -22,7 +22,7 @@ import {
   Undo2,
   Wrench,
 } from 'lucide-react';
-import { BUILDING_LIST } from '../data/buildings';
+import { menuBuildings, unlockEra } from '../data/buildMenu';
 import { TutorialHighlightTarget } from '../engine/tutorial';
 import { getBuildingDesc, getBuildingName, getItemName, getTechName } from '../i18n/gameContent';
 import { TranslationKey, useI18n } from '../i18n/translations';
@@ -132,7 +132,7 @@ const BuildDockCard = React.memo<BuildDockCardProps>(
             ) : (
               <span className="flex items-center gap-1 text-[10px] font-mono-num text-dim shrink-0">
                 <Lock className="w-3 h-3" />
-                {t('eraPrefix')} {def.eraRequired}
+                {t('eraPrefix')} {unlockEra(def)}
               </span>
             )}
           </div>
@@ -209,7 +209,7 @@ export const BuildDock: React.FC<BuildDockProps> = ({
 
   const items = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return BUILDING_LIST.filter((b) => {
+    return menuBuildings.filter((b) => {
       if (b.id === 'conveyor_belt_ltr' || b.id === 'conveyor_belt_rtl') return false;
       if (b.category !== activeCat) return false;
       if (!q) return true;
