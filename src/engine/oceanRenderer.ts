@@ -1,4 +1,5 @@
 import { railPosition, isTrack, isStation } from './tropicalRail';
+import { getLayoutRevision } from './stateCache';
 import { gridToScreen } from './renderer';
 import { getEffectiveTileElevation } from './placement';
 import { drawIsoBoxTextured, drawIsoCylinder, shadeHex } from './buildingRenderer';
@@ -61,6 +62,48 @@ function palm(c: Context) {
     );
   }
 }
+export const OVERVIEW_ZOOM = 0.36;
+
+// One pixel per tile in world coordinates. Pan, zoom and rotation only change
+// the canvas transform. Ships and trains are drawn separately every frame.
+const overviewCache = new WeakMap<GameState, {
+  canvas: HTMLCanvasElement;
+  layout: number;
+  terrain: number;
+}>();
+
+function overview(s: GameState, owner: Document) {
+  const layout = getLayoutRevision(s);
+  const terrain = s.terrainRevision ?? 0;
+  const cached = overviewCache.get(s);
+  if (cached && cached.layout === layout && cached.terrain === terrain) return cached.canvas;
+
+  const map = ocean(s);
+  const canvas = cached?.canvas ?? owner.createElement('canvas');
+  canvas.width = map.width;
+  canvas.height = Math.max(s.height, map.height);
+  const ctx = canvas.getContext('2d')!;
+  for (const tile of s.tiles) {
+    if (tile.biome === 'water') continue;
+    ctx.fillStyle = tile.buildingId ? '#ffc069' : tile.biome === 'forest' ? '#477154' : '#899655';
+    ctx.fillRect(tile.x, tile.y, 1, 1);
+  }
+  map.rows.forEach(({ west, east }, y) => {
+    if (west > east) return;
+    ctx.fillStyle = '#35afae';
+    ctx.fillRect(west - 3, y, east - west + 7, 1);
+    for (let x = west; x <= east; x++) {
+      const r = map.deposits[y][x - west];
+      ctx.fillStyle = Math.min(x - west, east - x) < 3 ? '#dcbc76'
+        : r === 'volcanic_crystal' ? '#874f46'
+        : r === 'mahogany' ? '#298054' : r ? '#7c9580' : '#72b069';
+      ctx.fillRect(x, y, 1, 1);
+    }
+  });
+  overviewCache.set(s, { canvas, layout, terrain });
+  return canvas;
+}
+
 export function drawOcean(
   c: Context,
   s: GameState,
@@ -70,13 +113,14 @@ export function drawOcean(
   selected: Point | null,
   planning: boolean,
   reduced: boolean,
+  language = 'en',
 ) {
-  if (w < 1 || h < 1 || !s.unlockedTechs.includes('maritime')) return;
+  if (w < 1 || h < 1) return;
   const map = ocean(s),
     m = s.maritime,
     z = cam.zoom,
     t = reduced ? 0 : s.simTimeSec;
-  if (z >= 0.26 && cam.x - (w / 64 + h / 32 + 4) / z > s.width) {
+  if (z >= OVERVIEW_ZOOM && cam.x - (w / 64 + h / 32 + 4) / z > s.width) {
     c.lineWidth = 1;
     c.strokeStyle = '#75c7cf55';
     c.beginPath();
@@ -90,30 +134,16 @@ export function drawOcean(
   }
   const project = (x: number, y: number, e = 3) => gridToScreen(x, y, e, cam, s, w, h);
   const radius = Math.ceil((w / 64 + h / 32 + 4) / z);
-  if (z < 0.26) {
-    c.fillStyle = '#1c678a';
-    c.fillRect(0, 0, w, h);
-    for (const tile of s.tiles) {
-      if (tile.biome === 'water') continue;
-      const { sx, sy } = project(tile.x, tile.y);
-      c.fillStyle = tile.buildingId ? '#ffc069' : tile.biome === 'forest' ? '#477154' : '#899655';
-      c.fillRect(sx - 20 * z, sy - 12 * z, 40 * z + 1, 24 * z + 1);
-    }
-  }
-  if (!m?.discovered) {
-    const { sx, sy } = project(map.x + map.center, map.center);
+  if (z < OVERVIEW_ZOOM) {
+    const origin = project(-0.5, -0.5);
+    const right = project(0.5, -0.5);
+    const down = project(-0.5, 0.5);
     c.save();
-    c.translate(sx, sy);
-    c.scale(36 * z * map.center, 18 * z * map.center);
-    const fog = c.createRadialGradient(0, 0, 0, 0, 0, 1.55);
-    fog.addColorStop(0, '#cbe5eaa8');
-    fog.addColorStop(1, '#badcef00');
-    c.fillStyle = fog;
-    c.fillRect(-2, -2, 4, 4);
+    c.transform(right.sx - origin.sx, right.sy - origin.sy,
+      down.sx - origin.sx, down.sy - origin.sy, origin.sx, origin.sy);
+    c.imageSmoothingEnabled = z < 0.05;
+    c.drawImage(overview(s, c.canvas.ownerDocument), 0, 0);
     c.restore();
-    c.fillStyle = '#c8e8ed';
-    c.font = 'bold 14px sans-serif';
-    c.fillText('TROPICA  /  ?', sx - 50, sy);
   } else if (cam.x + radius >= map.x - 16) {
     const key = [
       w,
@@ -125,10 +155,10 @@ export function drawOcean(
       planning,
       selected?.x,
       selected?.y,
-      m.owned.length,
-      m.buildings.length,
-      m.buildings.at(-1)?.id,
-      Object.values(m.depleted).filter((n) => n >= 49995).length,
+      m?.owned.length ?? 0,
+      m?.buildings.length ?? 0,
+      m?.buildings.at(-1)?.id,
+      Object.values(m?.depleted ?? {}).filter((n) => n >= 49995).length,
     ].join('/');
     const layer = layers.get(s) ?? { key: '', canvas: document.createElement('canvas') };
     if (layer.key !== key) {
@@ -138,7 +168,7 @@ export function drawOcean(
       layer.canvas.height = h;
       const c = layer.canvas.getContext('2d')!;
       const trees: (Point & { seed: number })[] = [];
-      const occupied = new Set(m.buildings.map((b) => b.y * map.width + b.x));
+      const occupied = new Set(m?.buildings.map((b) => b.y * map.width + b.x));
       // Shallows fade into the ocean beyond the coastal shelf.
       for (
         let y = Math.max(0, Math.floor(cam.y - radius));
@@ -186,21 +216,6 @@ export function drawOcean(
         ) {
           const { sx, sy } = project(x, y);
           if (sx < -40 * z || sx > w + 40 * z || sy < -20 * z || sy > h + 60 * z) continue;
-          if (z < 0.26) {
-            const r = map.deposits[y][x - row.west];
-            c.fillStyle =
-              Math.min(x - row.west, row.east - x) < 3
-                ? '#dcbc76'
-                : r === 'volcanic_crystal'
-                  ? '#874f46'
-                  : r === 'mahogany'
-                    ? '#298054'
-                    : r
-                      ? '#7c9580'
-                      : '#72b069';
-            c.fillRect(sx - 20 * z, sy - 12 * z, 40 * z + 1, 24 * z + 1);
-            continue;
-          }
           const cell = terrain(s, x, y)!,
             r = cell.resource;
           const beach = Math.min(x - row.west, row.east - x) < 3;
@@ -284,18 +299,16 @@ export function drawOcean(
     }
     c.drawImage(layer.canvas, 0, 0);
   }
-  if (z < 0.26) {
+  if (z < OVERVIEW_ZOOM) {
+    c.save();
     c.font = 'bold 13px sans-serif';
     c.fillStyle = '#e2f6ff';
     c.textAlign = 'center';
-    for (const [x, y, label] of [
-      [s.width / 2, s.height / 2, 'MAINLAND'],
-      [map.x + map.center, map.center, m?.discovered ? 'TROPICA' : ''],
-    ] as const) {
-      const { sx, sy } = project(x, y);
-      c.fillText(label, sx, sy - 22 * z * (label === 'MAINLAND' ? s.height : map.height) - 12);
-    }
-    c.textAlign = 'start';
+    const home = project(s.width / 2, s.height / 2);
+    const island = project(map.x + map.center, map.center);
+    c.fillText(language === 'sv' ? 'HUVUDÖN' : 'MAINLAND', home.sx, home.sy - 16 * z * s.height - 12);
+    c.fillText('TROPICA', island.sx, island.sy - 16 * z * map.height - 12);
+    c.restore();
   }
   if (planning)
     for (let y = 0; y < s.height; y++) {

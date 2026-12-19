@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { advanceCamera, focusCamera, stopCamera, zoomCamera } from '../src/engine/cameraMotion';
+import { drawOcean } from '../src/engine/oceanRenderer';
+import { build, ocean, purchase, sea } from '../src/engine/maritime';
+import { bumpLayoutRevision } from '../src/engine/stateCache';
+import { MIN_ZOOM, advanceCamera, focusCamera, stopCamera, zoomCamera } from '../src/engine/cameraMotion';
 import { sampleMotion, markConstruction } from '../src/engine/visualMotion';
 import { insertItemIntoBuilding, stepBeltsMotion } from '../src/engine/logistics';
 import { placeBuilding, validatePlacement } from '../src/engine/placement';
@@ -63,9 +66,10 @@ test('focus clamps to the map, respects reduced motion and can be interrupted', 
   assert.ok(c.zoom > 1.35 && c.zoom < 2.2);
   stopCamera(c);
   assert.equal(advanceCamera(c, 1, 96, 96), false);
-  zoomCamera(c, 0.01);
+  zoomCamera(c, 0.001);
   advanceCamera(c, 1 / 60, 96, 96, true);
-  assert.equal(c.zoom, 0.4);
+  assert.equal(c.zoom, MIN_ZOOM);
+  assert.ok(c.zoom < 0.015);
 });
 
 test('the production clock advances across wrap, pauses and stalls without changing the save', () => {
@@ -147,4 +151,43 @@ test('placement messages preserve validation details in Swedish and English', ()
     'Kräver järnmalm eller kopparmalm'
   );
   assert.equal(placementMessage('Requires technology: example research', 'sv'), 'Kräver example_research');
+});
+
+test('Tropica is visible before research, stays locked and reuses terrain across camera changes', () => {
+  const s = sandbox();
+  s.currentEra = 1;
+  s.unlockedTechs = [];
+  s.sandboxOptions.unlockAllTech = false;
+  const map = ocean(s);
+  let islandTiles = 0;
+  let frames = 0;
+  const layer = {
+    fillRect(x: number) {
+      if (x >= s.width) islandTiles++;
+    },
+  };
+  const ctx = {
+    canvas: { ownerDocument: { createElement: () => ({ getContext: () => layer }) } },
+    save() {}, restore() {}, transform() {}, fillText() {},
+    drawImage() { frames++; },
+  } as unknown as CanvasRenderingContext2D;
+  const cam = { ...camera(), zoom: 0.06, x: map.width / 2, y: map.center };
+  const draw = () => drawOcean(ctx, s, cam, 1280, 760, null, false, true);
+  draw();
+  const first = islandTiles;
+  assert.ok(first > 0);
+  cam.zoom = MIN_ZOOM;
+  cam.rotation = 1;
+  cam.x += 10;
+  draw();
+  assert.equal(frames, 2);
+  assert.equal(islandTiles, first);
+  bumpLayoutRevision(s);
+  draw();
+  assert.ok(islandTiles > first);
+  assert.equal(s.maritime, undefined);
+  s.unlockedTechs.push('maritime');
+  assert.ok(purchase(s, map.x, map.center));
+  assert.ok(build(s, map.x, map.center, 'Harbor'));
+  assert.equal(sea(s).buildings.length, 0);
 });

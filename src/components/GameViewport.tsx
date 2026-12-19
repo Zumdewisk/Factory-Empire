@@ -1,12 +1,11 @@
 import {ocean,position,type Point} from '../engine/maritime';
-import {drawOcean} from '../engine/oceanRenderer';
+import {drawOcean, OVERVIEW_ZOOM} from '../engine/oceanRenderer';
 import {SeaPanel} from './SeaPanel';
 function bounds(s:GameState){
- if(!s.unlockedTechs.includes('maritime'))return s
  const map=ocean(s);return {width:map.width,height:Math.max(s.height,map.height)}
 }
 import { placementMessage } from '../i18n/placementMessage';
-import { advanceCamera, stopCamera, zoomCamera } from '../engine/cameraMotion';
+import { MIN_ZOOM, advanceCamera, stopCamera, zoomCamera } from '../engine/cameraMotion';
 import { detail } from '../engine/artDirection';
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -340,7 +339,6 @@ export const GameViewport: React.FC<GameViewportProps> = ({
       if(rotated || moveScreenX || moveScreenY)stopCamera(cameraRef.current);
       const limits=bounds(world);
       const moving=advanceCamera(cameraRef.current,dt,limits.width,limits.height,reduced);
-      if(!world.unlockedTechs.includes('maritime'))cameraRef.current.zoom=Math.max(.4,cameraRef.current.zoom)
       const follow=marine.current.follow && world.maritime?.ships.find(v=>v.id===marine.current.follow)
       if(follow)Object.assign(cameraRef.current,position(world,follow));
       const easing=reduced?1:1-Math.exp(-dt*16);
@@ -379,7 +377,7 @@ export const GameViewport: React.FC<GameViewportProps> = ({
         cameraRef.current.zoom = Math.min(2.2, cameraRef.current.zoom * Math.pow(2.1, dt));
         rp.onCameraActivity?.();
       } else if (zoomingOut && !zoomingIn) {
-        cameraRef.current.zoom = Math.max(stateRef.current.unlockedTechs.includes('maritime') ? .015 : .4, cameraRef.current.zoom / Math.pow(2.1, dt));
+        cameraRef.current.zoom = Math.max(MIN_ZOOM, cameraRef.current.zoom / Math.pow(2.1, dt));
         rp.onCameraActivity?.();
       }
 
@@ -425,7 +423,7 @@ export const GameViewport: React.FC<GameViewportProps> = ({
 
           const cam=cameraRef.current;
           const offshore=cam.x-(w/64+h/32+4)/cam.zoom>world.width;
-          if(world.unlockedTechs.includes('maritime')&&(cam.zoom<.26||offshore)){
+          if(cam.zoom < OVERVIEW_ZOOM || offshore){
             warningHitboxesRef.current.length=trainHitboxesRef.current.length=0;
             ctx.fillStyle='#1c678a';
             ctx.fillRect(0,0,w,h);
@@ -463,7 +461,7 @@ export const GameViewport: React.FC<GameViewportProps> = ({
             h,
             ts / 1000
           );
-          drawOcean(ctx,world,cameraRef.current,w,h,marine.current.point,marine.current.maritimeOpen,!!rp.settings.reducedMotion);
+          drawOcean(ctx,world,cameraRef.current,w,h,marine.current.point,marine.current.maritimeOpen,!!rp.settings.reducedMotion,rp.settings.language);
           ctx.restore();
         }
 
@@ -977,7 +975,7 @@ export const GameViewport: React.FC<GameViewportProps> = ({
       const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
       const zoomFactor = dist / pinchRef.current.initialDist;
       cameraRef.current.zoom = Math.max(
-        stateRef.current.unlockedTechs.includes('maritime') ? .015 : .4,
+        MIN_ZOOM,
         Math.min(2.2, pinchRef.current.initialZoom * zoomFactor)
       );
 
@@ -1285,7 +1283,7 @@ export const GameViewport: React.FC<GameViewportProps> = ({
     const rect=e.currentTarget.getBoundingClientRect();
     const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?rect.height:1);
     zoomCamera(cameraRef.current,Math.exp(-Math.max(-320,Math.min(320,delta))*.0014),
-      e.clientX-rect.left-rect.width/2,e.clientY-rect.top-rect.height/2,stateRef.current.unlockedTechs.includes('maritime') ? .015 : .4);
+      e.clientX-rect.left-rect.width/2,e.clientY-rect.top-rect.height/2);
     onCameraActivity?.();
   };
 
@@ -1416,7 +1414,7 @@ export const GameViewport: React.FC<GameViewportProps> = ({
         <button
           onClick={() => {
             if (onZoomCamera) onZoomCamera(0.82);
-            else cameraRef.current.zoom = Math.max(stateRef.current.unlockedTechs.includes('maritime') ? .015 : .4, cameraRef.current.zoom * 0.82);
+            else cameraRef.current.zoom = Math.max(MIN_ZOOM, cameraRef.current.zoom * 0.82);
           }}
           className="p-2 text-mist hover:text-signal hover:bg-raised border-b border-line/70 cursor-pointer"
           title={t('zoomOutTitle')}

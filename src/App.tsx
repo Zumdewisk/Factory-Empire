@@ -260,7 +260,7 @@ export default function App() {
 
   const handleZoomCamera = useCallback(
     (factor: number) => {
-      zoomCamera(cameraRef.current, factor, 0, 0, stateRef.current.unlockedTechs.includes('maritime') ? .015 : .4);
+      zoomCamera(cameraRef.current, factor);
       markTutorialSignal('cameraMoved');
       soundEngine.playClick();
     },

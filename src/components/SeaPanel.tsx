@@ -31,7 +31,7 @@ import {
   type Route,
   type Order,
 } from '../engine/maritime';
-import { stopCamera } from '../engine/cameraMotion';
+import { MIN_ZOOM, stopCamera } from '../engine/cameraMotion';
 import { isTileOwned } from '../engine/landExpansion';
 import { recomputeGlobalStock } from '../engine/simulation';
 import type { GameState, CameraState, ItemId } from '../types/game';
@@ -252,7 +252,7 @@ export function SeaPanel({
               { x: map.width / 2, y: map.center },
               '',
               Math.max(
-                0.015,
+                MIN_ZOOM,
                 Math.min(0.2, (window.innerWidth * 0.68) / (32 * (map.width + map.height))),
               ),
             )
