@@ -667,6 +667,10 @@ export function migrateGameState(rawState: GameState): GameState {
     state.activeMissionIndex = state.missions.length - 1;
   }
 
+  for(const building of Object.values(state.buildings||{})){
+    if(building.defId==='sales_tunnel' && building.x>=state.width)
+      throw new Error('Train selling tunnels are only available on the original island.');
+  }
   state.version = EXPANSION_SAVE_VERSION;
 
   if (state.sandboxOptions.unlockAllTech) {

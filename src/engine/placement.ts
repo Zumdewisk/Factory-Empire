@@ -120,6 +120,7 @@ export function validatePlacement(
 ): PlacementResult {
   const def = BUILDINGS[defId];
   if (!def) return { valid: false, reason: 'Unknown building type' };
+  if(defId==='sales_tunnel' && x>=state.width)return {valid:false,reason:'Train selling tunnels are only available on the original island.'};
 
   // Tech requirement check (unless sandbox unlockAllTech)
   if (!state.sandboxOptions.unlockAllTech) {
@@ -143,6 +144,8 @@ export function validatePlacement(
     return { valid: false, reason: 'Out of map bounds' };
   }
 
+  if (state.maritime?.buildings.some(b=>b.x>=x && b.x<x+w && b.y>=y && b.y<y+h))
+    return {valid:false, reason:'Maritime facility occupies this tile'};
   // Special 2x1 shoreline rule for Water Wheel: house tile on land, wheel tile in water
   if (defId === 'water_wheel') {
     const { house, wheel } = getWaterWheelTiles(x, y, rotation);
@@ -599,6 +602,7 @@ export function restoreDemolishedBuildingForUndo(
   for (let dy = 0; dy < h; dy++) {
     for (let dx = 0; dx < w; dx++) {
       const tile = getTile(state, snapshot.x + dx, snapshot.y + dy);
+      if (state.maritime?.buildings.some(b=>b.x===snapshot.x+dx && b.y===snapshot.y+dy)) return false;
       if (!tile) return false;
       if (def.isPowerLine) {
         if (tile.powerLineId) return false;

@@ -1,3 +1,4 @@
+import {sea} from '../src/engine/maritime';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { connectFirestoreEmulator, doc, getDoc, serverTimestamp, terminate, writeBatch } from 'firebase/firestore';
@@ -30,6 +31,7 @@ test('Firestore accepts a full world and restores it on another device', {
     sandboxOptions: { instantBuild: false, unlockAllTech: false, unlimitedMoney: false, unlimitedStorage: false },
   });
   state.pendingRailSales = 432;
+  sea(state).home.marine_fuel=70;
   const first = await saveGameToSlot(state, 'manual_1', 'Test', false, uid);
   // An unverified account leaves an atomic local checkpoint for later upload.
   await retryPendingSaves({ ...user, emailVerified: false } as User);
@@ -48,6 +50,7 @@ test('Firestore accepts a full world and restores it on another device', {
   const loaded = await loadFullSaveFromCloud(user, slot.id);
   assert.equal(loaded.state.economy.money, state.economy.money);
   assert.equal(loaded.state.pendingRailSales, 432);
+  assert.equal(loaded.state.maritime?.home.marine_fuel,70);
 
   // The earlier upload may still be in flight when the next checkpoint lands.
   const older = await saveCheckpoint(state, uid);

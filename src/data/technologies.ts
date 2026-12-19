@@ -1,5 +1,11 @@
 import { TechDef } from '../types/game';
 
+const oceanEras:Record<number,string> = {
+  9:'Transoceanic Industry',10:'Autonomous Freight Fleets',11:'Oceanic Superalloys',12:'Volcanic Quantum Energy'
+};
+function oceanTech(id:string,name:string,era:number,costRP:number,previous:string,description:string):TechDef {
+ return {id,name,era,costRP,eraName:oceanEras[era],prerequisites:[previous],description,unlocksBuildings:[],unlocksRecipes:id==='maritime'?['marine_fuel']:[]}
+}
 export const TECHNOLOGIES: TechDef[] = [
   // ERA 1: PRIMITIVE INDUSTRY
   {
@@ -477,6 +483,15 @@ export const TECHNOLOGIES: TechDef[] = [
     unlocksRecipes: ['assemble_fusion_core', 'assemble_advanced_reactor'],
     efficiencyBonus: 0.2,
   },
+  oceanTech('maritime','Maritime Engineering',9,5200,'apex_fusion_reactors','Extend fusion-era industry overseas. Unlock marine fuel at oil refineries, harbors and shipyards.'),
+  oceanTech('overseas','Overseas Expansion',9,3000,'maritime','Send a survey vessel to Tropica and establish a settlement.'),
+  oceanTech('forestry','Tropical Forestry',9,3200,'overseas','Harvest mahogany and process hardwood, resin and charcoal.'),
+  oceanTech('freight','Heavy Industrial Shipping',10,6800,'forestry','Automate two-way routes, build medium freighters and install cargo cranes.'),
+  oceanTech('seabed','Advanced Mining',10,5300,'freight','Extract cobalt and tungsten for offshore metallurgy.'),
+  oceanTech('ocean_alloys','Advanced Maritime Materials',11,8500,'seabed','Produce titanium alloys, composites, batteries and drill heads.'),
+  oceanTech('containers','Autonomous Container Ports',11,7400,'ocean_alloys','Build large vessels and automated cargo terminals.'),
+  oceanTech('volcanic','Volcanic Crystal Engineering',12,11000,'containers','Mine volcanic deposits and refine crystals.'),
+  oceanTech('propulsion','Quantum Propulsion',12,12500,'volcanic','Assemble energy cells and quantum cores for fleet upgrades.'),
 ];
 
 export const MAX_ERA = Math.max(...TECHNOLOGIES.map((tech) => tech.era));
@@ -486,6 +501,7 @@ export const TECH_MAP: Record<string, TechDef> = Object.fromEntries(
 );
 
 export const ERA_NAMES: Record<number, string> = {
+  ...oceanEras,
   1: 'Primitive Industry',
   2: 'Early Industry',
   3: 'Industrial Revolution',

@@ -442,6 +442,27 @@ const BUILDINGS_SV: Record<string, LocalizedPair> = {
 };
 
 const ITEMS_SV: Record<ItemId, LocalizedPair> = {
+  marine_fuel: {name:'Marinbränsle', description:'Marinbränsle · Sjöfartsindustri'},
+  mahogany: {name:'Mahognystockar', description:'Mahognystockar · Sjöfartsindustri'},
+  mahogany_planks: {name:'Mahognyplankor', description:'Mahognyplankor · Sjöfartsindustri'},
+  hardwood_charcoal: {name:'Träkol', description:'Träkol · Sjöfartsindustri'},
+  tropical_resin: {name:'Tropiskt harts', description:'Tropiskt harts · Sjöfartsindustri'},
+  reinforced_timber: {name:'Förstärkt trä', description:'Förstärkt trä · Sjöfartsindustri'},
+  cobalt_ore: {name:'Koboltmalm', description:'Koboltmalm · Sjöfartsindustri'},
+  tungsten_ore: {name:'Volframmalm', description:'Volframmalm · Sjöfartsindustri'},
+  titanium_ore: {name:'Titanmalm', description:'Titanmalm · Sjöfartsindustri'},
+  volcanic_crystal: {name:'Vulkankristall', description:'Vulkankristall · Sjöfartsindustri'},
+  refined_cobalt: {name:'Raffinerad kobolt', description:'Raffinerad kobolt · Sjöfartsindustri'},
+  tungsten_ingot: {name:'Volframtacka', description:'Volframtacka · Sjöfartsindustri'},
+  titanium_ingot: {name:'Titantacka', description:'Titantacka · Sjöfartsindustri'},
+  titanium_alloy: {name:'Titanlegering', description:'Titanlegering · Sjöfartsindustri'},
+  advanced_composite: {name:'Avancerad komposit', description:'Avancerad komposit · Sjöfartsindustri'},
+  drill_head: {name:'Industriborrhuvud', description:'Industriborrhuvud · Sjöfartsindustri'},
+  advanced_battery: {name:'Avancerat batteri', description:'Avancerat batteri · Sjöfartsindustri'},
+  refined_crystal: {name:'Förädlad vulkankristall', description:'Förädlad vulkankristall · Sjöfartsindustri'},
+  advanced_energy_cell: {name:'Avancerad energicell', description:'Avancerad energicell · Sjöfartsindustri'},
+  quantum_core: {name:'Kvantkärna', description:'Kvantkärna · Sjöfartsindustri'},
+
   logs: { name: 'Timmerstockar', description: 'Fällt timmer redo för sågverk.' },
   stone: { name: 'Råsten', description: 'Bruten sten för stenhuggeri och bygge.' },
   iron_ore: { name: 'Järnmalm', description: 'Orenad järnhaltig malm.' },
@@ -615,6 +636,7 @@ const RECIPES_SV: Record<string, string> = {
   forge_steel: 'Färska stålbalkar',
   kiln_bricks: 'Bränn tegel',
   make_glass: 'Smält planglas',
+  marine_fuel: 'Framställ marinbränsle',
   refine_fuel: 'Raffinera bränsle',
   refine_plastic: 'Framställ polymerplast',
   synth_chemicals: 'Syntetisera kemikalier',
@@ -695,6 +717,7 @@ const RECIPES_SV: Record<string, string> = {
 };
 
 const ERA_NAMES_SV: Record<number, string> = {
+  9: 'Transoceanisk industri', 10: 'Autonoma fraktflottor', 11: 'Avancerad havsmetallurgi', 12: 'Vulkanisk kvantenergi',
   1: 'Tidig hantverksera',
   2: 'Tidig industri',
   3: 'Industriella revolutionen',
@@ -706,6 +729,15 @@ const ERA_NAMES_SV: Record<number, string> = {
 };
 
 const TECHS_SV: Record<string, LocalizedPair> = {
+  maritime:{name:'Sjöfartsteknik',description:'Bygg hamnar och varv. Framställ marinbränsle i oljeraffinaderiet.'},
+  overseas:{name:'Expansion över havet',description:'Skicka ett fraktfartyg till Tropica och grunda en bosättning.'},
+  forestry:{name:'Tropiskt skogsbruk',description:'Förädla mahogny till plankor, harts och träkol.'},
+  freight:{name:'Tung sjöfrakt',description:'Automatisera fraktrutter och bygg medelstora fartyg och kranar.'},
+  seabed:{name:'Avancerad gruvdrift',description:'Bryt kobolt och volfram på Tropica.'},
+  ocean_alloys:{name:'Avancerade marina material',description:'Framställ titanlegeringar, kompositer, batterier och borrhuvuden.'},
+  containers:{name:'Autonoma containerhamnar',description:'Bygg stora fraktfartyg och automatiserade terminaler.'},
+  volcanic:{name:'Vulkanisk kristallteknik',description:'Bryt och förädla vulkankristaller.'},
+  propulsion:{name:'Kvantdrift',description:'Tillverka energiceller och kvantkärnor för flottan.'},
   woodworking: {
     name: 'Skogsbruk & Träarbete',
     description: 'Låser upp Skogsbruksläger för dubbelt så snabb timmeravverkning.',

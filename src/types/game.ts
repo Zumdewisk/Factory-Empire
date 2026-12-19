@@ -48,6 +48,26 @@ export type ItemCategory =
   | 'consumer';
 
 export type ItemId =
+  | 'marine_fuel'
+  | 'mahogany'
+  | 'mahogany_planks'
+  | 'hardwood_charcoal'
+  | 'tropical_resin'
+  | 'reinforced_timber'
+  | 'cobalt_ore'
+  | 'tungsten_ore'
+  | 'titanium_ore'
+  | 'volcanic_crystal'
+  | 'refined_cobalt'
+  | 'tungsten_ingot'
+  | 'titanium_ingot'
+  | 'titanium_alloy'
+  | 'advanced_composite'
+  | 'drill_head'
+  | 'advanced_battery'
+  | 'refined_crystal'
+  | 'advanced_energy_cell'
+  | 'quantum_core'
   | 'logs'
   | 'stone'
   | 'iron_ore'
@@ -648,6 +668,7 @@ export interface CameraState {
 export type OverlayMode = 'none' | 'power' | 'water' | 'logistics' | 'underground' | 'pollution';
 
 export interface GameState {
+  maritime?: import('../engine/maritime').Maritime;
   version: number;
   saveId: string;
   saveName: string;

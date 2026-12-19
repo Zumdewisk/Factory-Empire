@@ -1,3 +1,4 @@
+import {gate} from './engine/maritime';
 import { placementMessage } from './i18n/placementMessage';
 import { markConstruction } from './engine/visualMotion';
 import { focusCamera, zoomCamera, stopCamera } from './engine/cameraMotion';
@@ -209,6 +210,7 @@ export default function App() {
 
   // Collapsible Menu States
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [maritimeOpen,setMaritimeOpen]=useState(false);
   const [buildDockCollapsed, setBuildDockCollapsed] = useState(false);
   const [inspectorCollapsed, setInspectorCollapsed] = useState(false);
   const [bottomStripCollapsed, setBottomStripCollapsed] = useState(false);
@@ -258,7 +260,7 @@ export default function App() {
 
   const handleZoomCamera = useCallback(
     (factor: number) => {
-      zoomCamera(cameraRef.current,factor);
+      zoomCamera(cameraRef.current, factor, 0, 0, stateRef.current.unlockedTechs.includes('maritime') ? .015 : .4);
       markTutorialSignal('cameraMoved');
       soundEngine.playClick();
     },
@@ -379,7 +381,7 @@ export default function App() {
       const prereqsMet =
         st.sandboxOptions.unlockAllTech ||
         t.prerequisites.every((p) => st.unlockedTechs.includes(p));
-      if (!prereqsMet) {
+      if (!prereqsMet || gate(st,techId) || st.unlockedTechs.includes(techId)) {
         soundEngine.playError();
         return;
       }
@@ -390,7 +392,7 @@ export default function App() {
         if (t.era > st.currentEra) st.currentEra = t.era;
         st.activeTechId = null;
         soundEngine.playResearchComplete();
-        pushAlert(st, 'success', `Technology Researched: ${t.name}`);
+        pushAlert(st, 'success', `Era ${t.era} · ${t.name}`);
       } else {
         soundEngine.playClick();
       }
@@ -1286,6 +1288,8 @@ export default function App() {
             {activeView === 'city' && (
               <>
                 <GameViewport
+                  maritimeOpen={maritimeOpen && state.unlockedTechs.includes('maritime')}
+                  toggleSea={setMaritimeOpen}
                   stateRef={stateRef}
                   cameraRef={cameraRef}
                   activeBuildDefId={effectiveBuildDefId}
@@ -1317,6 +1321,7 @@ export default function App() {
                 />
 
                 <BuildDock
+                  openSea={()=>{handleRightClickCancel();setBuildDockCollapsed(true);setInspectorCollapsed(true);setMaritimeOpen(true)}}
                   state={state}
                   activeBuildDefId={activeBuildDefId}
                   buildRotation={buildRotation}

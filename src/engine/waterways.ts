@@ -213,3 +213,16 @@ function applyWater(tiles: Tile[], width: number, expansion: ExpansionState,
     t.fertileQuality = sandy ? 0.45 : 1.35;
   }
 }
+
+// Separate coordinates keep the versioned mainland terrain and its cloud delta unchanged.
+// Each row has an open western approach. Scale the radius from land, not map dimensions.
+export function tropicalCoast(seed:string, area:number, offset:number) {
+ const radius=Math.sqrt(area / Math.PI), center=Math.ceil(radius*1.1), phase=hashSeed(seed)%97;
+ const rows=Array.from({length:2*center+1},(_,y)=>{
+ const r=(y-center)/radius, span=Math.sqrt(Math.max(0,1-r*r))*radius;
+ const bend=Math.sin(y*.19+phase)*span*.045+Math.cos(y*.071)*span*.05
+ const west=Math.round(offset+center-span+bend),east=west+Math.round(span*2)-1;
+ return {west,east}
+ })
+ return {rows,center,x:rows[center].west,width:offset+2*center+1,height:rows.length}
+}

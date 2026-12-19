@@ -1,3 +1,6 @@
+import {gate} from '../engine/maritime';
+import {sites} from '../data/maritime';
+import {Anchor,Ship,Layers,Gem} from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { Check, Lock } from 'lucide-react';
 import { TECH_MAP, TECHNOLOGIES } from '../data/technologies';
@@ -10,7 +13,7 @@ interface ResearchViewProps {
   onSelectTech: (techId: string) => void;
 }
 
-const ERAS_TECHS = [1, 2, 3, 4, 5, 6, 7, 8].map((era) => ({
+const ERAS_TECHS = Array.from(new Set(TECHNOLOGIES.map(t=>t.era))).map((era) => ({
   era,
   nodes: TECHNOLOGIES.filter((tech) => tech.era === era),
 }));
@@ -114,7 +117,7 @@ export const ResearchView: React.FC<ResearchViewProps> = ({ state, onSelectTech 
         </div>
       </div>
 
-      {/* Body: 8 Era Columns + Detail Inspector */}
+      {/* Body: Era Columns + Detail Inspector */}
       <div className="flex-1 flex flex-col lg:flex-row overflow-hidden">
         <div className="flex-1 overflow-x-auto overflow-y-auto p-5">
           <div className="flex gap-3 min-w-max">
@@ -125,7 +128,7 @@ export const ResearchView: React.FC<ResearchViewProps> = ({ state, onSelectTech 
               >
                 <div className="border-b border-line pb-2">
                   <div className="text-[10px] font-mono-num text-signal uppercase">
-                    Era 0{era}
+                    Era {String(era).padStart(2,'0')} {era>=9 && React.createElement([Anchor,Ship,Layers,Gem][era-9],{size:15,className:'inline'})}
                   </div>
                   <div className="font-tech font-semibold text-xs text-ice mt-0.5">
                     {getEraName(era, lang)}
@@ -135,7 +138,7 @@ export const ResearchView: React.FC<ResearchViewProps> = ({ state, onSelectTech 
                   {nodes.map((tech) => {
                     const unlocked = unlockAllTech || unlockedSet.has(tech.id);
                     const prereqsMet =
-                      unlockAllTech || tech.prerequisites.every((p) => unlockedSet.has(p));
+                      unlockAllTech || (!gate(state,tech.id) && tech.prerequisites.every((p) => unlockedSet.has(p)));
                     const isActive = state.activeTechId === tech.id;
                     const isSelected = inspected.id === tech.id;
 
@@ -165,13 +168,15 @@ export const ResearchView: React.FC<ResearchViewProps> = ({ state, onSelectTech 
           <div className="space-y-4">
             <div className="border-b border-line pb-3">
               <div className="text-[11px] font-mono-num text-signal uppercase">
-                Era 0{inspected.era} · {getEraName(inspected.era, lang)}
+                Era {String(inspected.era).padStart(2,'0')} · {getEraName(inspected.era, lang)}
               </div>
               <h2 className="font-tech text-base font-semibold text-ice mt-1">
                 {getTechName(inspected.id, lang)}
               </h2>
               <p className="text-xs text-mist mt-1.5 leading-relaxed">
                 {getTechDesc(inspected.id, lang)}
+                {!unlockedSet.has(inspected.id) && <strong className="block text-signal">{gate(state,inspected.id)}</strong>}
+                {inspected.era>=9 && <span className="block mt-2">{Object.keys(sites).filter(k=>sites[k].tech===inspected.id).join(' · ')}</span>}
               </p>
             </div>
 
@@ -232,7 +237,7 @@ export const ResearchView: React.FC<ResearchViewProps> = ({ state, onSelectTech 
             ) : (
               <button
                 onClick={() => onSelectTech(inspected.id)}
-                disabled={!inspected.prerequisites.every((p) => unlockedSet.has(p))}
+                disabled={!!gate(state,inspected.id)||!inspected.prerequisites.every((p) => unlockedSet.has(p))}
                 className="w-full py-2.5 rounded-lg bg-signal hover:bg-signal disabled:bg-raised disabled:text-dim text-ink font-bold text-xs transition-colors cursor-pointer"
               >
                 {state.activeTechId === inspected.id

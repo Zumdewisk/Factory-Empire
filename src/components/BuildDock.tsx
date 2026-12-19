@@ -30,6 +30,7 @@ import { AppLanguage, BuildingCategory, BuildingDef, Direction, GameState } from
 import { ItemIcon } from './ItemIcon';
 
 interface BuildDockProps {
+  openSea:()=>void;
   state: GameState;
   activeBuildDefId: string | null;
   buildRotation: Direction;
@@ -180,7 +181,7 @@ export const BuildDock: React.FC<BuildDockProps> = ({
   toolMode,
   collapsed: controlledCollapsed,
   tutorialHighlight,
-  onToggleCollapse,
+  openSea,onToggleCollapse,
   onSelectBuilding,
   onRotateBuilding,
   onSetToolMode,
@@ -259,6 +260,7 @@ export const BuildDock: React.FC<BuildDockProps> = ({
 
   return (
     <aside className="absolute inset-x-2 bottom-2 max-h-[50vh] sm:inset-x-auto sm:left-3 sm:top-3 sm:bottom-3 sm:w-80 sm:max-h-none bg-panel border-2 border-line rounded-lg flex flex-col overflow-hidden z-20 shadow-2xl">
+      {state.unlockedTechs.includes('maritime')&&<button className="text-xs font-bold bg-signal text-ink p-2 cursor-pointer" onClick={openSea}>{lang==='sv'?'Sjöfart och Tropica':'Maritime industry & Tropica'} ↗</button>}
       {/* Header Row with Always-Visible Collapse Button */}
       <div className="px-3 py-2 border-b border-base bg-deck flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">

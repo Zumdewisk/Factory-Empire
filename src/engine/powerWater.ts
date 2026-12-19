@@ -92,7 +92,7 @@ export function updateUtilityGrids(state: GameState): void {
   }
 
   // Determine which consumers are connected to an energized node
-  let powerConsumedMW = 0;
+  let powerConsumedMW = state.maritime?.homeMW || 0;
   const energizedNodes = powerNodes
     .map((n, i) => ({ n, c: centers[i] }))
     .filter((item) => energizedIds.has(item.n.b.id));

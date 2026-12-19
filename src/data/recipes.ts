@@ -359,6 +359,11 @@ export const RECIPES: RecipeDef[] = [
     techRequired: 'oil_processing',
   },
   {
+    id: 'marine_fuel', name: 'Distil Marine Fuel', buildingId: 'oil_refinery',
+    inputs: [{itemId:'crude_oil',qty:10}],outputs:[{itemId:'marine_fuel',qty:8}],
+    durationSec: 12, requiresWater:true, techRequired:'maritime',
+  },
+  {
     id: 'refine_plastic',
     name: 'Crack Polymer Plastic',
     buildingId: 'oil_refinery',

@@ -203,6 +203,24 @@ class SoundEngine {
     });
   }
 
+  public playShipHorn(): void {
+    this.init();
+    if (!this.ctx || !this.machineryGain || this.settings.muted) return;
+    const now = this.ctx.currentTime;
+    for (const frequency of [110, 147, 220]) {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.value = frequency;
+      gain.gain.setValueAtTime(0, now);
+      gain.gain.linearRampToValueAtTime(0.08, now + 0.1);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 1.5);
+      osc.connect(gain).connect(this.machineryGain);
+      osc.start(now);
+      osc.stop(now + 1.5);
+    }
+  }
+
   public playTrainWhistle(): void {
     this.init();
     if (!this.ctx || !this.machineryGain || this.settings.muted) return;

@@ -1,3 +1,4 @@
+import { totalStock, breakdown, gate, tickSea, add } from './maritime';
 import { BUILDINGS } from '../data/buildings';
 import { CAMPAIGN_MISSIONS, CHALLENGES } from '../data/campaigns';
 import { EXPANSION_SAVE_VERSION } from '../data/expansions';
@@ -335,13 +336,14 @@ export function recomputeGlobalStock(state: GameState): void {
       if (v > 0) stock[k as ItemId] = (stock[k as ItemId] || 0) + v;
     }
   }
+  totalStock(state,stock);
   state.globalStock = stock;
 }
 
 export function getSellableMarketStock(state: GameState, itemId: ItemId): number {
   const allowedRetailers = STORE_RETAILER_ALLOWLIST[itemId];
   if (!allowedRetailers) {
-    return state.globalStock[itemId] || 0;
+    return breakdown(state,itemId).home;
   }
   if (Math.floor(state.population.total) < 1) {
     return 0;
@@ -402,6 +404,11 @@ export function sellItemFromMarket(
     }
   }
 
+  if (!sourceBuildingId && !allowedRetailers && state.maritime && remaining > 0) {
+    const n=Math.min(remaining,state.maritime.home[itemId]||0);
+    add(state.maritime.home,itemId,-n);
+    sold+=n;
+  }
   if (sold > 0) {
     const m = state.market[itemId];
     const price = m ? m.currentPrice : ITEMS[itemId].basePrice;
@@ -1555,10 +1562,14 @@ function stepEconomyAndProductionTick(
   state.researchPoints += popRP * (dtSec / 60);
   state.researchRatePerMin = Math.round(researchPerMin * 10) / 10;
 
+  const discovered=state.maritime?.discovered;
+  itemsProducedTick+=tickSea(state,dtSec,producedItemsTick,consumedItemsTick);
+  if (!discovered && state.maritime?.discovered) pushAlert(state,'success','Tropica discovered! Build a harbor at the landing site.');
   // Auto-complete active research
   if (state.activeTechId && !state.unlockedTechs.includes(state.activeTechId)) {
     const tech = TECH_MAP[state.activeTechId];
-    if (tech && state.researchPoints >= tech.costRP) {
+    if (tech && (tech.era < 9 || tech.prerequisites.every(id=>state.unlockedTechs.includes(id)))
+      && !gate(state,tech.id) && state.researchPoints >= tech.costRP) {
       state.researchPoints -= tech.costRP;
       state.unlockedTechs.push(tech.id);
       if (tech.era > state.currentEra) state.currentEra = tech.era;

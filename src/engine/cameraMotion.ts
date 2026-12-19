@@ -14,11 +14,11 @@ export function stopCamera(camera: CameraState) {
 }
 
 // Pointer offset is measured in CSS pixels from the viewport centre.
-export function zoomCamera(camera: CameraState, factor: number, dx = 0, dy = 0) {
+export function zoomCamera(camera: CameraState, factor: number, dx = 0, dy = 0, minimum = 0.4) {
   const x = dx / 64 + dy / 32,
     y = dy / 32 - dx / 64;
   const r = camera.rotation;
-  const zoom = Math.min(2.2, Math.max(0.4, (goals.get(camera)?.zoom ?? camera.zoom) * factor));
+  const zoom = Math.min(2.2, Math.max(minimum, (goals.get(camera)?.zoom ?? camera.zoom) * factor));
   goals.set(camera, { zoom, anchorX: [x, y, -x, -y][r], anchorY: [y, -x, -y, x][r] });
 }
 

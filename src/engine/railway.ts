@@ -404,6 +404,7 @@ function sellTrainCargoAtDepot(
     if (qty <= 0) continue;
     const m = state.market[itemId];
     const unitPrice = m?.currentPrice ?? ITEMS[itemId]?.basePrice ?? 1;
+    if(state.maritime && ['mahogany','mahogany_planks','titanium_ore','cobalt_ore','tungsten_ore','volcanic_crystal','quantum_core'].includes(itemId)) state.maritime.railSales+=qty;
     const rev = unitPrice * qty * multiplier;
     totalRevenue += rev;
     totalUnits += qty;

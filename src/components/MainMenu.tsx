@@ -1,3 +1,4 @@
+import { MAX_ERA } from '../data/technologies';
 import { Emblem, Wordmark } from './Identity';
 import React, { useCallback, useState } from 'react';
 import {
@@ -536,7 +537,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                             onChange={(e) => setStartingEra(Number(e.target.value))}
                             className="w-full bg-base border-2 border-line px-2 py-1.5 text-xs text-ice focus:outline-none focus:border-signal"
                           >
-                            {[1, 2, 3, 4, 5, 6, 7, 8].map((e) => (
+                            {Array.from({length:MAX_ERA},(_,i)=>i+1).map((e) => (
                               <option key={e} value={e}>
                                 {t('eraPrefix')} {e}: {getEraName(e, lang)}
                               </option>

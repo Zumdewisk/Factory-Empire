@@ -81,11 +81,11 @@ test('8x runs the same economy ticks at 12.5 and 60 fps', () => {
   assert.deepEqual(run(100), run(480));
 });
 
-test('unlock all sets era 8 for new and existing games', () => {
+test('unlock all sets era 12 for new and existing games', () => {
   const s = game();
-  assert.equal(s.currentEra, 8);
+  assert.equal(s.currentEra, 12);
   s.currentEra = 7;
-  assert.equal(migrateGameState(s).currentEra, 8);
+  assert.equal(migrateGameState(s).currentEra, 12);
 });
 
 test('update waits for saving and never runs after a failed save', async () => {

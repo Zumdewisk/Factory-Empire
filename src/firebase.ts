@@ -437,6 +437,7 @@ export async function syncFullSaveToCloud(
       tutorialRewardedSteps: state.tutorialRewardedSteps || [],
       alerts: (state.alerts || []).slice(0, 30),
       history: (state.history || []).slice(-60),
+      ...(state.maritime ? { maritime: state.maritime } : {}),
       globalStock: state.globalStock || {},
       producedLifetime: state.producedLifetime || {},
       solvedLogicPuzzles: state.solvedLogicPuzzles || [],

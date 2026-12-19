@@ -214,3 +214,14 @@ test('version 5 saves gain bays once and retain coastal factories and depleted o
   assert.deepEqual(ores(upgraded.tiles), ores(old.tiles));
   assert.equal(migrateGameState(upgraded).tiles, upgraded.tiles);
 });
+
+import {tropicalCoast} from '../src/engine/waterways'
+test('Tropica scales to twice the actual non-water land and stays offshore',()=>{
+ for(const size of ['small','medium','large'] as const){
+ const {tiles,width}=generateWorld('coast',size,'standard')
+ const n=tiles.filter(t=>t.biome!=='water').length
+ const map=tropicalCoast('coast',n*2,width+64)
+ assert.ok(Math.abs(map.rows.reduce((a,r)=>a+r.east-r.west+1,0)/n-2)<.01)
+ assert.ok(map.rows.every(r=>r.west>width))
+ }
+})

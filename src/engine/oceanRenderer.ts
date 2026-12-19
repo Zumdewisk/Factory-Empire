@@ -1,0 +1,414 @@
+import { railPosition, isTrack, isStation } from './tropicalRail';
+import { gridToScreen } from './renderer';
+import { getEffectiveTileElevation } from './placement';
+import { drawIsoBoxTextured, drawIsoCylinder, shadeHex } from './buildingRenderer';
+import { ocean, terrain, position, type Point } from './maritime';
+import { sites } from '../data/maritime';
+import { ITEMS } from '../data/items';
+import type { GameState, CameraState } from '../types/game';
+
+type Context = CanvasRenderingContext2D;
+const layers = new WeakMap<GameState, { key: string; canvas: HTMLCanvasElement }>();
+function poly(c: Context, color: string, ...p: number[]) {
+  c.fillStyle = color;
+  c.beginPath();
+  c.moveTo(p[0], p[1]);
+  for (let i = 2; i < p.length; i += 2) c.lineTo(p[i], p[i + 1]);
+  c.closePath();
+  c.fill();
+}
+function box(c: Context, x: number, y: number, w: number, h: number, height: number, color: string) {
+  drawIsoBoxTextured(c, {
+    cx: x,
+    cy: y,
+    wTiles: w,
+    hTiles: h,
+    heightPx: height,
+    z: 1,
+    topCol: color,
+    leftCol: shadeHex(color, -25),
+    rightCol: shadeHex(color, -44),
+    noShadow: true,
+  });
+}
+function crane(c: Context, x: number, y: number, t: number) {
+  box(c, x, y, 0.095, 0.095, 29, '#ffc460');
+  poly(c, '#f1a33a', x - 8, y - 28, x + 19, y - 38, x + 19, y - 35, x - 8, y - 24);
+  c.strokeStyle = '#273644';
+  c.lineWidth = 1;
+  c.beginPath();
+  c.moveTo(x + 17, y - 36);
+  c.lineTo(x + 17, y - 23 + 4 * Math.sin(t));
+  c.stroke();
+}
+function palm(c: Context) {
+  poly(c, '#815332', -3, 1, 1, -20, 3, -20, 1, 2);
+  for (let i = 0; i < 6; i++) {
+    const a = (i * Math.PI) / 3,
+      x = Math.cos(a) * 13,
+      y = Math.sin(a) * 8;
+    poly(
+      c,
+      i % 2 ? '#196249' : '#58a352',
+      1,
+      -19,
+      x * 0.6,
+      -24 + y * 0.5,
+      x,
+      -16 + y,
+      x * 0.5,
+      -18 + y * 0.4,
+    );
+  }
+}
+export function drawOcean(
+  c: Context,
+  s: GameState,
+  cam: CameraState,
+  w: number,
+  h: number,
+  selected: Point | null,
+  planning: boolean,
+  reduced: boolean,
+) {
+  if (w < 1 || h < 1 || !s.unlockedTechs.includes('maritime')) return;
+  const map = ocean(s),
+    m = s.maritime,
+    z = cam.zoom,
+    t = reduced ? 0 : s.simTimeSec;
+  if (z >= 0.26 && cam.x - (w / 64 + h / 32 + 4) / z > s.width) {
+    c.lineWidth = 1;
+    c.strokeStyle = '#75c7cf55';
+    c.beginPath();
+    for (let i = 0; i < 100; i++) {
+      const x = (i * 167.3 + t * 4) % w,
+        y = (i * 97.7) % h;
+      c.moveTo(x, y);
+      c.quadraticCurveTo(x + 6, y + 2 * Math.sin(i + t), x + 14, y - 1);
+    }
+    c.stroke();
+  }
+  const project = (x: number, y: number, e = 3) => gridToScreen(x, y, e, cam, s, w, h);
+  const radius = Math.ceil((w / 64 + h / 32 + 4) / z);
+  if (z < 0.26) {
+    c.fillStyle = '#1c678a';
+    c.fillRect(0, 0, w, h);
+    for (const tile of s.tiles) {
+      if (tile.biome === 'water') continue;
+      const { sx, sy } = project(tile.x, tile.y);
+      c.fillStyle = tile.buildingId ? '#ffc069' : tile.biome === 'forest' ? '#477154' : '#899655';
+      c.fillRect(sx - 20 * z, sy - 12 * z, 40 * z + 1, 24 * z + 1);
+    }
+  }
+  if (!m?.discovered) {
+    const { sx, sy } = project(map.x + map.center, map.center);
+    c.save();
+    c.translate(sx, sy);
+    c.scale(36 * z * map.center, 18 * z * map.center);
+    const fog = c.createRadialGradient(0, 0, 0, 0, 0, 1.55);
+    fog.addColorStop(0, '#cbe5eaa8');
+    fog.addColorStop(1, '#badcef00');
+    c.fillStyle = fog;
+    c.fillRect(-2, -2, 4, 4);
+    c.restore();
+    c.fillStyle = '#c8e8ed';
+    c.font = 'bold 14px sans-serif';
+    c.fillText('TROPICA  /  ?', sx - 50, sy);
+  } else if (cam.x + radius >= map.x - 16) {
+    const key = [
+      w,
+      h,
+      cam.x,
+      cam.y,
+      z,
+      cam.rotation,
+      planning,
+      selected?.x,
+      selected?.y,
+      m.owned.length,
+      m.buildings.length,
+      m.buildings.at(-1)?.id,
+      Object.values(m.depleted).filter((n) => n >= 49995).length,
+    ].join('/');
+    const layer = layers.get(s) ?? { key: '', canvas: document.createElement('canvas') };
+    if (layer.key !== key) {
+      layers.set(s, layer);
+      layer.key = key;
+      layer.canvas.width = w;
+      layer.canvas.height = h;
+      const c = layer.canvas.getContext('2d')!;
+      const trees: (Point & { seed: number })[] = [];
+      const occupied = new Set(m.buildings.map((b) => b.y * map.width + b.x));
+      // Shallows fade into the ocean beyond the coastal shelf.
+      for (
+        let y = Math.max(0, Math.floor(cam.y - radius));
+        y <= Math.min(map.height - 1, cam.y + radius);
+        y++
+      ) {
+        const row = map.rows[y];
+        for (let i = 1; i <= 5; i++)
+          for (const x of [row.west - i, row.east + i]) {
+            const { sx, sy } = project(x, y);
+            const a = 32 * z + 1,
+              b = 16 * z + 1;
+            poly(
+              c,
+              ['', '#50c6b8', '#35afae', '#299ca7', '#21869e', '#217692'][i],
+              sx - a,
+              sy,
+              sx,
+              sy - b,
+              sx + a,
+              sy,
+              sx,
+              sy + b,
+            );
+            if (i === 1 && z > 0.42) {
+              c.strokeStyle = '#c1ffea99';
+              c.lineWidth = z;
+              c.beginPath();
+              c.moveTo(sx - 8 * z, sy);
+              c.lineTo(sx + 8 * z, sy + z * Math.sin(t + y));
+              c.stroke();
+            }
+          }
+      }
+      for (
+        let y = Math.max(0, Math.floor(cam.y - radius));
+        y <= Math.min(map.height - 1, cam.y + radius);
+        y++
+      ) {
+        const row = map.rows[y];
+        for (
+          let x = Math.max(row.west, Math.floor(cam.x - radius));
+          x <= Math.min(row.east, cam.x + radius);
+          x++
+        ) {
+          const { sx, sy } = project(x, y);
+          if (sx < -40 * z || sx > w + 40 * z || sy < -20 * z || sy > h + 60 * z) continue;
+          if (z < 0.26) {
+            const r = map.deposits[y][x - row.west];
+            c.fillStyle =
+              Math.min(x - row.west, row.east - x) < 3
+                ? '#dcbc76'
+                : r === 'volcanic_crystal'
+                  ? '#874f46'
+                  : r === 'mahogany'
+                    ? '#298054'
+                    : r
+                      ? '#7c9580'
+                      : '#72b069';
+            c.fillRect(sx - 20 * z, sy - 12 * z, 40 * z + 1, 24 * z + 1);
+            continue;
+          }
+          const cell = terrain(s, x, y)!,
+            r = cell.resource;
+          const beach = Math.min(x - row.west, row.east - x) < 3;
+          const color = beach
+            ? '#ecc98d'
+            : r === 'volcanic_crystal'
+              ? '#724946'
+              : r === 'mahogany'
+                ? '#398854'
+                : (x * 7 + y * 13) % 5
+                  ? '#72ad61'
+                  : '#7fb95f';
+          const a = 32 * z + 0.6,
+            b = 16 * z + 0.5;
+          poly(
+            c,
+            cell.owned ? color : shadeHex(color, -32),
+            sx - a,
+            sy,
+            sx,
+            sy - b,
+            sx + a,
+            sy,
+            sx,
+            sy + b,
+          );
+          if (planning || (selected?.x === x && selected.y === y)) {
+            c.strokeStyle =
+              selected?.x === x && selected.y === y ? 'white' : cell.owned ? '#f8dc9677' : '#16223550';
+            c.stroke();
+          }
+          if (z > 0.42 && r && cell.left > 0 && !occupied.has(y * map.width + x)) {
+            if (r === 'mahogany') {
+              if ((x * 13 + y * 7) % 5 !== 0)
+                trees.push({
+                  seed: x * 37 + y * 23,
+                  x: sx + Math.sin(x * y) * 7 * z,
+                  y: sy + Math.cos(x * 7 + y) * 4 * z,
+                });
+              continue;
+            }
+            c.save();
+            c.translate(sx, sy);
+            c.scale(z, z);
+            for (let i = -1; i <= 1; i++) {
+              const u = i * 8,
+                l = (i ? 7 : 13) * (r === 'volcanic_crystal' ? 1.65 : 1);
+              poly(c, ITEMS[r].color, u - 6, 2, u - 2, -l, u + 6, 1, u, 5);
+              poly(c, '#ffffff66', u - 6, 2, u - 2, -l, u, 4);
+            }
+            c.restore();
+          }
+        }
+      }
+      for (const p of trees.sort((a, b) => a.y - b.y)) {
+        c.save();
+        c.translate(p.x, p.y);
+        const size = z * (1.15 + 0.35 * Math.sin(p.seed));
+        c.scale(size, size);
+        c.fillStyle = '#15392766';
+        c.beginPath();
+        c.ellipse(3, 2, 9, 4, 0, 0, Math.PI * 2);
+        c.fill();
+        if (Math.sin(p.seed * 3) > 0.45) palm(c);
+        else {
+          poly(c, '#804732', -3, 1, -1, -18, 2, -18, 3, 1);
+          for (const [x, y, r, color] of [
+            [0, -14, 10, '#124f42'],
+            [-5, -18, 7, '#226743'],
+            [5, -18, 8, '#287548'],
+            [0, -23, 7, '#419546'],
+          ] as const) {
+            c.fillStyle = color;
+            c.beginPath();
+            c.ellipse(x, y, r, r * 0.79, 0, 0, Math.PI * 2);
+            c.fill();
+          }
+        }
+        c.restore();
+      }
+    }
+    c.drawImage(layer.canvas, 0, 0);
+  }
+  if (z < 0.26) {
+    c.font = 'bold 13px sans-serif';
+    c.fillStyle = '#e2f6ff';
+    c.textAlign = 'center';
+    for (const [x, y, label] of [
+      [s.width / 2, s.height / 2, 'MAINLAND'],
+      [map.x + map.center, map.center, m?.discovered ? 'TROPICA' : ''],
+    ] as const) {
+      const { sx, sy } = project(x, y);
+      c.fillText(label, sx, sy - 22 * z * (label === 'MAINLAND' ? s.height : map.height) - 12);
+    }
+    c.textAlign = 'start';
+  }
+  if (planning)
+    for (let y = 0; y < s.height; y++) {
+      const x = map.east[y];
+      if (x < 0) continue;
+      const { sx, sy } = project(x, y, getEffectiveTileElevation(s, x, y));
+      c.fillStyle = '#f9c760';
+      c.fillRect(sx - 2, sy - 2, 4, 4);
+    }
+  for (const b of m?.buildings || []) {
+    const { sx, sy } = project(b.x, b.y, b.tropical ? 3 : getEffectiveTileElevation(s, b.x, b.y));
+    if (sx < -80 || sx > w + 80 || sy < -60 || sy > h + 100) continue;
+    c.save();
+    c.translate(sx, sy);
+    c.scale(Math.max(z, 0.24), Math.max(z, 0.24));
+    const def = sites[b.kind],
+      port = b.kind === 'Harbor' || b.kind === 'Shipyard',
+      roof = b.output
+        ? ITEMS[b.output].color
+        : def.beds
+          ? '#cd6941'
+          : def.mw < 0
+            ? '#dca03a'
+            : '#5ca4b4';
+    if (isTrack(b)) {
+      const neighbors = m!.buildings.filter(
+        (n) =>
+          Math.abs(n.x - b.x) + Math.abs(n.y - b.y) === 1 &&
+          (isStation(n) || isTrack(n) || n.kind === 'Harbor'),
+      );
+      box(c, 0, 0, 0.95, 0.95, 1, '#78755e');
+      for (const n of neighbors) {
+        const end = project(n.x, n.y);
+        for (const side of [-3, 3]) {
+          c.strokeStyle = '#303131';
+          c.lineWidth = 2;
+          c.beginPath();
+          c.moveTo(0, side);
+          c.lineTo((end.sx - sx) / z / 2, side + (end.sy - sy) / z / 2);
+          c.stroke();
+        }
+      }
+      c.restore();
+      continue;
+    }
+    box(c, 0, 0, 0.98, 0.98, 4, '#89969a');
+    if (port) {
+      box(c, -8, -6, 0.43, 0.65, 12, '#517693');
+      for (let i = 0; i < b.level; i++)
+        box(c, 5 + i * 3, 2 - i * 2, 0.24, 0.1, 6, i % 2 ? '#ba623d' : '#539296');
+      crane(c, 5, -4, t);
+      if (b.level > 2) crane(c, -10, -10, t + 2);
+    } else {
+      const high = def.beds ? 10 + def.beds / 10 : 13;
+      box(c, 0, -4, 0.64, 0.65, high, '#b3b8ad');
+      box(c, 0, -4 - high, 0.7, 0.7, 3, roof);
+      if (def.beds) {
+        for (let i = 0; i < high - 4; i += 6)
+          for (let j = 0; j < 3; j++) {
+            c.fillStyle = '#ffdc96';
+            c.fillRect(-17 + j * 5, -high + i + j * 2, 3, 3);
+          }
+      } else if (/Miner|Drill|Excavator/.test(b.kind)) crane(c, 0, -19, t);
+      else drawIsoCylinder(c, 9, -14, 5, 3, 16, 1, '#596a72', roof, 3);
+    }
+    if (b.paused || b.status.startsWith('Need')) {
+      c.fillStyle = '#ffba48';
+      c.font = 'bold 16px sans-serif';
+      c.fillText('!', -3, -43);
+    }
+    c.restore();
+  }
+  for (const station of m?.buildings || []) {
+    if (!station.shuttle) continue;
+    for (const offset of [0.55, 0]) {
+      const p = railPosition(station.shuttle, offset),
+        { sx, sy } = project(p.x, p.y);
+      c.save();
+      c.translate(sx, sy);
+      c.scale(z, z);
+      box(c, 0, 0, 0.36, 0.33, 6, offset ? '#a56b43' : '#eda632');
+      if (!offset) box(c, 0, -6, 0.2, 0.2, 6, '#485d62');
+      c.restore();
+    }
+  }
+  for (const v of m?.ships || []) {
+    const p = position(s, v),
+      { sx, sy } = project(p.x, p.y),
+      k = Math.max(0.32, z) * (0.8 + v.size * 0.37);
+    c.save();
+    c.translate(sx, sy + Math.sin(t * 2) * z);
+    c.scale(k, k);
+    const next = position(s, { ...v, time: Math.max(0, v.time - 0.1) }),
+      q = project(next.x, next.y);
+    if (q.sx < sx) c.scale(-1, 1);
+    if (q.sy < sy) c.transform(1, -0.8, 0, 1, 0, 0);
+    if (v.phase === 'sailing') poly(c, '#b9f4f586', -20, -9, -64, -16, -34, -12, -56, -32);
+    poly(c, '#973f29', -31, -12, 16, 10, 35, 6, 24, 16, 12, 17, -28, -2);
+    poly(c, '#263948', -33, -15, 14, 7, 36, 3, 29, 12, 13, 14, -30, -7);
+    poly(c, '#bac3b9', -33, -15, -16, -21, 31, -1, 36, 3, 14, 8);
+    box(c, -16, -12, 0.27, 0.25, 11, '#ebefe3');
+    box(c, -16, -23, 0.22, 0.21, 4, '#395e73');
+    for (let i = 0; i < 2 + v.size * 2; i++)
+      box(
+        c,
+        -5 + i * 5,
+        -9 + i * 2.35,
+        0.17,
+        0.24,
+        7 + v.size * 2,
+        ['#d5653c', '#e3ad42', '#3a869c'][i % 3],
+      );
+    if (v.size === 1) crane(c, 12, -4, t);
+    c.restore();
+  }
+}

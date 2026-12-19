@@ -1,3 +1,4 @@
+import {breakdown} from '../engine/maritime';
 import React, { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import { ITEM_LIST } from '../data/items';
@@ -21,6 +22,7 @@ interface MarketItemRowProps {
   currentPrice: number;
   reserveQty: number;
   autoSell: boolean;
+  locations?: string;
   stock: number;
   sellableStock: number;
   onSellItem: (itemId: ItemId, qty: number) => void;
@@ -35,7 +37,7 @@ const MarketItemRow = React.memo<MarketItemRowProps>(
     currentPrice,
     reserveQty,
     autoSell,
-    stock,
+    locations,stock,
     sellableStock,
     onSellItem,
     onToggleAutoSell,
@@ -68,7 +70,7 @@ const MarketItemRow = React.memo<MarketItemRowProps>(
           </span>
         </td>
         <td className="py-2 px-3 text-right font-mono-num text-ice">
-          <div>{stock}</div>
+          <div title={locations}>{stock}</div>{locations&&<small>{locations}</small>}
           {retailerNames && (
             <div
               className={`text-[10px] ${
@@ -404,6 +406,7 @@ export const EconomyView: React.FC<EconomyViewProps> = ({
                       reserveQty={m.reserveQty}
                       autoSell={m.autoSell}
                       stock={stock}
+                      locations={state.maritime && stock?((b)=>'Home '+b.home+' · Tropica '+b.island+' · Sea '+b.transit)(breakdown(state,item.id)):undefined}
                       sellableStock={sellableStock}
                       onSellItem={onSellItem}
                       onToggleAutoSell={onToggleAutoSell}

@@ -1,0 +1,302 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  stepSimulation,
+  createNewGameState,
+  recomputeGlobalStock,
+  sellItemFromMarket,
+} from '../src/engine/simulation';
+import { migrateGameState } from '../src/engine/landExpansion';
+import {
+  sea,
+  cancelJob,
+  requestMaterials,
+  recover,
+  ocean,
+  terrain,
+  build,
+  purchase,
+  commission,
+  upgradePort,
+  upgrade,
+  stats,
+  explore,
+  pay,
+  position,
+  tickSea,
+  gate,
+  breakdown,
+} from '../src/engine/maritime';
+import { processes, sites } from '../src/data/maritime';
+import { validatePlacement } from '../src/engine/placement';
+import { MAX_ERA, TECH_MAP } from '../src/data/technologies';
+
+function setup() {
+  const s = createNewGameState({
+    mode: 'sandbox',
+    mapSize: 'small',
+    seed: 'island',
+    difficulty: 'balanced',
+    abundance: 'standard',
+    startingMoney: 1e9,
+    initialSpeed: 1,
+    startingEra: 1,
+    enableTutorial: false,
+    sandboxOptions: {
+      instantBuild: true,
+      unlockAllTech: true,
+      unlimitedMoney: true,
+      unlimitedStorage: false,
+    },
+  });
+  for (const plot of Object.values(s.expansion!.plots)) plot.purchased = true;
+  s.researchPoints = 1e6;
+  const m = sea(s);
+  m.home = {
+    steel: 100000,
+    logs: 50000,
+    tools: 1000,
+    machinery: 1000,
+    marine_fuel: 50000,
+    electronic_components: 500,
+    reinforced_alloy: 6000,
+    mahogany_planks: 2000,
+    titanium_alloy: 1000,
+    reinforced_timber: 500,
+    electronics: 250,
+    advanced_components: 10,
+  };
+  const map = ocean(s);
+  for (const kind of ['Harbor', 'Shipyard']) {
+    assert.ok(map.east.some((x, y) => x >= 0 && !build(s, x, y, kind)));
+  }
+  const [home, yard] = m.buildings;
+  assert.equal(commission(s, yard, home, 0), '');
+  tickSea(s, 1);
+  return { s, m, home, yard, map, v: m.ships[0] };
+}
+function connected() {
+  const a = setup(),
+    { s, v, map, m, home } = a;
+  assert.equal(explore(s, v), '');
+  for (let i = 0; i < 130; i++) {
+    tickSea(s, 1);
+    const p = position(s, v);
+    if (v.phase === 'sailing')
+      assert.ok(p.x > map.east[Math.round(p.y)] && !terrain(s, Math.round(p.x), Math.round(p.y)));
+  }
+  assert.ok(m.discovered);
+  assert.equal(build(s, map.x, map.center, 'Harbor'), '');
+  const port = m.buildings.at(-1)!;
+  m.routes.push({
+    id: 'supply',
+    name: 'Supply',
+    from: home.id,
+    to: port.id,
+    auto: true,
+    refuel: true,
+    out: [{ item: 'steel', qty: 200, reserve: 0 }],
+    back: [{ item: 'logs', qty: 50, reserve: 0 }],
+    minimum: 0,
+    wait: 0,
+    reserve: 0,
+    paused: false,
+    priority: false,
+  });
+  v.route = 'supply';
+  return { ...a, port };
+}
+test('legacy era 8 remains and maritime milestones gate later eras', () => {
+  const { s } = setup();
+  delete s.maritime;
+  s.sandboxOptions.unlockAllTech = false;
+  s.currentEra = 8;
+  s.unlockedTechs = s.unlockedTechs.filter((k) => TECH_MAP[k].era <= 8);
+  const old = migrateGameState(structuredClone(s));
+  assert.equal(old.currentEra, 8);
+  assert.equal(MAX_ERA, 12);
+  assert.deepEqual(old.unlockedTechs, s.unlockedTechs);
+  assert.deepEqual(TECH_MAP.maritime.prerequisites, ['apex_fusion_reactors']);
+  assert.ok(gate(old, 'maritime'));
+  old.producedLifetime.advanced_reactor = 1;
+  old.economy.money = 500000;
+  assert.equal(gate(old, 'maritime'), '');
+  for (const k of ['freight', 'ocean_alloys', 'volcanic']) assert.ok(gate(old, k));
+});
+test('expedition, locked territory, local spending, tropical workforce and independent grid', () => {
+  const { s, m, map } = connected(),
+    x = map.x,
+    y = map.center;
+  assert.ok(!validatePlacement(s, 'sales_tunnel', x + 2, y, 0).valid);
+  assert.ok(build(s, x + 13, y, 'Small Diesel Generator'));
+  assert.equal(purchase(s, x + 13, y), '');
+  assert.ok(pay(s, true, 0, { steel: 301 }));
+  assert.equal(build(s, x + 1, y, "Workers' House"), '');
+  assert.equal(build(s, x + 4, y, 'Tropical Lumber Mill'), '');
+  tickSea(s, 10);
+  assert.equal(m.people, 0);
+  assert.equal(build(s, x + 2, y, 'Small Diesel Generator'), '');
+  s.utilities.powerEfficiency = 0;
+  for (let i = 0; i < 40; i++) tickSea(s, 1);
+  assert.ok(m.people > 0 && m.island.mahogany! > 0);
+});
+test('save in transit conserves cargo and prevents remote sales', () => {
+  const { s, m, v } = connected();
+  m.home.steel = 200;
+  for (let i = 0; i < 20; i++) tickSea(s, 1);
+  assert.equal(v.phase, 'sailing');
+  assert.equal(v.tank, 20);
+  recomputeGlobalStock(s);
+  assert.deepEqual(breakdown(s, 'steel'), { home: 0, island: 300, transit: 200 });
+  assert.equal(sellItemFromMarket(s, 'steel', 200).sold, 0);
+  const loaded = migrateGameState(JSON.parse(JSON.stringify(s)));
+  for (let i = 0; i < 150; i++) tickSea(loaded, 1);
+  recomputeGlobalStock(loaded);
+  assert.equal(loaded.globalStock.steel, 500);
+  assert.equal(loaded.maritime?.island.steel, 500);
+  assert.equal(loaded.maritime?.island.logs, 100);
+  assert.equal(loaded.maritime?.deliveries, 2);
+});
+test('shipyard reserves slots, all three classes consume materials, upgrades and queue persist', () => {
+  const { s, m, home, yard, v } = setup();
+  s.sandboxOptions.instantBuild = false;
+  assert.ok(commission(s, yard, home, 1));
+  assert.equal(commission(s, yard, home, 0), '');
+  assert.ok(commission(s, yard, home, 0));
+  assert.equal(upgradePort(s, home), '');
+  assert.equal(commission(s, yard, home, 1), '');
+  assert.equal(upgradePort(s, home), '');
+  assert.equal(commission(s, yard, home, 2), '');
+  assert.ok(!m.home.reinforced_timber);
+  assert.equal(upgrade(s, v, 'Cargo'), '');
+  assert.equal(stats(v).capacity, 625);
+  tickSea(s, 100);
+  const copy = migrateGameState(structuredClone(s));
+  assert.equal(copy.maritime!.jobs[0].time, 200);
+  for (let i = 0; i < 3100; i++) tickSea(copy, 1);
+  assert.deepEqual(
+    copy.maritime!.ships.map((a) => a.size),
+    [0, 0, 1, 2],
+  );
+});
+test('every industrial recipe consumes its inputs and delivers the specified output', () => {
+  for (const r of processes) {
+    const { s, m } = setup();
+    const id = 'process';
+    m.buildings.push({
+      id,
+      x: 0,
+      y: 0,
+      tropical: false,
+      kind: r.site,
+      name: id,
+      level: 1,
+      output: r.item,
+      progress: 0,
+      paused: false,
+      status: '',
+    });
+    m.home = { ...r.input };
+    assert.ok(sites[r.site]);
+    tickSea(s, r.seconds);
+    assert.deepEqual(m.home, { [r.item]: r.qty });
+  }
+});
+test('50 automated vessels share one stock without overbooking cargo', () => {
+  const { s, m, v } = connected();
+  m.home.steel = 750;
+  for (let i = 1; i < 50; i++) m.ships.push({ ...structuredClone(v), id: String(i) });
+  const start = performance.now();
+  for (let i = 0; i < 600; i++) tickSea(s, 1);
+  console.log('50 ships / 600 ticks ms', Math.round(performance.now() - start));
+  recomputeGlobalStock(s);
+  assert.equal(s.globalStock.steel, 1050);
+  assert.ok(m.deliveries >= 4);
+});
+
+test('requests use an assigned route and emergency tow returns a visiting vessel without minting fuel', () => {
+  const { s, m, v, home } = connected();
+  m.routes[0].auto = false;
+  assert.equal(requestMaterials(s, { steel: 600 }, m.routes[0]), '');
+  assert.equal(m.routes[0].out[0].qty, 300);
+  m.routes[0].auto = false;
+  for (let i = 0; i < 110; i++) tickSea(s, 1);
+  assert.equal(m.island.steel, 600);
+  assert.notEqual(v.port, home.id);
+  const fuel = v.tank;
+  assert.equal(recover(s, v), '');
+  for (let i = 0; i < 190; i++) tickSea(s, 1);
+  assert.equal(v.port, home.id);
+  assert.equal(v.tank, fuel);
+});
+
+test('Tropica trains move batches to a harbor without selling, even across a reload', () => {
+  const { s, m, map } = connected(),
+    x = map.x,
+    y = map.center;
+  m.island.machinery = 1;
+  for (const [dx, dy, k] of [
+    [1, 0, 'Tropical Track'],
+    [2, 0, 'Tropical Track'],
+    [3, 0, 'Tropical Freight Station'],
+    [4, 0, 'Tropical Lumber Mill'],
+    [2, 1, 'Small Diesel Generator'],
+    [3, 1, "Workers' House"],
+  ] as const) {
+    assert.equal(build(s, x + dx, y + dy, k), '');
+  }
+  m.people = 30;
+  const balance = s.economy.money;
+  tickSea(s, 6);
+  recomputeGlobalStock(s);
+  assert.deepEqual(breakdown(s, 'mahogany'), { home: 0, transit: 1, island: 0 });
+  const copy = migrateGameState(structuredClone(s));
+  tickSea(copy, 2);
+  recomputeGlobalStock(copy);
+  assert.deepEqual(breakdown(copy, 'mahogany'), { home: 0, transit: 0, island: 1 });
+  assert.equal(copy.economy.money, balance);
+  assert.equal(
+    validatePlacement(copy, 'sales_tunnel', x, y, 1).reason,
+    'Train selling tunnels are only available on the original island.',
+  );
+});
+
+test('a partially built ship refunds unused materials only once and frees its slot', () => {
+  const { s, m, yard, home } = setup();
+  s.sandboxOptions.instantBuild = false;
+  const steel = m.home.steel!;
+  assert.equal(commission(s, yard, home, 0), '');
+  tickSea(s, 150);
+  const job = m.jobs[0];
+  assert.equal(cancelJob(s, job), '');
+  assert.ok(cancelJob(s, job));
+  assert.equal(m.home.steel, steel - 150);
+  assert.equal(commission(s, yard, home, 0), '');
+});
+
+test('all four gates allow an era 8 company to research in order without losing unlocks', () => {
+  const { s, m } = connected();
+  s.sandboxOptions.unlockAllTech = false;
+  s.currentEra = 8;
+  const original = s.unlockedTechs.filter((k) => TECH_MAP[k].era <= 8);
+  s.unlockedTechs = [...original];
+  s.economy.money = 15e6;
+  s.producedLifetime = {
+    advanced_reactor: 1,
+    mahogany_planks: 4,
+    refined_cobalt: 3,
+    tungsten_ingot: 2,
+    drill_head: 1,
+  };
+  m.deliveries = 2;
+  m.ships.push({ ...m.ships[0], id: 'medium', size: 1 }, { ...m.ships[0], id: 'large', size: 2 });
+  for (const tech of Object.values(TECH_MAP).filter((t) => t.era > 8)) {
+    assert.ok(tech.prerequisites.every((k) => s.unlockedTechs.includes(k)));
+    assert.equal(gate(s, tech.id), '');
+    s.activeTechId = tech.id;
+    stepSimulation(s, 1);
+    assert.equal(s.currentEra, tech.era);
+    assert.ok(s.unlockedTechs.includes(tech.id));
+  }
+  assert.ok(original.every((k) => s.unlockedTechs.includes(k)));
+});
