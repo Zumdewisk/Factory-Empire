@@ -1,6 +1,4 @@
 export const seaSwedish: Record<string, string> = {
-  "Tropical Track": "Tropiskt järnvägsspår",
-  "Tropical Freight Station": "Tropisk godsstation",
   "Harbor": "Hamn",
   "Shipyard": "Varv",
   "Cargo Warehouse": "Godsmagasin",

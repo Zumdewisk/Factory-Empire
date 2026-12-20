@@ -36,7 +36,7 @@ import {
   findConnectedSalesTunnel,
   findConnectedStationForTunnel,
   getSalesTunnelTrackTiles,
-  getStationTrackTiles,
+  connectsToStation,
   getStationTrain,
   getTrainCargoTotal,
   getTunnelDoorDirection,
@@ -3994,20 +3994,7 @@ function isRailConnected(
   const b = state.buildings[tile.buildingId];
   if (!b) return false;
   if (b.defId === 'railway' || b.defId === 'bridge_rail') return true;
-  if (b.defId === 'train_station') {
-    const { corridor } = getStationTrackTiles(b);
-    const first = corridor[0];
-    const last = corridor[corridor.length - 1];
-    const stepX = Math.sign(corridor[1].x - first.x);
-    const stepY = Math.sign(corridor[1].y - first.y);
-    if (gx === first.x && gy === first.y && fromGx === first.x - stepX && fromGy === first.y - stepY) {
-      return true;
-    }
-    if (gx === last.x && gy === last.y && fromGx === last.x + stepX && fromGy === last.y + stepY) {
-      return true;
-    }
-    return false;
-  }
+  if (b.defId === 'train_station') return connectsToStation(b, fromGx, fromGy);
   if (b.defId === 'sales_tunnel') {
     const { entryTile, doorDir } = getSalesTunnelTrackTiles(b);
     const doorVecs: Record<Direction, [number, number]> = {
@@ -4022,7 +4009,7 @@ function isRailConnected(
   return false;
 }
 
-function drawRailTileRaw(
+export function drawRailTileRaw(
   ctx: CanvasRenderingContext2D,
   sx: number,
   sy: number,

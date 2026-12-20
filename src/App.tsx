@@ -1,3 +1,5 @@
+import { islandRail } from './engine/siteArea';
+import { seaText } from './i18n/seaText';
 import {gate} from './engine/maritime';
 import { placementMessage } from './i18n/placementMessage';
 import { markConstruction } from './engine/visualMotion';
@@ -299,6 +301,7 @@ export default function App() {
   const setActiveBuildDefId = useCallback((id: string | null) => {
     const def = id ? BUILDINGS[id] : undefined;
     const layer = def?.isPowerLine ? 'power' : def?.isWaterPipe ? 'water' : null;
+    if (id) setMaritimeSite(null);
     setBuildSelection(id);
     setBuildOverlay(layer);
     if (layer) markTutorialSignal('usedUtilityOverlay');
@@ -834,6 +837,18 @@ export default function App() {
   ) => {
     const st = stateRef.current;
     const tile = getTile(st, gx, gy);
+    if (!tile && toolMode === 'build' && effectiveBuildDefId && islandRail(effectiveBuildDefId)) {
+      const result = placeBuilding(st,effectiveBuildDefId,gx,gy,opts?.rotation ?? buildRotation);
+      if (result.ok && result.siteId) {
+        pushUndoOp({ kind: 'place', buildingId: result.siteId, costPaid: result.costPaid ?? 0 }, opts?.batchId);
+        soundEngine.playBuild();
+      } else if (result.reason && !opts?.silentIfOccupied) {
+        soundEngine.playError();
+        pushAlert(st,'warning',seaText(placementMessage(result.reason, settings.language),settings.language));
+      }
+      forceHudRefresh();
+      return;
+    }
     if (!tile) return;
 
     if (toolMode === 'demolish') {

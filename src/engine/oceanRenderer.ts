@@ -1,16 +1,17 @@
+import { drawMaritimeModel } from './maritimeModels';
 import { coneScale, drawCone, hitsCone } from './volcano';
-import { railPosition, isTrack, isStation } from './tropicalRail';
+import { railPosition, isTrack, isStation, stationLink } from './tropicalRail';
 import { BUILDINGS } from '../data/buildings';
 import { getLayoutCache, getLayoutRevision } from './stateCache';
 import { detail, noise } from './artDirection';
-import { biomeTopColor, drawOverviewBuildings, gridToScreen } from './renderer';
+import { biomeTopColor, drawRailTileRaw, drawOverviewBuildings, gridToScreen } from './renderer';
 import { getExpansionOreItem, isExpansionDeposit } from './landExpansion';
 import { getEffectiveTileElevation } from './placement';
-import { drawIsoBoxTextured, drawIsoCylinder, shadeHex } from './buildingRenderer';
-import { ocean, terrain, position, type Point } from './maritime';
-import { sites } from '../data/maritime';
+import { drawDetailedBuilding, drawIsoBoxTextured, shadeHex } from './buildingRenderer';
+import { ocean, terrain, position, type Facility, type Point } from './maritime';
+import { areaOf, cells, contains, siteDefinition, type SiteArea } from './siteArea';
 import { ITEMS } from '../data/items';
-import type { GameState, CameraState, GraphicsQuality } from '../types/game';
+import type { GameState, CameraState, GraphicsQuality, BuildingInstance } from '../types/game';
 
 type Context = CanvasRenderingContext2D;
 const layers = new WeakMap<GameState, { key: string; canvas: HTMLCanvasElement }>();
@@ -309,7 +310,10 @@ export function drawOcean(
       layer.canvas.height = h;
       const c = layer.canvas.getContext('2d')!;
       const trees: (Point & { seed: number })[] = [];
-      const occupied = new Set(m?.buildings.map((b) => b.y * map.width + b.x));
+      const occupied = new Set<number>();
+      for (const b of m?.buildings ?? []) {
+        if (b.tropical) for (const p of cells(areaOf(b))) occupied.add(p.y * map.width + p.x);
+      }
       // Shallows fade into the ocean beyond the coastal shelf.
       for (
         let y = Math.max(0, Math.floor(cam.y - radius));
@@ -457,75 +461,76 @@ export function drawOcean(
       c.fillStyle = '#f9c760';
       c.fillRect(sx - 2, sy - 2, 4, 4);
     }
+  // Paint taller facilities behind their nearer neighbours, independent of build order.
+  const visibleSites = [];
+  const railLinks = new Map<number, Facility>();
   for (const b of m?.buildings || []) {
-    const { sx, sy } = project(b.x, b.y, b.tropical ? 3 : getEffectiveTileElevation(s, b.x, b.y));
-    if (sx < -80 || sx > w + 80 || sy < -60 || sy > h + 100) continue;
+    const area = areaOf(b);
+    if (b.tropical && (isTrack(b) || isStation(b) || b.kind === 'Harbor')) {
+      for (const p of cells(area)) railLinks.set(p.y * map.width + p.x, b);
+    }
+    const { sx, sy } = project(area.x + (area.w-1)/2, area.y + (area.h-1)/2,
+      b.tropical ? 3 : getEffectiveTileElevation(s, b.x, b.y));
+    const size = Math.max(area.w, area.h);
+    if (sx < -34*z*size || sx > w + 34*z*size || sy < -19*z*size || sy > h + 50*z*size) continue;
     if (b.tropical && behindCone(sx, sy)) continue;
+    visibleSites.push({ b, sx, sy, area, size });
+  }
+  if (showDetails) visibleSites.sort((a, b) => a.sy - b.sy);
+  for (const { b, sx, sy, area, size } of visibleSites) {
     if (!showDetails) {
-      const size = Math.max(2, 32 * z);
+      const width = Math.max(2, 32 * z * size);
       c.fillStyle = isTrack(b) ? '#535866' : '#ffc069';
-      c.fillRect(sx - size / 2, sy - size / 4, size, Math.max(2, size / 2));
+      c.fillRect(sx - width / 2, sy - width / 4, width, Math.max(2, width / 2));
+      continue;
+    }
+    if (isTrack(b)) {
+      const linked = [1, map.width, -1, -map.width].map(d => {
+        const neighbor = railLinks.get(b.y * map.width + b.x + d);
+        return !!neighbor && (!isStation(neighbor) || stationLink(neighbor, b));
+      });
+      if (!linked.some(Boolean)) {
+        const axis = (b.rotation ?? 0) % 2 ? 0 : 1;
+        linked[axis] = linked[axis+2] = true;
+      }
+      const side = (i: number) => linked[(i + 4 - cam.rotation) % 4];
+      drawRailTileRaw(c, sx, sy, z, false, side(0), side(1), side(2), side(3));
       continue;
     }
     c.save();
     c.translate(sx, sy);
     c.scale(z, z);
-    const def = sites[b.kind],
-      port = b.kind === 'Harbor' || b.kind === 'Shipyard',
-      roof = b.output
-        ? ITEMS[b.output].color
-        : def.beds
-          ? '#cd6941'
-          : def.mw < 0
-            ? '#dca03a'
-            : '#5ca4b4';
-    if (isTrack(b)) {
-      const neighbors = m!.buildings.filter(
-        (n) =>
-          Math.abs(n.x - b.x) + Math.abs(n.y - b.y) === 1 &&
-          (isStation(n) || isTrack(n) || n.kind === 'Harbor'),
-      );
-      box(c, 0, 0, 0.95, 0.95, 1, '#78755e');
-      for (const n of neighbors) {
-        const end = project(n.x, n.y);
-        for (const side of [-3, 3]) {
-          c.strokeStyle = '#303131';
-          c.lineWidth = 2;
-          c.beginPath();
-          c.moveTo(0, side);
-          c.lineTo((end.sx - sx) / z / 2, side + (end.sy - sy) / z / 2);
-          c.stroke();
-        }
-      }
-      c.restore();
-      continue;
-    }
-    box(c, 0, 0, 0.98, 0.98, 4, '#89969a');
-    if (settings.showBuildingDetails === false) {
-      box(c, 0, -4, 0.72, 0.72, 13, roof);
-    } else if (port) {
-      box(c, -8, -6, 0.43, 0.65, 12, '#517693');
-      for (let i = 0; i < b.level; i++)
-        box(c, 5 + i * 3, 2 - i * 2, 0.24, 0.1, 6, i % 2 ? '#ba623d' : '#539296');
-      crane(c, 5, -4, machineryTime);
-      if (b.level > 2) crane(c, -10, -10, machineryTime + 2);
+    const dw = cam.rotation % 2 ? area.h : area.w;
+    const dh = cam.rotation % 2 ? area.w : area.h;
+    const chosen = selected && contains(area, selected.x, selected.y);
+    if (isStation(b)) {
+      const station = {
+        id: b.id, defId: b.kind, rotation: b.rotation ?? 0, level: b.level,
+        constructionProgress: 1, craftProgress: 0, status: b.paused ? 'paused' : 'running',
+      } as BuildingInstance;
+      drawDetailedBuilding(c, 0, 0, size / BUILDINGS.train_station.width, station, !!chosen,
+        machineryTime, cam.rotation, undefined, b.shuttle ? 'green' : 'idle');
     } else {
-      const high = def.beds ? 10 + def.beds / 10 : 13;
-      box(c, 0, -4, 0.64, 0.65, high, '#b3b8ad');
-      box(c, 0, -4 - high, 0.7, 0.7, 3, roof);
-      if (def.beds) {
-        for (let i = 0; i < high - 4; i += 6)
-          for (let j = 0; j < 3; j++) {
-            c.fillStyle = '#ffdc96';
-            c.fillRect(-17 + j * 5, -high + i + j * 2, 3, 3);
-          }
-      } else if (/Miner|Drill|Excavator/.test(b.kind)) crane(c, 0, -19, machineryTime);
-      else drawIsoCylinder(c, 9, -14, 5, 3, 16, 1, '#596a72', roof, 3);
+      c.save();
+      c.scale(dw < dh ? -size : size, size);
+      const drawn = settings.showBuildingDetails !== false &&
+        drawMaritimeModel(c, b.kind, b.paused ? 0 : machineryTime);
+      c.restore();
+      if (!drawn) {
+        const def = siteDefinition(b.kind);
+        const roof = b.output ? ITEMS[b.output].color : def.beds ? '#cd6941' : def.mw < 0 ? '#dca03a' : '#5ca4b4';
+        box(c, 0, 0, dw*.98, dh*.98, 4, '#89969a');
+        box(c, 0, -4, dw*.72, dh*.72, 13*size, roof);
+      }
+      if (b.kind === 'Harbor' || b.kind === 'Shipyard') {
+        c.fillStyle = '#ffca41';
+        for (let i = 0; i < b.level; i++) c.fillRect(16*(dw-dh)+i*5, 8*(dw+dh)-8-i*2.5, 4, 3);
+      }
     }
     if (b.paused || b.status.startsWith('Need')) {
       c.fillStyle = '#ffba48';
       c.font = 'bold 16px sans-serif';
-      c.fillText('!', -3, -43);
+      c.fillText('!', -3, -40*size);
     }
     c.restore();
   }
@@ -573,4 +578,25 @@ export function drawOcean(
     if (v.size === 1) crane(c, 12, -4, t);
     c.restore();
   }
+}
+
+// Draw above the cached terrain so moving a placement preview never rebuilds it.
+export function drawSiteArea(c: Context, s: GameState, cam: CameraState, w: number, h: number,
+  area: SiteArea, valid: boolean) {
+  c.save();
+  c.strokeStyle = valid ? '#92ffcb' : '#ff695c';
+  c.fillStyle = valid ? '#36dc9155' : '#f1423555';
+  for (const {x,y} of cells(area)) {
+    const {sx,sy} = gridToScreen(x,y,getEffectiveTileElevation(s,x,y),cam,s,w,h);
+    const r = 16*cam.zoom;
+    c.beginPath();
+    c.moveTo(sx-2*r,sy);
+    c.lineTo(sx,sy-r);
+    c.lineTo(sx+2*r,sy);
+    c.lineTo(sx,sy+r);
+    c.closePath();
+    c.fill();
+    c.stroke();
+  }
+  c.restore();
 }

@@ -1,3 +1,5 @@
+import { build, planSite } from './maritime';
+import { areaOf, busyRail, contains, islandRail, overlaps } from './siteArea';
 import { BUILDINGS } from '../data/buildings';
 import { getRecipesForBuilding } from '../data/recipes';
 import {
@@ -139,12 +141,16 @@ export function validatePlacement(
     }
   }
 
+  if (x >= state.width && islandRail(defId) && !ignoreBuildingId) {
+    const { error } = planSite(state, x, y, defId, rotation);
+    return error ? { valid: false, reason: error } : { valid: true };
+  }
   const { w, h } = getRotatedFootprint(def, rotation);
   if (x < 0 || y < 0 || x + w > state.width || y + h > state.height) {
     return { valid: false, reason: 'Out of map bounds' };
   }
 
-  if (state.maritime?.buildings.some(b=>b.x>=x && b.x<x+w && b.y>=y && b.y<y+h))
+  if (state.maritime?.buildings.some(b => overlaps(areaOf(b), {x,y,w,h})))
     return {valid:false, reason:'Maritime facility occupies this tile'};
   // Special 2x1 shoreline rule for Water Wheel: house tile on land, wheel tile in water
   if (defId === 'water_wheel') {
@@ -355,13 +361,18 @@ export function placeBuilding(
   x: number,
   y: number,
   rotation: Direction
-): { ok: boolean; building?: BuildingInstance; costPaid?: number; reason?: string } {
+): { ok: boolean; building?: BuildingInstance; siteId?: string; costPaid?: number; reason?: string } {
   const check = validatePlacement(state, defId, x, y, rotation);
   if (!check.valid) return { ok: false, reason: check.reason };
 
   const def = BUILDINGS[defId];
   const { w, h } = getRotatedFootprint(def, rotation);
   const costPaid = state.sandboxOptions.unlimitedMoney ? 0 : def.cost;
+
+  if (x >= state.width && islandRail(defId)) {
+    const reason = build(state, x, y, defId, rotation);
+    return reason ? { ok: false, reason } : { ok: true, costPaid, siteId: state.maritime!.buildings.at(-1)!.id };
+  }
 
   if (costPaid > 0) {
     state.economy.money -= costPaid;
@@ -542,6 +553,15 @@ export function removePlacedBuildingForUndo(
   costPaid: number
 ): boolean {
   const b = state.buildings[buildingId];
+  if (!b && state.maritime) {
+    const sites = state.maritime.buildings;
+    const site = sites.find(f => f.id === buildingId && islandRail(f.kind));
+    if (!site || busyRail(site,sites)) return false;
+    sites.splice(sites.indexOf(site),1);
+    state.economy.money += costPaid;
+    state.economy.totalSpent = Math.max(0,state.economy.totalSpent - costPaid);
+    return true;
+  }
   if (!b) return false;
   const def = BUILDINGS[b.defId];
   if (!def) return false;
@@ -602,7 +622,7 @@ export function restoreDemolishedBuildingForUndo(
   for (let dy = 0; dy < h; dy++) {
     for (let dx = 0; dx < w; dx++) {
       const tile = getTile(state, snapshot.x + dx, snapshot.y + dy);
-      if (state.maritime?.buildings.some(b=>b.x===snapshot.x+dx && b.y===snapshot.y+dy)) return false;
+      if (state.maritime?.buildings.some(b => contains(areaOf(b), snapshot.x+dx, snapshot.y+dy))) return false;
       if (!tile) return false;
       if (def.isPowerLine) {
         if (tile.powerLineId) return false;

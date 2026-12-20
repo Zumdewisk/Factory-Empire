@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { maritimeFrame, maritimeModelUrl } from '../src/engine/maritimeModels';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MaritimeCards } from '../src/components/BuildDock';
@@ -37,9 +39,27 @@ test('maritime cards stay visible and disabled until their research is complete'
     assert.equal(cards.length, menuSites.length);
     menuSites.forEach(([kind, site], index) => {
       const card = cards[index];
+      assert.ok(card.includes(maritimeModelUrl(kind)), kind);
       assert.ok(card.includes(kind.replaceAll("'", '&#x27;')), kind);
       assert.ok(card.includes('ERA ' + TECH_MAP[site.tech].era));
       assert.equal(card.startsWith('<button disabled'), !unlockedTechs.includes(site.tech));
     });
+  }
+});
+
+test('each maritime site has a distinct model and every animation frame is available', () => {
+  const urls = new Set<string>();
+  for (const [kind] of menuSites) {
+    const base = maritimeModelUrl(kind);
+    assert.ok(!urls.has(base), kind);
+    urls.add(base);
+    const frames = [0, Math.PI/6, Math.PI/3, Math.PI/2].map(t => maritimeFrame(kind, t));
+    for (const frame of new Set(frames)) {
+      const file = readFileSync(new URL('../public' + maritimeModelUrl(kind, frame), import.meta.url));
+      assert.equal(file.toString('ascii', 1, 4), 'PNG');
+      assert.equal(file.readUInt32BE(16), sites[kind].width * 96);
+      assert.equal(file.readUInt32BE(20), sites[kind].width * 96);
+      assert.equal(file[25], 6, 'expected RGBA');
+    }
   }
 });

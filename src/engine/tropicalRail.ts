@@ -1,3 +1,5 @@
+import { connectsToStation } from './railway';
+import { adjacent, nearestCell } from './siteArea';
 import type { Facility, Point } from './maritime';
 import type { Stock } from '../data/maritime';
 export interface Shuttle {
@@ -5,9 +7,12 @@ export interface Shuttle {
   distance: number;
   cargo: Stock;
 }
-const adjacent = (a: Point, b: Point) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y) === 1;
-export const isTrack = (b: Facility) => b.kind === 'Tropical Track';
-export const isStation = (b: Facility) => b.kind === 'Tropical Freight Station';
+export const isTrack = (b: Facility) => b.kind === 'railway';
+export const isStation = (b: Facility) => b.kind === 'train_station';
+export function stationLink(station: Facility, track: Point) {
+  if (!station.area || station.area.w === 1) return true;
+  return connectsToStation({x:station.x, y:station.y, rotation:station.rotation ?? 0}, track.x, track.y);
+}
 // Shortest four-connected path to a harbor. Keep a snapshot while the train
 // travels, so the return leg and a mid-trip save follow exactly the same track.
 function pathToPort(station: Facility, buildings: Facility[]) {
@@ -16,10 +21,14 @@ function pathToPort(station: Facility, buildings: Facility[]) {
     seen = new Set([station.id]);
   for (const path of paths) {
     for (const b of next) {
+      if (path.length === 1 && (b.kind === 'Harbor' || !stationLink(station, b))) continue;
       if (seen.has(b.id) || !adjacent(path.at(-1)!, b)) continue;
       seen.add(b.id);
       const route = [...path, b];
-      if (b.kind === 'Harbor' && route.length >= 3) return route.map(({ x, y }) => ({ x, y }));
+      if (b.kind === 'Harbor' && route.length >= 3) {
+        return [nearestCell(station, route[1]), ...path.slice(1).map(({x,y}) => ({x,y})),
+          nearestCell(b, path.at(-1)!)];
+      }
       if (isTrack(b)) paths.push(route);
     }
   }

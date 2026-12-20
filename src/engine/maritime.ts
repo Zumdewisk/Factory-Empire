@@ -1,6 +1,7 @@
-import { type Shuttle, advanceRail, dispatch, railSource, isStation } from './tropicalRail';
+import { type Shuttle, advanceRail, dispatch, railSource, isStation, isTrack, stationLink } from './tropicalRail';
 import { hashSeed, SeededNoise2D } from './prng';
-import type { GameState, ItemId } from '../types/game';
+import { adjacent, areaOf, cells, distanceSquared, islandRail, overlaps, siteDefinition, type SiteArea } from './siteArea';
+import type { GameState, ItemId, Direction } from '../types/game';
 import {
   sites,
   processes,
@@ -20,6 +21,8 @@ export interface Point {
   y: number;
 }
 export interface Facility extends Point {
+  area?: SiteArea;
+  rotation?: Direction;
   shuttle?: Shuttle;
   id: string;
   kind: string;
@@ -133,7 +136,9 @@ function generate(s: GameState) {
   const noise = new SeededNoise2D(hashSeed(s.seed) + 1007);
   const m = s.maritime;
   const occupied = new Set(Object.keys(m?.depleted ?? {}));
-  for (const b of m?.buildings ?? []) if (b.tropical) occupied.add(b.x + ',' + b.y);
+  for (const b of m?.buildings ?? []) if (b.tropical) {
+    for (const p of cells(areaOf(b))) occupied.add(p.x + ',' + p.y);
+  }
   const volcano = m?.volcano ?? tropicalVolcano(coast, occupied);
   // Preserve worked deposits from the former eastern crystal region.
   if (m && !m.volcano && volcano) {
@@ -324,57 +329,106 @@ export function purchase(s: GameState, x: number, y: number) {
   if (!error) s.maritime.owned.push(t.key);
   return error;
 }
-export function recipes(s: GameState, b: Facility) {
-  return processes.filter(
-    (p) =>
-      p.site === b.kind &&
-      s.unlockedTechs.includes(p.tech) &&
-      (Object.keys(p.input).length ||
-        b.kind === 'Mahogany Plantation' ||
-        terrain(s, b.x, b.y)?.resource === p.item),
-  );
+function landError(s: GameState, area: SiteArea, tropical: boolean, ignore?: Facility) {
+  if (s.maritime?.buildings.some(b => b !== ignore && overlaps(area, areaOf(b)))) return 'Occupied';
+  for (const {x, y} of cells(area)) {
+    if (tropical) {
+      const t = terrain(s, x, y);
+      if (t?.volcano) return 'Cannot build on the volcano';
+      if (!t?.owned) return 'Choose vacant owned land on the correct island';
+    } else {
+      const tile = s.tiles[y * s.width + x];
+      if (!tile || tile.x !== x || tile.y !== y || tile.biome === 'water' || tile.buildingId ||
+          tile.powerLineId || tile.waterPipeId || tile.platformId || tile.undergroundBeltId ||
+          tile.bridgeBeltId || !isTileOwned(s, x, y)) return 'Choose vacant owned land on the correct island';
+    }
+  }
+  return '';
 }
-export function build(s: GameState, x: number, y: number, kind: string) {
-  const m = sea(s),
-    def = sites[kind],
-    tropical = x >= s.width,
-    t = terrain(s, x, y),
-    tile = s.tiles[y * s.width + x];
-  if (!Object.hasOwn(sites, kind) || !s.unlockedTechs.includes(def.tech)) return 'Research required';
-  if (t?.volcano) return 'Cannot build on the volcano';
-  if (m.buildings.some((b) => b.x === x && b.y === y)) return 'Occupied';
-  if (
-    tropical
-      ? !m.discovered || !t?.owned || def.where === 'home'
-      : !tile ||
-        tile.x !== x ||
-        tile.biome === 'water' ||
-        tile.buildingId ||
-        tile.powerLineId ||
-        tile.waterPipeId ||
-        tile.undergroundBeltId ||
-        tile.bridgeBeltId ||
-        !isTileOwned(s, x, y) ||
-        def.where === 'tropic'
-  )
-    return 'Choose vacant owned land on the correct island';
-  if (['Harbor', 'Shipyard'].includes(kind) && !(tropical ? t?.coastal : ocean(s).east[y] === x))
-    return 'Use the open coast facing the shipping channel';
+
+export function planSite(s: GameState, x: number, y: number, kind: string, rotation = 0, ignore?: Facility) {
+  const def = siteDefinition(kind), tropical = x >= s.width;
+  const coast = kind === 'Harbor' || kind === 'Shipyard';
+  const swap = coast || rotation % 2 === 1;
+  const w = swap ? def.height : def.width, h = swap ? def.width : def.height;
+  const area = { x: coast && !tropical ? x-w+1 : x, y, w, h };
+  if (!s.unlockedTechs.includes(def.tech) || (tropical && !s.maritime?.discovered))
+    return { area, error: 'Research required' };
+  if (tropical ? def.where === 'home' : def.where === 'tropic')
+    return { area, error: 'Choose vacant owned land on the correct island' };
+  if (!coast) {
+    const error = landError(s, area, tropical, ignore);
+    if (!error && !ignore && processes.some(p => p.site === kind) && !recipes(s,{kind,x,y,area}).length)
+      return { area, error: 'Requires matching forest or researched deposit' };
+    return { area, error };
+  }
+  // Try the centre of the quay first, then slide along an uneven shoreline.
+  const offsets = Array.from({length: h}, (_, i) => i).sort((a,b) => Math.abs(a-h/2+.5)-Math.abs(b-h/2+.5));
+  area.y -= offsets[0];
+  if (!(tropical ? terrain(s,x,y)?.coastal : ocean(s).east[y] === x))
+    return { area, error: 'Use the open coast facing the shipping channel' };
+  for (const dy of offsets) {
+    const candidate = { ...area, y: y-dy };
+    if (!landError(s,candidate,tropical,ignore)) return { area: candidate, error: '' };
+  }
+  return { area, error: landError(s,area,tropical,ignore) };
+}
+
+export function migrateSites(s: GameState) {
+  const buildings = s.maritime?.buildings ?? [];
+  for (const b of buildings) {
+    if (b.kind === 'Tropical Track' || b.kind === 'Tropical Freight Station') {
+      const kind = b.kind === 'Tropical Track' ? 'railway' : 'train_station';
+      if (b.name.startsWith(b.kind)) b.name = kind + b.name.slice(b.kind.length);
+      b.kind = kind;
+    }
+  }
+  for (const b of buildings) {
+    if (b.area) continue;
+    // Never evict a neighbour, move a resource or invalidate a saved train path.
+    const tracks = isStation(b) ? buildings.filter(t => isTrack(t) && adjacent(b,t)) : [];
+    const directions: Direction[] = isStation(b) ? [0,1,2,3] : [0,1];
+    for (const rotation of directions) {
+      const { area, error } = planSite(s,b.x,b.y,b.kind,rotation,b);
+      if (error || tracks.some(track => !stationLink({...b, area, rotation},track))) continue;
+      b.area = area;
+      b.rotation = rotation;
+      break;
+    }
+    b.area ??= areaOf(b);
+  }
+}
+
+type ProductionSite = Pick<Facility, 'x' | 'y' | 'kind' | 'area'>;
+
+function deposit(s: GameState, b: ProductionSite, item: ItemId, qty = 1) {
+  let exhausted: Point | undefined;
+  for (const p of cells(areaOf(b))) {
+    const tile = terrain(s,p.x,p.y);
+    if (tile?.resource !== item) continue;
+    if (tile.left >= qty) return p;
+    exhausted = p;
+  }
+  return exhausted;
+}
+
+export function recipes(s: GameState, b: ProductionSite) {
+  return processes.filter(p => p.site === b.kind && s.unlockedTechs.includes(p.tech) &&
+    (Object.keys(p.input).length || b.kind === 'Mahogany Plantation' || deposit(s,b,p.item)));
+}
+
+export function build(s: GameState, x: number, y: number, kind: string, rotation: Direction = 0) {
+  if (!Object.hasOwn(sites, kind) && !islandRail(kind)) return 'Research required';
+  const m = sea(s), def = siteDefinition(kind), tropical = x >= s.width;
+  const {area, error: invalid} = planSite(s,x,y,kind,rotation);
+  if (invalid) return invalid;
   const b: Facility = {
-    x,
-    y,
-    kind,
-    tropical,
+    x, y, kind, tropical, area, rotation,
     id: 'port' + s.nextEntityNum,
     name: kind + ' ' + (m.buildings.length + 1),
-    level: 1,
-    progress: 0,
-    status: 'Ready',
-    paused: false,
+    level: 1, progress: 0, status: 'Ready', paused: false,
   };
   const choices = recipes(s, b);
-  if (processes.some((p) => p.site === kind) && !choices.length)
-    return 'Requires matching forest or researched deposit';
   if (choices.length) b.output = choices[0].item;
   const error = pay(s, tropical, def.price, def.bill);
   if (error) return error;
@@ -506,10 +560,10 @@ function industry(s: GameState, m: Maritime, dt: number, produced: Stock, consum
   const active = m.buildings.filter((b) => !b.paused),
     local = active.filter((b) => b.tropical);
   const has = (kind: string) => local.some((b) => b.kind === kind);
-  m.homeMW = active.reduce((a, b) => a + (b.tropical ? 0 : sites[b.kind].mw), 0);
+  m.homeMW = active.reduce((a, b) => a + (b.tropical ? 0 : siteDefinition(b.kind).mw), 0);
   m.power = m.demand = m.jobsNeeded = m.housing = 0;
   for (const b of local) {
-    const d = sites[b.kind];
+    const d = siteDefinition(b.kind);
     m.jobsNeeded += d.workers;
     m.housing += d.beds;
     if (d.mw >= 0) m.demand += d.mw;
@@ -562,8 +616,10 @@ function industry(s: GameState, m: Maritime, dt: number, produced: Stock, consum
       b.status = 'Needs power or workforce';
       continue;
     }
-    const key = b.x + ',' + b.y,
-      extract = !keys(p.input).length && b.kind !== 'Mahogany Plantation';
+    const extract = !keys(p.input).length && b.kind !== 'Mahogany Plantation';
+    const source = extract && b.area ? deposit(s, b, p.item, p.qty) : b;
+    if (!source) continue;
+    const key = source.x + ',' + source.y;
     if (extract && (m.depleted[key] || 0) + p.qty > 50000) {
       b.status = 'Depleted';
       continue;
@@ -604,7 +660,7 @@ export function recover(s: GameState, v: Ship) {
 export const PORT_RADIUS = 8;
 export function servesPort(b: Facility, port: Facility) {
   return !b.paused && b.tropical === port.tropical && port.kind === 'Harbor' &&
-    (b.x - port.x) ** 2 + (b.y - port.y) ** 2 <= PORT_RADIUS ** 2;
+    distanceSquared(areaOf(b), areaOf(port)) <= PORT_RADIUS ** 2;
 }
 
 export function refuel(s: GameState, v: Ship, reserve = 0) {

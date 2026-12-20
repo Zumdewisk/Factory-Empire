@@ -29,7 +29,8 @@ import {
   breakdown,
 } from '../src/engine/maritime';
 import { processes, sites } from '../src/data/maritime';
-import { validatePlacement } from '../src/engine/placement';
+import { areaOf, cells, contains } from '../src/engine/siteArea';
+import { placeBuilding, removePlacedBuildingForUndo, validatePlacement } from '../src/engine/placement';
 import { MAX_ERA, TECH_MAP } from '../src/data/technologies';
 
 function setup() {
@@ -132,11 +133,11 @@ test('expedition, locked territory, local spending, tropical workforce and indep
   assert.ok(build(s, x + 13, y, 'Small Diesel Generator'));
   assert.equal(purchase(s, x + 13, y), '');
   assert.ok(pay(s, true, 0, { steel: 301 }));
-  assert.equal(build(s, x + 1, y, "Workers' House"), '');
+  assert.equal(build(s, x + 3, y - 2, "Workers' House"), '');
   assert.equal(build(s, x + 4, y, 'Tropical Lumber Mill'), '');
   tickSea(s, 10);
   assert.equal(m.people, 0);
-  assert.equal(build(s, x + 2, y, 'Small Diesel Generator'), '');
+  assert.equal(build(s, x + 3, y + 2, 'Small Diesel Generator'), '');
   s.utilities.powerEfficiency = 0;
   for (let i = 0; i < 40; i++) tickSea(s, 1);
   assert.ok(m.people > 0 && m.island.mahogany! > 0);
@@ -235,22 +236,20 @@ test('Tropica trains move batches to a harbor without selling, even across a rel
   const { s, m, map } = connected(),
     x = map.x,
     y = map.center;
-  m.island.machinery = 1;
-  for (const [dx, dy, k] of [
-    [1, 0, 'Tropical Track'],
-    [2, 0, 'Tropical Track'],
-    [3, 0, 'Tropical Freight Station'],
-    [4, 0, 'Tropical Lumber Mill'],
-    [2, 1, 'Small Diesel Generator'],
-    [3, 1, "Workers' House"],
-  ] as const) {
-    assert.equal(build(s, x + dx, y + dy, k), '');
-  }
+  for (const dx of [3,4]) assert.ok(placeBuilding(s,'railway',x+dx,y,1).ok);
+  assert.ok(placeBuilding(s,'train_station',x+5,y,2).ok);
+  assert.deepEqual(m.buildings.at(-1)?.area, {x:x+5,y,w:5,h:2});
+  assert.equal(build(s,x+8,y+2,'Tropical Lumber Mill'), '');
+  assert.equal(build(s,x+4,y-2,'Small Diesel Generator'), '');
+  assert.equal(build(s,x+6,y-2,"Workers' House"), '');
   m.people = 30;
   const balance = s.economy.money;
   tickSea(s, 6);
   recomputeGlobalStock(s);
   assert.deepEqual(breakdown(s, 'mahogany'), { home: 0, transit: 1, island: 0 });
+  for (const rail of m.buildings.filter(b => b.kind === 'railway' || b.kind === 'train_station')) {
+    assert.equal(removePlacedBuildingForUndo(s,rail.id,0),false);
+  }
   const copy = migrateGameState(structuredClone(s));
   tickSea(copy, 2);
   recomputeGlobalStock(copy);
@@ -356,7 +355,7 @@ test('food, water and diesel are limited by supplies and counted in consumption'
   m.routes[0].paused = true;
   const y = map.center;
   for (const [i,kind] of ["Workers' House",'Small Diesel Generator','Food Distribution Center','Water Supply Station'].entries())
-    assert.equal(build(s,map.x+i+1,y,kind),'');
+    assert.equal(build(s,map.x+3+(i%2)*3,y+Math.floor(i/2)*2,kind),'');
   const consumed = {};
   const fuel = m.island.marine_fuel!;
   const bread = m.island.bread!;
@@ -376,7 +375,7 @@ test('food, water and diesel are limited by supplies and counted in consumption'
 
 test('port upgrades only affect nearby harbors on the same island', () => {
   const {s,m,home,v} = setup();
-  const depot = {...home,id:'depot',kind:'Harbor Fuel Depot',x:home.x+PORT_RADIUS+1};
+  const depot = {...home,id:'depot',kind:'Harbor Fuel Depot',x:home.x+PORT_RADIUS+1,area:undefined};
   m.buildings.push(depot);
   assert.equal(refuel(s,v),'');
   assert.equal(v.tank,stats(v).fuel*2);
@@ -398,4 +397,83 @@ test('ship fuel is counted once per leg, not again when refueling', () => {
   assert.deepEqual(consumed,{marine_fuel:stats(v).fuel});
   for (let i=0;i<90;i++) tickSea(s,1,{},consumed);
   assert.deepEqual(consumed,{marine_fuel:2*stats(v).fuel});
+});
+
+test('all sites reserve their recommended area including rotation and both coasts', () => {
+  const {s,home,yard,port,map} = connected();
+  const dimensions: Record<string,string[]> = {
+    '5x3': ['Harbor'],
+    '5x4': ['Shipyard','Automated Cargo Terminal'],
+    '5x5': ['Advanced Assembly Plant'],
+    '4x4': ['Mahogany Plantation','Deep Core Miner','Crystal Refinery'],
+    '4x3': ['Advanced Metal Refinery','Heavy Mining Excavator','Alloy Foundry','Battery Factory'],
+    '3x3': ['Advanced Mining Drill','Advanced Smelter','Composite Material Factory','Industrial Tool Factory',
+      'Advanced Residential Building','Advanced Energy Storage Facility'],
+    '3x2': ['Cargo Warehouse','Hardwood Sawmill','Food Distribution Center','Community Center',
+      'Industrial Fuel Generator','Medical Center'],
+    '2x2': ['Harbor Fuel Depot','Tropical Lumber Mill','Charcoal Kiln','Resin Extractor',
+      "Workers' House",'Water Supply Station','Cargo Crane','Residential Apartment'],
+    '2x1': ['Small Diesel Generator'],
+  };
+  assert.deepEqual(Object.keys(sites).sort(), Object.values(dimensions).flat().sort());
+  for (const [size,names] of Object.entries(dimensions)) for (const name of names) {
+    const d = sites[name];
+    assert.equal(d.width+'x'+d.height,size,name);
+  }
+  for (const b of [home,yard,port]) {
+    const area = areaOf(b);
+    assert.ok(contains(area,b.x,b.y));
+    assert.equal(area.h,5);
+    assert.equal(area.w,b === yard ? 4 : 3);
+    for (const {x,y} of cells(area)) {
+      assert.equal(validatePlacement(s,'railway',x,y,1).valid,false);
+    }
+  }
+  assert.equal(build(s,map.x+4,map.center,'Food Distribution Center',1),'');
+  const area = areaOf(s.maritime!.buildings.at(-1)!);
+  assert.equal(area.w,2);
+  assert.equal(area.h,3);
+  assert.equal(build(s,map.x+5,map.center+2,'Water Supply Station'),'Occupied');
+  assert.equal(build(s,map.x+8,map.center,'Advanced Assembly Plant'),'Choose vacant owned land on the correct island');
+});
+
+test('legacy rail, cargo and tightly packed facilities survive migration without overlap', () => {
+  const {s,m,map} = connected();
+  const y = map.center;
+  m.buildings = ['Harbor','Tropical Track','Tropical Freight Station','Tropical Lumber Mill'].map((kind,i) => ({
+    ...m.buildings[2], area:undefined, rotation:undefined, x:map.x+i,y,kind,name:kind+' 1',id:String(i),
+  }));
+  const path = m.buildings.slice(0,3).reverse().map(({x,y})=>({x,y}));
+  m.buildings[2].shuttle = {path, distance:.5, cargo:{mahogany:3}};
+  const loaded = migrateGameState(structuredClone(s));
+  const buildings = loaded.maritime!.buildings;
+  assert.deepEqual(buildings.map(b=>b.kind),['Harbor','railway','train_station','Tropical Lumber Mill']);
+  assert.deepEqual(buildings[2].shuttle,m.buildings[2].shuttle);
+  const taken = new Set<string>();
+  for (const b of buildings) for (const p of cells(areaOf(b))) {
+    const key = p.x+','+p.y;
+    assert.ok(!taken.has(key));
+    taken.add(key);
+  }
+  assert.deepEqual(migrateGameState(structuredClone(loaded)).maritime!.buildings,buildings);
+});
+
+test('shared station rotates on Tropica and respects land and railway research', () => {
+  const {s,map,m} = connected();
+  const x = map.x+5, y = map.center-2;
+  s.sandboxOptions.unlockAllTech = false;
+  s.unlockedTechs = s.unlockedTechs.filter(k=>k !== 'railways');
+  assert.equal(placeBuilding(s,'railway',x,y,0).ok,false);
+  s.unlockedTechs.push('railways');
+  assert.equal(placeBuilding(s,'train_station',x,y,1).ok,true);
+  assert.deepEqual(m.buildings.at(-1)!.area,{x,y,w:2,h:5});
+  assert.equal(placeBuilding(s,'railway',x+1,y+4,0).ok,false);
+  assert.equal(placeBuilding(s,'railway',x+5,y,0).ok,false);
+  s.sandboxOptions.unlimitedMoney = false;
+  const before = s.economy.money;
+  const track = placeBuilding(s,'railway',x-1,y,1);
+  assert.ok(track.siteId && track.costPaid);
+  assert.equal(before-s.economy.money,track.costPaid);
+  assert.ok(removePlacedBuildingForUndo(s,track.siteId,track.costPaid));
+  assert.equal(s.economy.money,before);
 });

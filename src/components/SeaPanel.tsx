@@ -2,14 +2,16 @@ import { useI18n } from '../i18n/translations';
 import { soundEngine } from '../audio/soundEngine';
 import React, { useState } from 'react';
 import { Anchor, X } from 'lucide-react';
-import { getItemName, getTechName } from '../i18n/gameContent';
+import { getBuildingName, getItemName, getTechName } from '../i18n/gameContent';
 import { seaText } from '../i18n/seaText';
 import { ITEM_LIST } from '../data/items';
+import { areaOf, busyRail, contains, distanceSquared, islandRail } from '../engine/siteArea';
+import { maritimeModelUrl } from '../engine/maritimeModels';
 import { menuSites } from '../data/buildMenu';
 import { TECH_MAP } from '../data/technologies';
 import { sites, sizes, slots, docks, handling, modules, processes, type Stock } from '../data/maritime';
 import {
-  PORT_RADIUS, servesPort, cancelJob,
+  planSite, PORT_RADIUS, servesPort, cancelJob,
   breakdown,
   requestMaterials,
   recover,
@@ -101,6 +103,7 @@ function orders(rows: Order[], refresh: () => void, lang: 'sv' | 'en') {
   );
 }
 export function SeaPanel({
+  preview,
   initialKind,
   state: s,
   camera,
@@ -109,6 +112,7 @@ export function SeaPanel({
   close,
   follow,
 }: {
+  preview: React.MutableRefObject<ReturnType<typeof planSite> | null>;
   initialKind: string;
   state: GameState;
   camera: CameraState;
@@ -120,10 +124,11 @@ export function SeaPanel({
   const { lang } = useI18n();
   const tr = (text: string) => seaText(text, lang);
   const list = (stock: Stock) => keys(stock).map(k => stock[k] + ' ' + getItemName(k, lang)).join(', ');
-  const name = (value: string) => value.replace(/^(.*) (\d+)$/, (_, kind, n) => tr(kind) + ' ' + n);
+  const name = (value: string) => value.replace(/^(.*) (\d+)$/, (_, kind, n) => (islandRail(kind) ? getBuildingName(kind,lang) : tr(kind)) + ' ' + n);
   const service = ['Cargo Warehouse','Cargo Crane','Automated Cargo Terminal','Harbor Fuel Depot'];
   const [tab, setTab] = useState('Build'),
     [error, setError] = useState(''),
+    [rotated, setRotated] = useState(false),
     [kind, setKind] = useState(initialKind),
     [home, setHome] = useState(''),
     [, update] = useState(0);
@@ -142,7 +147,7 @@ export function SeaPanel({
     away = ports.filter((b) => b.tropical);
   const current = homes.find((b) => b.id === home) || homes[0];
   const cell = point && terrain(s, point.x, point.y),
-    selected = m.buildings.find((b) => b.x === point?.x && b.y === point?.y);
+    selected = point && m.buildings.find(b => contains(areaOf(b), point.x, point.y));
   const stations = Object.values(s.buildings).filter(
     (b) => b.defId === 'train_station' && b.constructionProgress >= 1,
   );
@@ -167,9 +172,15 @@ export function SeaPanel({
         p.x >= 0 &&
         isTileOwned(s, p.x, p.y) &&
         !s.tiles[p.y * s.width + p.x].buildingId &&
-        !m.buildings.some((b) => b.x === p.x && b.y === p.y),
+        !m.buildings.some((b) => contains(areaOf(b),p.x,p.y)),
     );
-  const landing = { x: map.x, y: map.center };
+  const landing = () => {
+    for (const dy of [0,-1,1,-2,2,-3,3,-4,4,-5,5,-6]) {
+      const y = map.center + dy, x = map.rows[y].west;
+      if (!planSite(s,x,y,'Harbor').error) return { x, y };
+    }
+    return { x: map.x, y: map.center };
+  };
   const newRoute = (source?: Route) => {
     if (!homes.length || !away.length) return act('Build a harbor on each shore first');
     const id = 'route' + s.nextEntityNum++;
@@ -225,6 +236,13 @@ export function SeaPanel({
     [s.producedLifetime.quantum_core, 'Develop volcanic energy and manufacture a Quantum Core.'],
   ].find(([done]) => !done)?.[1];
   const def = sites[kind];
+  const canRotate = def.width !== def.height && kind !== 'Harbor' && kind !== 'Shipyard';
+  const rotation = canRotate && rotated ? 1 : 0;
+  const plan = point && !selected && tab === 'Build' ? planSite(s, point.x, point.y, kind, rotation) : null;
+  React.useLayoutEffect(() => {
+    preview.current = plan;
+    return () => { preview.current = null; };
+  }, [plan, preview]);
   return (
     <aside
       className="sea-panel absolute right-2 top-12 z-30 w-[345px] max-w-[94%] max-h-[76%] overflow-y-auto rounded-lg border-2 border-line bg-panel text-ice text-xs shadow-2xl p-3"
@@ -270,6 +288,7 @@ export function SeaPanel({
         <button
           onClick={() =>
             go(
+              shore.find(p => !planSite(s,p.x,p.y,kind === 'Shipyard' ? kind : 'Harbor').error) ||
               shore[Math.floor(shore.length / 2)] || {
                 x: map.east[Math.floor(s.height / 2)],
                 y: Math.floor(s.height / 2),
@@ -279,7 +298,7 @@ export function SeaPanel({
         >
           {tr('East coast')}
         </button>
-        {m.discovered && <button onClick={() => go(landing)}>{tr('Landing')}</button>}
+        {m.discovered && <button onClick={() => go(landing())}>{tr('Landing')}</button>}
       </div>
       {error && (
         <p role="alert" className="text-signal py-2">
@@ -320,14 +339,23 @@ export function SeaPanel({
                 )}
               </p>
             )}
+            {cell?.owned && !selected && <p className="text-mist">
+              {lang === 'sv' ? 'Välj Järnvägsspår och Tågstation under Logistik i byggmenyn.' :
+                'Choose Railway Track and Train Station under Logistics in the build menu.'}
+            </p>}
             {selected ? (
               <>
                 <h3>
-                   {name(selected.name)} · {tr(selected.status)}
+                   {name(selected.name)} · {['Harbor','Shipyard'].includes(selected.kind)
+                     ? `${areaOf(selected).h}×${areaOf(selected).w}`
+                     : `${areaOf(selected).w}×${areaOf(selected).h}`} · {tr(selected.status)}
                   {service.includes(selected.kind) && <small className="block">
                     {lang === 'sv' ? 'Hamnar inom räckhåll' : 'Harbors in range'} · {ports.filter(port => servesPort(selected,port)).map(port => name(port.name)).join(', ') || '—'}
                   </small>}
                 </h3>
+                {islandRail(selected.kind) && <p>{tr(selected.kind === 'railway'
+                  ? 'Lay a continuous line from a freight station to a harbor.'
+                  : 'Place beside a producer. Its train carries batches to port, saving 20% of each connected production cycle.')}</p>}
                 {selected.output && (
                   <select
                     value={selected.output}
@@ -357,9 +385,7 @@ export function SeaPanel({
                 <button
                   disabled={
                     !!(
-                      m.buildings.some((b) =>
-                        b.shuttle?.path.some((p) => p.x === selected.x && p.y === selected.y),
-                      ) ||
+                      busyRail(selected,m.buildings) ||
                       used(m, selected.id) ||
                       m.jobs.some((j) => j.yard === selected.id) ||
                       m.ships.some((v) => [v.port, v.target].includes(selected.id)) ||
@@ -378,7 +404,12 @@ export function SeaPanel({
               </>
             ) : (
               <>
-                <select className="w-full" value={kind} onChange={(e) => setKind(e.target.value)}>
+                <div className="flex items-center justify-between mb-2">
+                  <b>{rotation ? def.height : def.width}×{rotation ? def.width : def.height}</b>
+                  {canRotate && <button onClick={() => setRotated(!rotated)}>↻ {lang === 'sv' ? 'Rotera' : 'Rotate'}</button>}
+                </div>
+                <img className="build-model mx-auto mb-2" src={maritimeModelUrl(kind)} alt="" width={96} height={96} />
+                <select className="w-full" value={kind} onChange={(e) => { setKind(e.target.value); setRotated(false); setError(''); }}>
                   {menuSites.map(([k, d]) => (
                     <option key={k} value={k}>
                       Era {TECH_MAP[d.tech].era} · {tr(k)}
@@ -388,9 +419,6 @@ export function SeaPanel({
                 </select>
                 <p>
                   {tr({
-                    'Tropical Track': 'Lay a continuous line from a freight station to a harbor.',
-                    'Tropical Freight Station':
-                      'Place beside a producer. Its train carries batches to port, saving 20% of each connected production cycle.',
                     'Cargo Warehouse': 'Adds 10% handling speed.',
                     'Cargo Crane': 'Adds 25% handling speed.',
                     'Automated Cargo Terminal': 'Adds 75% handling speed.',
@@ -421,12 +449,13 @@ export function SeaPanel({
                       {list(p.input)} → {p.qty} {getItemName(p.item, lang)} / {p.seconds}s
                     </p>
                   ))}
-                {point && service.includes(kind) && !ports.some(port =>
-                  Math.hypot(port.x-point.x, port.y-point.y) <= PORT_RADIUS
+                {plan && service.includes(kind) && !ports.some(port =>
+                  distanceSquared(areaOf(port),plan.area) <= PORT_RADIUS ** 2
                 ) && <p className="text-signal">{lang === 'sv' ? 'Ingen hamn inom räckhåll. Byggnaden ger ingen bonus här ännu.' : 'No harbor in range. This building will have no effect here yet.'}</p>}
+                {plan?.error && <p className="text-signal">{tr(plan.error)}</p>}
                 <button
-                  disabled={!point || cell?.volcano || !unlocked(def.tech)}
-                  onClick={() => act(build(s, point!.x, point!.y, kind))}
+                  disabled={!point || !!plan?.error || !unlocked(def.tech)}
+                  onClick={() => act(build(s, point!.x, point!.y, kind, rotation))}
                 >
                   {tr('Build')} · {money(def.price)}
                 </button>

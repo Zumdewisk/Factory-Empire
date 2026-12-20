@@ -40,3 +40,15 @@ The fixed map seed is IRONVALLEY. All scenes use a 1280 × 720 canvas, the balan
 - `visualMotion.ts` samples observed craft progress and production counters. Its weakly referenced state never enters a save. Upgrade visuals use wall time, so they can finish while the economy is paused.
 - `cameraMotion.ts` tracks camera destinations without changing the saved camera shape. The renderer uses the simulation clock for world animation.
 - `BuildingModel.tsx` reuses the same building renderer for previews. `Identity.tsx` and the CSS theme keep the interface consistent. The two local fonts have their license texts under `public/fonts`.
+
+## Maritime models
+
+Open `art/Maritime.blend` in Blender 4.3 or later. Each site is a separate named mesh asset. Eight meshes have a Lift shape key. The game uses transparent Cycles renders so it can share the same art across the menu and the isometric canvas. The model scales to the site footprint. The two islands share the regular railway and station renderers.
+
+To regenerate the meshes and frames from the procedural source, run this from the repository root. This replaces the generated PNGs in `public/maritime` and creates `build/Maritime.blend`. Review the generated scene before copying it to `art/Maritime.blend`. Manual edits made in Blender are separate from the generator.
+
+```sh
+blender -b --factory-startup --python-exit-code 1 -P scripts/graphics/maritime.py
+```
+
+The orthographic camera looks down at 30 degrees. Each square render spans 15 normalized Blender units at 96 pixels per tile along the longest side, with the tile centre 11 units below its top edge. Keep these values in sync with `drawMaritimeModel`. The filenames derive from the English site keys. Frame zero is the menu image and the reduced-motion pose.

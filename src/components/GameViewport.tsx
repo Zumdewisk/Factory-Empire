@@ -1,6 +1,8 @@
 import {coneScale, hitsCone} from '../engine/volcano';
-import {ocean,position,type Point} from '../engine/maritime';
-import {drawOcean, OVERVIEW_ZOOM} from '../engine/oceanRenderer';
+import {areaOf, contains, islandRail} from '../engine/siteArea';
+import {seaText} from '../i18n/seaText';
+import {ocean,position,planSite,terrain,type Point} from '../engine/maritime';
+import {drawOcean, drawSiteArea, OVERVIEW_ZOOM} from '../engine/oceanRenderer';
 import {SeaPanel} from './SeaPanel';
 function bounds(s:GameState){
  const map=ocean(s);return {width:map.width,height:Math.max(s.height,map.height)}
@@ -93,6 +95,7 @@ export const GameViewport: React.FC<GameViewportProps> = ({
 }) => {
   const { lang, t } = useI18n();
   const [point,setPoint]=useState<Point|null>(null)
+  const sitePreview = useRef<ReturnType<typeof planSite> | null>(null);
   const maritimeOpen = maritimeSite !== null;
   const marine=useRef({point,maritimeOpen,follow:''})
   marine.current.point=point;marine.current.maritimeOpen=maritimeOpen
@@ -467,6 +470,20 @@ export const GameViewport: React.FC<GameViewportProps> = ({
             ctx, world, cam, w, h, marine.current.point, marine.current.maritimeOpen,
             !!rp.settings.reducedMotion, rp.settings.language, quality, rp.settings
           );
+          const plan = sitePreview.current;
+          if (plan && marine.current.maritimeOpen) drawSiteArea(ctx,world,cam,w,h,plan.area,!plan.error);
+          const hover = hoveredRef.current;
+          if (previewDefId && islandRail(previewDefId) && hover && hover.gx >= world.width) {
+            const drag = dragPreviewRef.current;
+            if (drag?.steps.length) {
+              for (const step of drag.steps) {
+                drawSiteArea(ctx,world,cam,w,h,{x:step.gx,y:step.gy,w:1,h:1},step.valid);
+              }
+            } else {
+              const rail = planSite(world,hover.gx,hover.gy,previewDefId,rp.buildRotation);
+              drawSiteArea(ctx,world,cam,w,h,rail.area,!rail.error);
+            }
+          }
           ctx.restore();
         }
 
@@ -621,6 +638,17 @@ export const GameViewport: React.FC<GameViewportProps> = ({
     const { gx, gy } = screenToGrid(sx, sy, cameraRef.current, st, rect.width, rect.height);
     const tile = getTile(st, gx, gy);
 
+    if (!tile && activeBuildDefId && islandRail(activeBuildDefId) && terrain(st,gx,gy)) {
+      hoveredRef.current = {gx,gy};
+      commitHoveredCoords(null);
+      const check = validatePlacement(st,activeBuildDefId,gx,gy,buildRotation);
+      commitTooltip({
+        x: clientX + 14, y: clientY + 14, valid: check.valid,
+        text: getBuildingName(activeBuildDefId,lang),
+        subtext: check.valid ? t('clickToPlace') : seaText(check.reason ?? '',lang),
+      });
+      return;
+    }
     if (!tile) {
       hoveredRef.current = null;
       commitHoveredCoords(null);
@@ -814,6 +842,11 @@ export const GameViewport: React.FC<GameViewportProps> = ({
       visited.add(key);
 
       const tile = getTile(st, x, y);
+      if (!tile && defId === 'railway' && !isDemolish && terrain(st,x,y)) {
+        const check = validatePlacement(st,defId,x,y,dir);
+        steps.push({gx:x,gy:y,dir,valid:check.valid});
+        return;
+      }
       if (!tile) return;
 
       if (isDemolish) {
@@ -936,7 +969,8 @@ export const GameViewport: React.FC<GameViewportProps> = ({
           rect.width,
           rect.height
         );
-        if (getTile(stateRef.current, pt.gx, pt.gy)) {
+        if (getTile(stateRef.current, pt.gx, pt.gy) ||
+            (activeBuildDefId === 'railway' && terrain(stateRef.current,pt.gx,pt.gy))) {
           hoveredRef.current = pt;
           dragRef.current.lastGx = pt.gx;
           dragRef.current.lastGy = pt.gy;
@@ -1222,10 +1256,11 @@ export const GameViewport: React.FC<GameViewportProps> = ({
             return;
           }
         }
-        if(maritimeOpen || (!activeBuildDefId && st.maritime?.buildings.some(b=>b.x===pt.gx&&b.y===pt.gy))){
+        if(maritimeOpen || (!activeBuildDefId && st.maritime?.buildings.some(b => contains(areaOf(b),pt.gx,pt.gy)))){
           setPoint({x:pt.gx,y:pt.gy});toggleSea(true);d.active=false;return
         }
-        if (getTile(st, pt.gx, pt.gy)) {
+        if (getTile(st, pt.gx, pt.gy) ||
+            (activeBuildDefId && islandRail(activeBuildDefId) && terrain(st,pt.gx,pt.gy))) {
           targetCoords = pt;
         }
       } else if (hoveredRef.current) {
@@ -1312,7 +1347,7 @@ export const GameViewport: React.FC<GameViewportProps> = ({
 
   return (
     <div className="relative w-full h-full overflow-hidden bg-base">
-      {maritimeSite && <SeaPanel key={maritimeSite} initialKind={maritimeSite} state={stateRef.current} camera={cameraRef.current} point={point} select={setPoint} close={()=>{toggleSea(false);setPoint(null);marine.current.follow=''}} follow={id=>marine.current.follow=id}/>}
+      {maritimeSite && <SeaPanel preview={sitePreview} key={maritimeSite} initialKind={maritimeSite} state={stateRef.current} camera={cameraRef.current} point={point} select={setPoint} close={()=>{toggleSea(false);setPoint(null);marine.current.follow=''}} follow={id=>marine.current.follow=id}/>}
       <canvas
         ref={canvasRef}
         onPointerDown={handlePointerDown}

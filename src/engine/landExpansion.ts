@@ -1,3 +1,4 @@
+import { migrateSites } from './maritime';
 import { CONNECTED_WATER_VERSION, ISLAND_VERSION, BAYS_VERSION, carveBays, addCoast, extendWater } from './waterways';
 import { BUILDINGS } from '../data/buildings';
 import { CAMPAIGN_MISSIONS } from '../data/campaigns';
@@ -682,6 +683,7 @@ export function migrateGameState(rawState: GameState): GameState {
     if(building.defId==='sales_tunnel' && building.x>=state.width)
       throw new Error('Train selling tunnels are only available on the original island.');
   }
+  migrateSites(state);
   state.version = EXPANSION_SAVE_VERSION;
 
   return state;

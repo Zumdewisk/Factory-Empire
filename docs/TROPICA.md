@@ -9,7 +9,7 @@ Utvecklingsgren från `1f5f055`. Era 1–8 behåller sina teknik-ID:n, kostnader
 Använd Node 22 enligt projektets versionsfil eller Node 24 som i testmiljön. Kör `npm ci` och `npm run dev`. Öppna http://localhost:3000 och logga in som vanligt. Använd en separat testsparfil. Spelets ordinarie molnkoppling är kvar. Inga produktionsdata användes under testerna.
 
 1. Forska i Maritime Engineering efter Apex Fusion Cores & Reactors. Välj Marine Fuel i oljeraffinaderiet. Bygg upp ett lager med minst 100 enheter.
-2. Öppna **Sjöfart och Tropica** i byggmenyn. Köp mark vid östkusten i spelets markvy. Välj **East coast** och bygg en Harbor och ett Shipyard på varsin ledig gulmarkerad ruta.
+2. Öppna **Sjöfart och Tropica** i byggmenyn. Köp mark vid östkusten i spelets markvy. Välj **East coast** och bygg en Harbor och ett Shipyard på varsin gulmarkerad kustruta. Hamnen behöver 5 rutor längs kusten och 3 inåt land. Varvet behöver 5 längs kusten och 4 inåt land.
 3. Välj hemmahamn i **Ports**, beställ ett litet fartyg och forska i Overseas Expansion. Starta expeditionen i **Fleet**. Den kostar $5 000 000, 2 500 RP, 500 stål, 250 stockar och 100 marinbränsle.
 4. Efter ankomst ger **Landing** tillgång till en kustsektor med 400 stål, 200 stockar, 60 bränsle och 50 bröd. Bygg en hamn, bostäder och lokal kraft. Köp sedan angränsande sektorer om 12 × 12 rutor. Malm och vulkanområden höjer priset.
 5. Koppla två hamnar i **Routes**. Ange mängd och lokal reserv på varje rad i prioriteringsordning. Tilldela fartyget i **Fleet** och välj **Depart** för varje enkelresa tills Heavy Industrial Shipping låser upp automatisk trafik. Miniminivån 0 ger omedelbar avgång, 100 väntar på full last. Väntetid 0 stänger av tidsgränsen.
@@ -73,44 +73,44 @@ Varvet reserverar material och en plats vid beställning. Avbeställning återbe
 
 ## Byggnader
 
+På Tropica använder du samma järnvägsspår (1×1) och tågstation (5×2) som på huvudön. Välj dem under Logistik i byggmenyn. Placera stationen intill en producent och dra spår till en hamn.
+
 Negativ effekt betyder produktion. Arbetskraftskolumnen gäller Tropica. Huvudön använder sitt befintliga elnät.
 
-| Byggnad | Plats | Teknik | Pris | Material | MW | Arbetare |
-|---|---|---|---|---|---|---|
-| Tropical Track | Tropica | Overseas Expansion | 1200 | 2 Steel Beam | 0 | 0 |
-| Tropical Freight Station | Tropica | Overseas Expansion | 40000 | 20 Steel Beam, 1 Heavy Machinery | 2 | 3 |
-| Harbor | Båda | Maritime Engineering | 180000 | 100 Steel Beam, 50 Timber Logs | 0 | 0 |
-| Shipyard | Huvudön | Maritime Engineering | 250000 | 150 Steel Beam, 3 Heavy Machinery | 15 | 0 |
-| Cargo Warehouse | Båda | Maritime Engineering | 40000 | 25 Steel Beam | 0 | 0 |
-| Harbor Fuel Depot | Båda | Maritime Engineering | 60000 | 30 Steel Beam | 0 | 0 |
-| Cargo Crane | Båda | Heavy Industrial Shipping | 100000 | 50 Steel Beam, 2 Heavy Machinery | 0 | 0 |
-| Automated Cargo Terminal | Båda | Autonomous Container Ports | 500000 | 25 Titanium Alloy, 10 Consumer Electronics | 0 | 0 |
-| Tropical Lumber Mill | Tropica | Tropical Forestry | 25000 | 25 Steel Beam | 3 | 10 |
-| Hardwood Sawmill | Tropica | Tropical Forestry | 35000 | 25 Steel Beam | 5 | 15 |
-| Charcoal Kiln | Tropica | Tropical Forestry | 20000 | 25 Steel Beam | 2 | 8 |
-| Resin Extractor | Tropica | Tropical Forestry | 35000 | 25 Steel Beam | 4 | 12 |
-| Mahogany Plantation | Tropica | Tropical Forestry | 75000 | 20 Mahogany Logs | 3 | 18 |
-| Advanced Mining Drill | Tropica | Advanced Mining | 110000 | 100 Steel Beam, 2 Heavy Machinery | 20 | 25 |
-| Heavy Mining Excavator | Tropica | Advanced Maritime Materials | 275000 | 50 Reinforced Alloy, 4 Robotics Modules, 5 Heavy Machinery | 35 | 45 |
-| Deep Core Miner | Tropica | Volcanic Crystal Engineering | 900000 | 50 Titanium Alloy, 5 Industrial Drill Head, 10 Consumer Electronics, 5 Advanced Battery | 70 | 65 |
-| Advanced Smelter | Båda | Advanced Mining | 120000 | 100 Steel Beam | 20 | 30 |
-| Alloy Foundry | Båda | Advanced Maritime Materials | 200000 | 120 Steel Beam | 25 | 40 |
-| Advanced Metal Refinery | Båda | Advanced Mining | 150000 | 100 Steel Beam | 18 | 30 |
-| Industrial Tool Factory | Båda | Advanced Maritime Materials | 260000 | 150 Steel Beam | 22 | 40 |
-| Composite Material Factory | Båda | Heavy Industrial Shipping | 130000 | 75 Steel Beam | 10 | 20 |
-| Battery Factory | Båda | Advanced Maritime Materials | 300000 | 150 Steel Beam | 30 | 50 |
-| Crystal Refinery | Båda | Volcanic Crystal Engineering | 600000 | 50 Titanium Alloy | 55 | 75 |
-| Advanced Assembly Plant | Båda | Quantum Propulsion | 1200000 | 100 Titanium Alloy | 80 | 100 |
-| Workers' House | Tropica | Overseas Expansion | 15000 | 10 Timber Logs | 1 | 0 |
-| Residential Apartment | Tropica | Heavy Industrial Shipping | 60000 | 40 Mahogany Planks | 3 | 0 |
-| Advanced Residential Building | Tropica | Advanced Maritime Materials | 135000 | 30 Reinforced Timber | 6 | 0 |
-| Food Distribution Center | Tropica | Overseas Expansion | 18000 | 25 Steel Beam | 2 | 0 |
-| Water Supply Station | Tropica | Overseas Expansion | 18000 | 25 Steel Beam | 2 | 0 |
-| Community Center | Tropica | Heavy Industrial Shipping | 50000 | 25 Steel Beam | 4 | 0 |
-| Medical Center | Tropica | Advanced Maritime Materials | 90000 | 25 Steel Beam | 5 | 0 |
-| Small Diesel Generator | Tropica | Overseas Expansion | 30000 | 25 Steel Beam | -45 | 0 |
-| Industrial Fuel Generator | Tropica | Heavy Industrial Shipping | 120000 | 80 Steel Beam, 3 Heavy Machinery | -180 | 0 |
-| Advanced Energy Storage Facility | Tropica | Quantum Propulsion | 500000 | 4 Advanced Energy Cell | 0 | 0 |
+| Byggnad | Storlek | Plats | Teknik | Pris | Material | MW | Arbetare |
+|---|---|---|---|---|---|---|---|
+| Harbor | 5×3 | Båda | Maritime Engineering | 180000 | 100 Steel Beam, 50 Timber Logs | 0 | 0 |
+| Shipyard | 5×4 | Huvudön | Maritime Engineering | 250000 | 150 Steel Beam, 3 Heavy Machinery | 15 | 0 |
+| Cargo Warehouse | 3×2 | Båda | Maritime Engineering | 40000 | 25 Steel Beam | 0 | 0 |
+| Harbor Fuel Depot | 2×2 | Båda | Maritime Engineering | 60000 | 30 Steel Beam | 0 | 0 |
+| Cargo Crane | 2×2 | Båda | Heavy Industrial Shipping | 100000 | 50 Steel Beam, 2 Heavy Machinery | 0 | 0 |
+| Automated Cargo Terminal | 5×4 | Båda | Autonomous Container Ports | 500000 | 25 Titanium Alloy, 10 Consumer Electronics | 0 | 0 |
+| Tropical Lumber Mill | 2×2 | Tropica | Tropical Forestry | 25000 | 25 Steel Beam | 3 | 10 |
+| Hardwood Sawmill | 3×2 | Tropica | Tropical Forestry | 35000 | 25 Steel Beam | 5 | 15 |
+| Charcoal Kiln | 2×2 | Tropica | Tropical Forestry | 20000 | 25 Steel Beam | 2 | 8 |
+| Resin Extractor | 2×2 | Tropica | Tropical Forestry | 35000 | 25 Steel Beam | 4 | 12 |
+| Mahogany Plantation | 4×4 | Tropica | Tropical Forestry | 75000 | 20 Mahogany Logs | 3 | 18 |
+| Advanced Mining Drill | 3×3 | Tropica | Advanced Mining | 110000 | 100 Steel Beam, 2 Heavy Machinery | 20 | 25 |
+| Heavy Mining Excavator | 4×3 | Tropica | Advanced Maritime Materials | 275000 | 50 Reinforced Alloy, 4 Robotics Modules, 5 Heavy Machinery | 35 | 45 |
+| Deep Core Miner | 4×4 | Tropica | Volcanic Crystal Engineering | 900000 | 50 Titanium Alloy, 5 Industrial Drill Head, 10 Consumer Electronics, 5 Advanced Battery | 70 | 65 |
+| Advanced Smelter | 3×3 | Båda | Advanced Mining | 120000 | 100 Steel Beam | 20 | 30 |
+| Alloy Foundry | 4×3 | Båda | Advanced Maritime Materials | 200000 | 120 Steel Beam | 25 | 40 |
+| Advanced Metal Refinery | 4×3 | Båda | Advanced Mining | 150000 | 100 Steel Beam | 18 | 30 |
+| Industrial Tool Factory | 3×3 | Båda | Advanced Maritime Materials | 260000 | 150 Steel Beam | 22 | 40 |
+| Composite Material Factory | 3×3 | Båda | Heavy Industrial Shipping | 130000 | 75 Steel Beam | 10 | 20 |
+| Battery Factory | 4×3 | Båda | Advanced Maritime Materials | 300000 | 150 Steel Beam | 30 | 50 |
+| Crystal Refinery | 4×4 | Båda | Volcanic Crystal Engineering | 600000 | 50 Titanium Alloy | 55 | 75 |
+| Advanced Assembly Plant | 5×5 | Båda | Quantum Propulsion | 1200000 | 100 Titanium Alloy | 80 | 100 |
+| Workers' House | 2×2 | Tropica | Overseas Expansion | 15000 | 10 Timber Logs | 1 | 0 |
+| Residential Apartment | 2×2 | Tropica | Heavy Industrial Shipping | 60000 | 40 Mahogany Planks | 3 | 0 |
+| Advanced Residential Building | 3×3 | Tropica | Advanced Maritime Materials | 135000 | 30 Reinforced Timber | 6 | 0 |
+| Food Distribution Center | 3×2 | Tropica | Overseas Expansion | 18000 | 25 Steel Beam | 2 | 0 |
+| Water Supply Station | 2×2 | Tropica | Overseas Expansion | 18000 | 25 Steel Beam | 2 | 0 |
+| Community Center | 3×2 | Tropica | Heavy Industrial Shipping | 50000 | 25 Steel Beam | 4 | 0 |
+| Medical Center | 3×2 | Tropica | Advanced Maritime Materials | 90000 | 25 Steel Beam | 5 | 0 |
+| Small Diesel Generator | 2×1 | Tropica | Overseas Expansion | 30000 | 25 Steel Beam | -45 | 0 |
+| Industrial Fuel Generator | 3×2 | Tropica | Heavy Industrial Shipping | 120000 | 80 Steel Beam, 3 Heavy Machinery | -180 | 0 |
+| Advanced Energy Storage Facility | 3×3 | Tropica | Quantum Propulsion | 500000 | 4 Advanced Energy Cell | 0 | 0 |
 
 ## Nya resurser
 

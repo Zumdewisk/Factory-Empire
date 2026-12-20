@@ -25,7 +25,7 @@ export function isRailTile(state: GameState, x: number, y: number): boolean {
  * Returns the 5 rail-corridor tiles of a 5x2 train_station according to its rotation,
  * followed by the remaining 5 platform tiles as fallback.
  */
-export function getStationTrackTiles(station: BuildingInstance): {
+export function getStationTrackTiles(station: Pick<BuildingInstance, 'x' | 'y' | 'rotation'>): {
   corridor: { x: number; y: number }[];
   all: { x: number; y: number }[];
   parkPos: { x: number; y: number };
@@ -59,6 +59,16 @@ export function getStationTrackTiles(station: BuildingInstance): {
 
   const all = [...corridor, ...platform];
   return { corridor, all, parkPos };
+}
+
+export function connectsToStation(
+  station: Pick<BuildingInstance, 'x' | 'y' | 'rotation'>, x: number, y: number,
+) {
+  const { corridor } = getStationTrackTiles(station);
+  const first = corridor[0], last = corridor[corridor.length - 1];
+  const dx = corridor[1].x - first.x, dy = corridor[1].y - first.y;
+  return (x === first.x - dx && y === first.y - dy) ||
+    (x === last.x + dx && y === last.y + dy);
 }
 
 /**

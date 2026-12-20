@@ -61,6 +61,8 @@ export const slots = [0, 2, 4, 6, 10, 16],
 export const modules = ['Engine', 'Cargo', 'Efficiency', 'Loading', 'Navigation'] as const;
 export type Module = (typeof modules)[number];
 type Site = {
+  width: number;
+  height: number;
   tech: string;
   workers: number;
   mw: number;
@@ -70,6 +72,8 @@ type Site = {
   beds: number;
 };
 function site(
+  width: number,
+  height: number,
   tech: string,
   workers: number,
   mw: number,
@@ -78,17 +82,15 @@ function site(
   where: Site['where'] = 'tropic',
   beds = 0,
 ): Site {
-  return { tech, workers, mw, price, bill, where, beds };
+  return { width, height, tech, workers, mw, price, bill, where, beds };
 }
 export const sites: Record<string, Site> = {
-  'Tropical Track': site('overseas', 0, 0, 1200, { steel: 2 }),
-  'Tropical Freight Station': site('overseas', 3, 2, 40000, { steel: 20, machinery: 1 }),
-  Harbor: site('maritime', 0, 0, 180000, { steel: 100, logs: 50 }, 'either'),
-  Shipyard: site('maritime', 0, 15, 250000, { steel: 150, machinery: 3 }, 'home'),
-  'Cargo Warehouse': site('maritime', 0, 0, 40000, { steel: 25 }, 'either'),
-  'Harbor Fuel Depot': site('maritime', 0, 0, 60000, { steel: 30 }, 'either'),
-  'Cargo Crane': site('freight', 0, 0, 100000, { steel: 50, machinery: 2 }, 'either'),
-  'Automated Cargo Terminal': site(
+  Harbor: site(5, 3, 'maritime', 0, 0, 180000, { steel: 100, logs: 50 }, 'either'),
+  Shipyard: site(5, 4, 'maritime', 0, 15, 250000, { steel: 150, machinery: 3 }, 'home'),
+  'Cargo Warehouse': site(3, 2, 'maritime', 0, 0, 40000, { steel: 25 }, 'either'),
+  'Harbor Fuel Depot': site(2, 2, 'maritime', 0, 0, 60000, { steel: 30 }, 'either'),
+  'Cargo Crane': site(2, 2, 'freight', 0, 0, 100000, { steel: 50, machinery: 2 }, 'either'),
+  'Automated Cargo Terminal': site(5, 4,
     'containers',
     0,
     0,
@@ -96,34 +98,34 @@ export const sites: Record<string, Site> = {
     { titanium_alloy: 25, electronics: 10 },
     'either',
   ),
-  'Tropical Lumber Mill': site('forestry', 10, 3, 25000),
-  'Hardwood Sawmill': site('forestry', 15, 5, 35000),
-  'Charcoal Kiln': site('forestry', 8, 2, 20000),
-  'Resin Extractor': site('forestry', 12, 4, 35000),
-  'Mahogany Plantation': site('forestry', 18, 3, 75000, { mahogany: 20 }),
-  'Advanced Mining Drill': site('seabed', 25, 20, 110000, { steel: 100, machinery: 2 }),
-  'Heavy Mining Excavator': site('ocean_alloys', 45, 35, 275000, {
+  'Tropical Lumber Mill': site(2, 2, 'forestry', 10, 3, 25000),
+  'Hardwood Sawmill': site(3, 2, 'forestry', 15, 5, 35000),
+  'Charcoal Kiln': site(2, 2, 'forestry', 8, 2, 20000),
+  'Resin Extractor': site(2, 2, 'forestry', 12, 4, 35000),
+  'Mahogany Plantation': site(4, 4, 'forestry', 18, 3, 75000, { mahogany: 20 }),
+  'Advanced Mining Drill': site(3, 3, 'seabed', 25, 20, 110000, { steel: 100, machinery: 2 }),
+  'Heavy Mining Excavator': site(4, 3, 'ocean_alloys', 45, 35, 275000, {
     reinforced_alloy: 50,
     advanced_components: 4,
     machinery: 5,
   }),
-  'Deep Core Miner': site('volcanic', 65, 70, 900000, {
+  'Deep Core Miner': site(4, 4, 'volcanic', 65, 70, 900000, {
     titanium_alloy: 50,
     drill_head: 5,
     electronics: 10,
     advanced_battery: 5,
   }),
-  'Advanced Smelter': site('seabed', 30, 20, 120000, { steel: 100 }, 'either'),
-  'Alloy Foundry': site('ocean_alloys', 40, 25, 200000, { steel: 120 }, 'either'),
-  'Advanced Metal Refinery': site('seabed', 30, 18, 150000, { steel: 100 }, 'either'),
-  'Industrial Tool Factory': site('ocean_alloys', 40, 22, 260000, { steel: 150 }, 'either'),
-  'Composite Material Factory': site('freight', 20, 10, 130000, { steel: 75 }, 'either'),
-  'Battery Factory': site('ocean_alloys', 50, 30, 300000, { steel: 150 }, 'either'),
-  'Crystal Refinery': site('volcanic', 75, 55, 600000, { titanium_alloy: 50 }, 'either'),
-  'Advanced Assembly Plant': site('propulsion', 100, 80, 1200000, { titanium_alloy: 100 }, 'either'),
-  "Workers' House": site('overseas', 0, 1, 15000, { logs: 10 }, 'tropic', 40),
-  'Residential Apartment': site('freight', 0, 3, 60000, { mahogany_planks: 40 }, 'tropic', 125),
-  'Advanced Residential Building': site(
+  'Advanced Smelter': site(3, 3, 'seabed', 30, 20, 120000, { steel: 100 }, 'either'),
+  'Alloy Foundry': site(4, 3, 'ocean_alloys', 40, 25, 200000, { steel: 120 }, 'either'),
+  'Advanced Metal Refinery': site(4, 3, 'seabed', 30, 18, 150000, { steel: 100 }, 'either'),
+  'Industrial Tool Factory': site(3, 3, 'ocean_alloys', 40, 22, 260000, { steel: 150 }, 'either'),
+  'Composite Material Factory': site(3, 3, 'freight', 20, 10, 130000, { steel: 75 }, 'either'),
+  'Battery Factory': site(4, 3, 'ocean_alloys', 50, 30, 300000, { steel: 150 }, 'either'),
+  'Crystal Refinery': site(4, 4, 'volcanic', 75, 55, 600000, { titanium_alloy: 50 }, 'either'),
+  'Advanced Assembly Plant': site(5, 5, 'propulsion', 100, 80, 1200000, { titanium_alloy: 100 }, 'either'),
+  "Workers' House": site(2, 2, 'overseas', 0, 1, 15000, { logs: 10 }, 'tropic', 40),
+  'Residential Apartment': site(2, 2, 'freight', 0, 3, 60000, { mahogany_planks: 40 }, 'tropic', 125),
+  'Advanced Residential Building': site(3, 3,
     'ocean_alloys',
     0,
     6,
@@ -132,13 +134,13 @@ export const sites: Record<string, Site> = {
     'tropic',
     300,
   ),
-  'Food Distribution Center': site('overseas', 0, 2, 18000),
-  'Water Supply Station': site('overseas', 0, 2, 18000),
-  'Community Center': site('freight', 0, 4, 50000),
-  'Medical Center': site('ocean_alloys', 0, 5, 90000),
-  'Small Diesel Generator': site('overseas', 0, -45, 30000),
-  'Industrial Fuel Generator': site('freight', 0, -180, 120000, { steel: 80, machinery: 3 }),
-  'Advanced Energy Storage Facility': site('propulsion', 0, 0, 500000, { advanced_energy_cell: 4 }),
+  'Food Distribution Center': site(3, 2, 'overseas', 0, 2, 18000),
+  'Water Supply Station': site(2, 2, 'overseas', 0, 2, 18000),
+  'Community Center': site(3, 2, 'freight', 0, 4, 50000),
+  'Medical Center': site(3, 2, 'ocean_alloys', 0, 5, 90000),
+  'Small Diesel Generator': site(2, 1, 'overseas', 0, -45, 30000),
+  'Industrial Fuel Generator': site(3, 2, 'freight', 0, -180, 120000, { steel: 80, machinery: 3 }),
+  'Advanced Energy Storage Facility': site(3, 3, 'propulsion', 0, 0, 500000, { advanced_energy_cell: 4 }),
 };
 export interface Process {
   site: string;

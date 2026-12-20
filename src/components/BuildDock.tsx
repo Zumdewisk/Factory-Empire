@@ -23,6 +23,7 @@ import {
   Undo2,
   Wrench,
 } from 'lucide-react';
+import { maritimeModelUrl } from '../engine/maritimeModels';
 import { menuBuildings, menuSites, unlockEra } from '../data/buildMenu';
 import { TECH_MAP } from '../data/technologies';
 import { seaText } from '../i18n/seaText';
@@ -455,19 +456,22 @@ export function MaritimeCards({ query, unlockedTechs, openSea }: {
         key={kind}
         disabled={locked}
         onClick={() => openSea(kind)}
-        className="w-full text-left p-2.5 rounded-lg border border-line bg-panel text-xs text-ice cursor-pointer enabled:hover:border-signal disabled:opacity-55 disabled:cursor-not-allowed"
+        className="build-card w-full text-left p-2.5 rounded-lg border border-line bg-panel text-xs text-ice cursor-pointer enabled:hover:border-signal disabled:opacity-55 disabled:cursor-not-allowed"
       >
-        <span className="flex items-center justify-between gap-2">
-          {name}
-          <span className="flex items-center gap-1 shrink-0 text-[10px] text-mist">
-            {locked && <Lock className="w-3 h-3" />}
-            {t('eraPrefix')} {TECH_MAP[site.tech].era}
+        <img className="build-model" src={maritimeModelUrl(kind)} alt="" width={66} height={66} />
+        <span>
+          <span className="flex items-center justify-between gap-2">
+            <span data-name>{name}</span>
+            <span className="flex items-center gap-1 shrink-0 text-[10px] text-mist">
+              {locked && <Lock className="w-3 h-3" />}
+              {t('eraPrefix')} {TECH_MAP[site.tech].era}
+            </span>
           </span>
+          <span className="block mt-1 text-[11px] text-mist">
+            {site.width}×{site.height} · {location} · ${site.price.toLocaleString()}
+          </span>
+          {locked && <span className="block text-[11px] text-mist">{t('lockedResearch')} {tech}</span>}
         </span>
-        <span className="block mt-1 text-[11px] text-mist">
-          {location} · ${site.price.toLocaleString()}
-        </span>
-        {locked && <span className="block text-[11px] text-mist">{t('lockedResearch')} {tech}</span>}
       </button>
     );
   });
