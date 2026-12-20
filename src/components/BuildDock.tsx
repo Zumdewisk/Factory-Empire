@@ -2,6 +2,7 @@ import { getRecipesForBuilding } from '../data/recipes';
 import { BuildingModel } from './BuildingModel';
 import React, { useCallback, useMemo, useState } from 'react';
 import {
+  Anchor,
   Building2,
   ChevronLeft,
   ChevronRight,
@@ -22,7 +23,9 @@ import {
   Undo2,
   Wrench,
 } from 'lucide-react';
-import { menuBuildings, unlockEra } from '../data/buildMenu';
+import { menuBuildings, menuSites, unlockEra } from '../data/buildMenu';
+import { TECH_MAP } from '../data/technologies';
+import { seaText } from '../i18n/seaText';
 import { TutorialHighlightTarget } from '../engine/tutorial';
 import { getBuildingDesc, getBuildingName, getItemName, getTechName } from '../i18n/gameContent';
 import { TranslationKey, useI18n } from '../i18n/translations';
@@ -30,7 +33,7 @@ import { AppLanguage, BuildingCategory, BuildingDef, Direction, GameState } from
 import { ItemIcon } from './ItemIcon';
 
 interface BuildDockProps {
-  openSea:()=>void;
+  openSea: (kind: string) => void;
   state: GameState;
   activeBuildDefId: string | null;
   buildRotation: Direction;
@@ -189,7 +192,7 @@ export const BuildDock: React.FC<BuildDockProps> = ({
   onUndo,
 }) => {
   const { lang, t } = useI18n();
-  const [activeCat, setActiveCat] = useState<BuildingCategory>('extraction');
+  const [activeCat, setActiveCat] = useState<BuildingCategory | 'maritime'>('extraction');
   const [localCollapsed, setLocalCollapsed] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -260,7 +263,6 @@ export const BuildDock: React.FC<BuildDockProps> = ({
 
   return (
     <aside className="absolute inset-x-2 bottom-2 max-h-[50vh] sm:inset-x-auto sm:left-3 sm:top-3 sm:bottom-3 sm:w-80 sm:max-h-none bg-panel border-2 border-line rounded-lg flex flex-col overflow-hidden z-20 shadow-2xl">
-      {state.unlockedTechs.includes('maritime')&&<button className="text-xs font-bold bg-signal text-ink p-2 cursor-pointer" onClick={openSea}>{lang==='sv'?'Sjöfart och Tropica':'Maritime industry & Tropica'} ↗</button>}
       {/* Header Row with Always-Visible Collapse Button */}
       <div className="px-3 py-2 border-b border-base bg-deck flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
@@ -366,6 +368,24 @@ export const BuildDock: React.FC<BuildDockProps> = ({
             </button>
           );
         })}
+        <div className="col-span-3 flex gap-1">
+          <button
+            aria-pressed={activeCat === 'maritime'}
+            onClick={() => setActiveCat('maritime')}
+            className="flex-1 flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[11px] font-medium text-mist hover:bg-raised cursor-pointer aria-pressed:bg-signal aria-pressed:text-ink"
+          >
+            <Anchor className="w-3 h-3" />
+            {lang === 'sv' ? 'Sjöfart och Tropica' : 'Maritime industry & Tropica'}
+          </button>
+          {state.unlockedTechs.includes('maritime') && (
+            <button
+              onClick={() => openSea('Harbor')}
+              className="rounded-lg px-2 bg-signal text-ink text-[11px] font-bold cursor-pointer"
+            >
+              {lang === 'sv' ? 'Öppna' : 'Open'} ↗
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Quick Filter */}
@@ -384,6 +404,9 @@ export const BuildDock: React.FC<BuildDockProps> = ({
 
       {/* Building Rows */}
       <div className="flex-1 overflow-y-auto p-2 space-y-1.5 bg-base/45">
+        {activeCat === 'maritime' && (
+          <MaritimeCards query={searchQuery} unlockedTechs={state.unlockedTechs} openSea={openSea} />
+        )}
         {items.map((def) => {
           const unlocked =
             unlockAllTech ||
@@ -411,3 +434,41 @@ export const BuildDock: React.FC<BuildDockProps> = ({
     </aside>
   );
 };
+
+export function MaritimeCards({ query, unlockedTechs, openSea }: {
+  query: string;
+  unlockedTechs: string[];
+  openSea: BuildDockProps['openSea'];
+}) {
+  const { lang, t } = useI18n();
+  const filter = query.trim().toLowerCase();
+  const maritime = unlockedTechs.includes('maritime');
+  return menuSites.map(([kind, site]) => {
+    const name = seaText(kind, lang);
+    const tech = getTechName(site.tech, lang);
+    if (![name, kind, tech].some(text => text.toLowerCase().includes(filter))) return null;
+    const locked = !maritime || !unlockedTechs.includes(site.tech);
+    const location = site.where === 'tropic' ? 'Tropica'
+      : seaText(site.where === 'home' ? 'Mainland' : 'Either island', lang);
+    return (
+      <button
+        key={kind}
+        disabled={locked}
+        onClick={() => openSea(kind)}
+        className="w-full text-left p-2.5 rounded-lg border border-line bg-panel text-xs text-ice cursor-pointer enabled:hover:border-signal disabled:opacity-55 disabled:cursor-not-allowed"
+      >
+        <span className="flex items-center justify-between gap-2">
+          {name}
+          <span className="flex items-center gap-1 shrink-0 text-[10px] text-mist">
+            {locked && <Lock className="w-3 h-3" />}
+            {t('eraPrefix')} {TECH_MAP[site.tech].era}
+          </span>
+        </span>
+        <span className="block mt-1 text-[11px] text-mist">
+          {location} · ${site.price.toLocaleString()}
+        </span>
+        {locked && <span className="block text-[11px] text-mist">{t('lockedResearch')} {tech}</span>}
+      </button>
+    );
+  });
+}

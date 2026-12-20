@@ -37,7 +37,7 @@ import { matchesHeldKeys, useI18n } from '../i18n/translations';
 import { CameraState, Direction, GameSettings, GameState, ItemId, OverlayMode } from '../types/game';
 
 interface GameViewportProps {
-  maritimeOpen:boolean;toggleSea:(v:boolean)=>void;
+  maritimeSite: string | null;toggleSea:(v:boolean)=>void;
   stateRef: React.MutableRefObject<GameState>;
   cameraRef: React.MutableRefObject<CameraState>;
   activeBuildDefId: string | null;
@@ -70,7 +70,7 @@ interface GameViewportProps {
 }
 
 export const GameViewport: React.FC<GameViewportProps> = ({
-  maritimeOpen,toggleSea,stateRef,
+  maritimeSite,toggleSea,stateRef,
   cameraRef,
   activeBuildDefId,
   buildRotation,
@@ -93,6 +93,7 @@ export const GameViewport: React.FC<GameViewportProps> = ({
 }) => {
   const { lang, t } = useI18n();
   const [point,setPoint]=useState<Point|null>(null)
+  const maritimeOpen = maritimeSite !== null;
   const marine=useRef({point,maritimeOpen,follow:''})
   marine.current.point=point;marine.current.maritimeOpen=maritimeOpen
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -1311,7 +1312,7 @@ export const GameViewport: React.FC<GameViewportProps> = ({
 
   return (
     <div className="relative w-full h-full overflow-hidden bg-base">
-      {maritimeOpen&&<SeaPanel state={stateRef.current} camera={cameraRef.current} point={point} select={setPoint} close={()=>{toggleSea(false);setPoint(null);marine.current.follow=''}} follow={id=>marine.current.follow=id}/>}
+      {maritimeSite && <SeaPanel key={maritimeSite} initialKind={maritimeSite} state={stateRef.current} camera={cameraRef.current} point={point} select={setPoint} close={()=>{toggleSea(false);setPoint(null);marine.current.follow=''}} follow={id=>marine.current.follow=id}/>}
       <canvas
         ref={canvasRef}
         onPointerDown={handlePointerDown}

@@ -1,3 +1,6 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MaritimeCards } from '../src/components/BuildDock';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { menuBuildings, menuSites, unlockEra } from '../src/data/buildMenu';
@@ -23,4 +26,20 @@ test('maritime construction lists every site from era 9 through 12 in numeric or
   const eras = menuSites.map(([, site]) => TECH_MAP[site.tech].era);
   assert.deepEqual(eras, [...eras].sort((a, b) => a - b));
   assert.deepEqual([...new Set(eras)], [9, 10, 11, 12]);
+});
+
+test('maritime cards stay visible and disabled until their research is complete', () => {
+  for (const unlockedTechs of [[], ['maritime'], Object.keys(TECH_MAP)]) {
+    const html = renderToStaticMarkup(createElement(MaritimeCards, {
+      query: '', unlockedTechs, openSea: () => {},
+    }));
+    const cards = html.match(/<button.*?<\/button>/gs) ?? [];
+    assert.equal(cards.length, menuSites.length);
+    menuSites.forEach(([kind, site], index) => {
+      const card = cards[index];
+      assert.ok(card.includes(kind.replaceAll("'", '&#x27;')), kind);
+      assert.ok(card.includes('ERA ' + TECH_MAP[site.tech].era));
+      assert.equal(card.startsWith('<button disabled'), !unlockedTechs.includes(site.tech));
+    });
+  }
 });

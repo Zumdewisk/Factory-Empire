@@ -101,6 +101,7 @@ function orders(rows: Order[], refresh: () => void, lang: 'sv' | 'en') {
   );
 }
 export function SeaPanel({
+  initialKind,
   state: s,
   camera,
   point,
@@ -108,6 +109,7 @@ export function SeaPanel({
   close,
   follow,
 }: {
+  initialKind: string;
   state: GameState;
   camera: CameraState;
   point: Point | null;
@@ -122,7 +124,7 @@ export function SeaPanel({
   const service = ['Cargo Warehouse','Cargo Crane','Automated Cargo Terminal','Harbor Fuel Depot'];
   const [tab, setTab] = useState('Build'),
     [error, setError] = useState(''),
-    [kind, setKind] = useState('Harbor'),
+    [kind, setKind] = useState(initialKind),
     [home, setHome] = useState(''),
     [, update] = useState(0);
   const refresh = () => update((n) => n + 1);

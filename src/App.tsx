@@ -210,7 +210,7 @@ export default function App() {
 
   // Collapsible Menu States
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [maritimeOpen,setMaritimeOpen]=useState(false);
+  const [maritimeSite, setMaritimeSite] = useState<string | null>(null);
   const [buildDockCollapsed, setBuildDockCollapsed] = useState(false);
   const [inspectorCollapsed, setInspectorCollapsed] = useState(false);
   const [bottomStripCollapsed, setBottomStripCollapsed] = useState(false);
@@ -1288,8 +1288,8 @@ export default function App() {
             {activeView === 'city' && (
               <>
                 <GameViewport
-                  maritimeOpen={maritimeOpen && state.unlockedTechs.includes('maritime')}
-                  toggleSea={setMaritimeOpen}
+                  maritimeSite={state.unlockedTechs.includes('maritime') ? maritimeSite : null}
+                  toggleSea={open => setMaritimeSite(current => open ? current ?? 'Harbor' : null)}
                   stateRef={stateRef}
                   cameraRef={cameraRef}
                   activeBuildDefId={effectiveBuildDefId}
@@ -1321,7 +1321,7 @@ export default function App() {
                 />
 
                 <BuildDock
-                  openSea={()=>{handleRightClickCancel();setBuildDockCollapsed(true);setInspectorCollapsed(true);setMaritimeOpen(true)}}
+                  openSea={kind=>{handleRightClickCancel();setBuildDockCollapsed(true);setInspectorCollapsed(true);setMaritimeSite(kind)}}
                   state={state}
                   activeBuildDefId={activeBuildDefId}
                   buildRotation={buildRotation}
