@@ -111,7 +111,7 @@ async function testConnection(): Promise<void> {
   }
 }
 
-if (typeof window !== 'undefined') void testConnection();
+if (typeof window !== 'undefined' && window.location.protocol !== 'factory-empire:' && navigator.onLine) void testConnection();
 
 const ID_PATTERN = /^[a-zA-Z0-9_-]+$/;
 

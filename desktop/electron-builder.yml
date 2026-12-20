@@ -1,0 +1,22 @@
+appId: com.factoryempire.game
+productName: Factory Empire
+directories:
+  output: ../release/windows
+files:
+  - main.js
+  - package.json
+extraResources:
+  - from: ../dist
+    to: game
+    filter:
+      - "**/*"
+win:
+  target:
+    - target: portable
+      arch:
+        - x64
+  icon: ../public/pwa-512x512.png
+  artifactName: Factory-Empire-Windows-x64.${ext}
+portable:
+  requestExecutionLevel: user
+publish: null

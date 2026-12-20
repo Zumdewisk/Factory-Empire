@@ -109,7 +109,7 @@ interface UndoEntry {
 }
 
 export default function App() {
-  const { user, authReady, logout } = useAuth();
+  const { user, authReady, localMode, logout } = useAuth();
   const [screen, setScreen] = useState<'menu' | 'playing'>('menu');
   const [hasSession, setHasSession] = useState(false);
 
@@ -120,16 +120,16 @@ export default function App() {
 
   const saveActiveGame = useCallback(async () => {
     if (screen !== 'playing') return;
-    if (!user || !stateRef.current) throw new Error('No active save target');
+    if ((!user && !localMode) || !stateRef.current) throw new Error('No active save target');
     const st = stateRef.current;
-    const checkpoint = await saveCheckpoint(st, user.uid);
-    if (!user.emailVerified) return;
+    const checkpoint = await saveCheckpoint(st, user?.uid);
+    if (!user?.emailVerified) return;
     try {
       await syncCheckpoint(user, checkpoint);
     } catch (cloudError) {
       return { cloudError };
     }
-  }, [screen, user]);
+  }, [screen, user, localMode]);
 
   const {
     needRefresh,
@@ -538,16 +538,16 @@ export default function App() {
 
   // Reset active session if user logs out
   useEffect(() => {
-    if (authReady && !user) {
+    if (authReady && !user && !localMode) {
       setHasSession(false);
       setScreen('menu');
       setUtilityDialog('none');
     }
-  }, [authReady, user]);
+  }, [authReady, user, localMode]);
 
   // Smooth 60 FPS simulation driver + throttled React HUD refresh
   useEffect(() => {
-    if (!user || screen !== 'playing') return;
+    if ((!user && !localMode) || screen !== 'playing') return;
     let prevUnlockedCount = stateRef.current.unlockedTechs.length;
     let raf = 0;
     let lastTs = performance.now();
@@ -577,7 +577,7 @@ export default function App() {
 
     raf = requestAnimationFrame(tickFrame);
     return () => cancelAnimationFrame(raf);
-  }, [user, screen, forceHudRefresh]);
+  }, [user, localMode, screen, forceHudRefresh]);
 
   useEffect(() => {
     if (!user?.emailVerified) return;
@@ -592,7 +592,7 @@ export default function App() {
   }, [user, user?.emailVerified]);
 
   useEffect(() => {
-    if (!user || screen !== 'playing') return;
+    if ((!user && !localMode) || screen !== 'playing') return;
     let cancelled = false;
     let notifiedCloudFailure = false;
     const runAutoSave = async () => {
@@ -623,7 +623,7 @@ export default function App() {
       stopBackgroundSave();
       window.clearInterval(timer);
     };
-  }, [user, screen, settings.autoSaveIntervalSec, forceHudRefresh, saveActiveGame]);
+  }, [user, localMode, screen, settings.autoSaveIntervalSec, forceHudRefresh, saveActiveGame]);
 
   // Keyboard shortcuts using customizable keyBindings
   useEffect(() => {
@@ -1146,7 +1146,7 @@ export default function App() {
     );
   }
 
-  if (!user) {
+  if (!user && !localMode) {
     return (
       <LanguageProvider lang={settings.language}>
         <LoginScreen language={settings.language} onChangeLanguage={handleLanguageChange} />
@@ -1208,7 +1208,7 @@ export default function App() {
     );
   }
 
-  const userLabel = user.displayName || user.email?.split('@')[0] || 'Operator';
+  const userLabel = user?.displayName || user?.email?.split('@')[0] || (settings.language === 'sv' ? 'Lokal spelare' : 'Local player');
 
   return (
     <LanguageProvider lang={settings.language}>

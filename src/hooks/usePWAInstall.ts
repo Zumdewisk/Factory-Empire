@@ -26,6 +26,7 @@ export function detectPlatform(): OSPlatform {
 
 export function checkIsStandalone(): boolean {
   if (typeof window === 'undefined') return false;
+  if (window.location.protocol === 'factory-empire:') return true;
   const isMatchStandalone = window.matchMedia('(display-mode: standalone)').matches;
   const isNavigatorStandalone = (window.navigator as unknown as { standalone?: boolean }).standalone === true;
   const isFullscreen = window.matchMedia('(display-mode: fullscreen)').matches;

@@ -44,6 +44,8 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'prompt',
+        manifestFilename: 'manifest.json',
+        filename: 'sw.js',
         injectRegister: 'auto',
         devOptions: {
           enabled: true,
@@ -100,10 +102,12 @@ export default defineConfig(() => {
         },
         workbox: {
           maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,html,ico,jpg,webp,png,svg,woff,woff2}'],
+          globPatterns: ['**/*.{js,css,html,ico,jpg,jpeg,webp,png,svg,woff,woff2}'],
           cleanupOutdatedCaches: true,
           navigateFallback: '/index.html',
           navigateFallbackAllowlist: [/^\/(?:index\.html)?(?:\?.*)?$/],
+          // Precache both language entry points, generated bundles and local artwork.
+          directoryIndex: 'index.html',
           runtimeCaching: [
             {
               // Cache Google Fonts stylesheets

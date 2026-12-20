@@ -119,7 +119,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
     setDeletingId(slotId);
     try {
       await deleteSaveSlot(slotId);
-      if (user) {
+      if (user?.emailVerified) {
         await deleteCloudSaveMeta(user, slotId).catch(() => {});
       }
       setPendingDeleteId(null);
@@ -180,7 +180,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   };
 
   const displayName =
-    user?.displayName || user?.email?.split('@')[0] || 'Industrialist';
+    user?.displayName || user?.email?.split('@')[0] || (lang === 'sv' ? 'Lokal spelare' : 'Local player');
 
   return (
     <div className={`valley-screen ${view === 'hub' ? 'hub' : 'setup'}`}>
@@ -308,12 +308,12 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   />
                 )}
 
-                <MenuAction
-                  label={t('logOut')}
+                {window.location.protocol !== 'factory-empire:' && <MenuAction
+                  label={user ? t('logOut') : (lang === 'sv' ? 'Till inloggning' : 'Back to sign-in')}
                   onClick={onLogout}
                   disabled={isBusy}
                   icon={<LogOut className="w-5 h-5" />}
-                />
+                />}
               </div>
             )}
 

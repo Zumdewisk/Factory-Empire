@@ -24,6 +24,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     registerEmail,
     sendPasswordReset,
     clearMessages,
+    playLocally,
   } = useAuth();
 
   const [mode, setMode] = useState<'login' | 'register'>('login');
@@ -264,6 +265,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               )}
             </button>
           </form>
+          <button type="button" onClick={playLocally} disabled={isBusy}
+            className="w-full px-4 py-2.5 rounded-lg border border-line text-ice hover:border-signal text-xs cursor-pointer">
+            {language === 'sv' ? 'Spela lokalt (utan molnsparning)' : 'Play locally (without cloud saves)'}
+          </button>
           <a href="#about" className="block text-center text-xs text-signal hover:underline">
             {language === 'sv' ? 'Om spelet och guider ↓' : 'About the game & guides ↓'}
           </a>

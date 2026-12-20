@@ -168,6 +168,28 @@ test('autosaves stay separate per world and reuse their slot after reload', asyn
   await assert.rejects(syncLocalSlot(other, first.meta.id), /unavailable/);
 });
 
+test('offline checkpoints remain local and hide account-owned slots from guests', async () => {
+  const { indexedDB } = await import('fake-indexeddb');
+  Object.assign(globalThis, { indexedDB });
+  const { saveCheckpoint, listMergedSaveSlots, loadMergedSaveSlot } =
+    await import('../src/storage/saveManager');
+  const state = game();
+  state.saveId = 'offline_test';
+  const account = await saveCheckpoint(state, 'offline-test-account');
+  const local = await saveCheckpoint(state);
+  assert.equal(local.meta.ownerId, undefined);
+  assert.equal(local.meta.pendingUpload, false);
+  assert.notEqual(local.meta.id, account.meta.id);
+  const slots = await listMergedSaveSlots(null);
+  assert.ok(slots.some(slot => slot.id === local.meta.id));
+  assert.ok(slots.every(slot => !slot.ownerId));
+  const loaded = await loadMergedSaveSlot(null, slots.find(slot => slot.id === local.meta.id)!);
+  loaded.economy.money = 12345;
+  const next = await saveCheckpoint(loaded);
+  assert.equal(next.meta.id, local.meta.id);
+  assert.equal(next.snapshot.economy.money, 12345);
+});
+
 test('unwatered and unstaffed coal plants cannot supply power or waste coal', () => {
   const s = game();
   const plants = [];

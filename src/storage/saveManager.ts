@@ -234,9 +234,9 @@ export async function saveGameToSlot(
 }
 
 // Keep a stable autosave for each world, including previously loaded autosaves.
-export function saveCheckpoint(state: GameState, uid: string) {
+export function saveCheckpoint(state: GameState, uid?: string) {
   const prefix = `${uid}__`;
-  const id = state.saveId?.startsWith(prefix) ? state.saveId.slice(prefix.length) : state.saveId;
+  const id = uid && state.saveId?.startsWith(prefix) ? state.saveId.slice(prefix.length) : state.saveId;
   const slot = id?.startsWith('autosave_') ? id : `autosave_${id || state.mode}`;
   return saveGameToSlot(state, slot, state.saveName, true, uid);
 }
@@ -449,7 +449,10 @@ export async function cacheCloudSaveLocally(
 
 export async function listMergedSaveSlots(user: User | null, remote?: SaveSlotMeta[]): Promise<SaveSlotMeta[]> {
   const localSlots = await listSaveSlots(user?.uid).catch(() => [] as SaveSlotMeta[]);
-  if (!user || !user.emailVerified) {
+  if (!user) {
+    return localSlots.filter((s) => !s.ownerId).map((s) => ({ ...s, syncSource: 'local' as const }));
+  }
+  if (!user.emailVerified) {
     return localSlots.map((s) => ({ ...s, syncSource: 'local' as const }));
   }
 

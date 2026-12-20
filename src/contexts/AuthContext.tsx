@@ -14,6 +14,8 @@ import {
 interface AuthContextValue {
   user: User | null;
   authReady: boolean;
+  localMode: boolean;
+  playLocally: () => void;
   isBusy: boolean;
   authError: string | null;
   authNotice: string | null;
@@ -60,13 +62,16 @@ function formatAuthError(err: unknown): string {
 }
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const desktop = window.location.protocol === 'factory-empire:';
+  const [localMode, setLocalMode] = useState(desktop);
   const [user, setUser] = useState<User | null>(null);
-  const [authReady, setAuthReady] = useState(false);
+  const [authReady, setAuthReady] = useState(desktop);
   const [isBusy, setIsBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
 
   useEffect(() => {
+    if (desktop) return;
     const unsub = onAuthStateChanged(auth, (u) => {
       setUser(u);
       setAuthReady(true);
@@ -75,7 +80,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     });
     return unsub;
-  }, []);
+  }, [desktop]);
 
   const clearMessages = () => {
     setAuthError(null);
@@ -171,6 +176,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     clearMessages();
     setIsBusy(true);
     try {
+      if (localMode) {
+        setLocalMode(desktop);
+        return;
+      }
       await logoutCurrentUser();
     } catch (err) {
       setAuthError(formatAuthError(err));
@@ -182,8 +191,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   return (
     <AuthContext.Provider
       value={{
-        user,
+        user: localMode ? null : user,
         authReady,
+        localMode,
+        playLocally: () => { clearMessages(); setLocalMode(true); },
         isBusy,
         authError,
         authNotice,

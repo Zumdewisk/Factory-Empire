@@ -286,7 +286,7 @@ export const CommandSidebar: React.FC<CommandSidebarProps> = ({
           <span className={`${collapsed ? 'md:hidden' : 'inline'} text-dim truncate`}>
             {userLabel}
           </span>
-          <button
+          {window.location.protocol !== 'factory-empire:' && <button
             onClick={onLogout}
             title={t('logOut')}
             className={`text-mist hover:text-failure transition-colors shrink-0 cursor-pointer ${
@@ -294,7 +294,7 @@ export const CommandSidebar: React.FC<CommandSidebarProps> = ({
             }`}
           >
             <LogOut className="w-3.5 h-3.5" />
-          </button>
+          </button>}
         </div>
       </div>
     </aside>
