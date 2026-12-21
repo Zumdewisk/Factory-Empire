@@ -8,3 +8,5 @@ coverage/
 !.env.example
 
 release/
+
+__pycache__/

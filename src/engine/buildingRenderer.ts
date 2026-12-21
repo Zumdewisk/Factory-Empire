@@ -1,3 +1,4 @@
+import { drawIndustryModel, industryHeight } from './industryModels';
 import { apron, drawEquipment, drawRearLayer, newWorkshops, plume, serviceCabinet, usesServiceWing, works } from './industrial';
 import { wallFinish } from './artDirection';
 import { BUILDINGS } from '../data/buildings';
@@ -647,6 +648,16 @@ function drawStructure(
     ctx.fillStyle = '#D49B38';
     ctx.fillRect(sx - 15 * z, box.topPt.y - 9 * z, 30 * z * b.constructionProgress, 3 * z);
     return box.topPt.y - 12 * z;
+  }
+
+  const modelTime = animRunning && !fx.reducedMotion ? timeSec : 0;
+  if (b.defId !== 'water_pump' &&
+      drawIndustryModel(ctx, b.defId, sx, sy, dispW, z, modelTime, isSelected)) {
+    const top = sy - industryHeight(b.defId, dispW) * z;
+    if (showParticles && (b.defId === 'brickworks' || b.defId === 'glass_factory' || b.defId === 'textile_mill')) {
+      plume(ctx, sx, top + 3 * z, z, timeSec, b.x);
+    }
+    return top;
   }
 
   const designCtx = createDesignContext(
@@ -1576,6 +1587,11 @@ function drawStructure(
       const shoreUy = shoreRawY / shoreLen;
 
       const drawPumpHouse = () => {
+        if (drawIndustryModel(ctx, b.defId, hx, hy, 1, z, modelTime, isSelected)) {
+          const top = hy - industryHeight(b.defId, 1) * z;
+          if (showParticles) plume(ctx, hx, top, z * .55, timeSec, b.x);
+          return top;
+        }
         drawPad(ctx, hx, hy, 1, 1, z, '#4B5966', '#6E8496');
 
         // Underground discharge outlet collar on landward side

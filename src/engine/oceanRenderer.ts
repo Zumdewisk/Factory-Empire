@@ -2,8 +2,8 @@ import { drawMaritimeModel } from './maritimeModels';
 import { coneScale, drawCone, hitsCone } from './volcano';
 import { railPosition, isTrack, isStation, stationLink } from './tropicalRail';
 import { BUILDINGS } from '../data/buildings';
-import { getLayoutCache, getLayoutRevision } from './stateCache';
-import { detail, noise } from './artDirection';
+import { getRenderEffectsConfig, getLayoutCache, getLayoutRevision } from './stateCache';
+import { detail, noise, oreCluster } from './artDirection';
 import { biomeTopColor, drawRailTileRaw, drawOverviewBuildings, gridToScreen } from './renderer';
 import { getExpansionOreItem, isExpansionDeposit } from './landExpansion';
 import { getEffectiveTileElevation } from './placement';
@@ -294,6 +294,7 @@ export function drawOcean(
       cam.y,
       z,
       cam.rotation,
+      getRenderEffectsConfig().showShadows,
       planning,
       selected?.x,
       selected?.y,
@@ -309,6 +310,7 @@ export function drawOcean(
       layer.canvas.width = w;
       layer.canvas.height = h;
       const c = layer.canvas.getContext('2d')!;
+      const ores: (Point & { color: string; variant: number })[] = [];
       const trees: (Point & { seed: number })[] = [];
       const occupied = new Set<number>();
       for (const b of m?.buildings ?? []) {
@@ -393,18 +395,13 @@ export function drawOcean(
                 });
               continue;
             }
-            c.save();
-            c.translate(sx, sy);
-            c.scale(z, z);
-            for (let i = -1; i <= 1; i++) {
-              const u = i * 8,
-                l = (i ? 7 : 13) * (r === 'volcanic_crystal' ? 1.65 : 1);
-              poly(c, ITEMS[r].color, u - 6, 2, u - 2, -l, u + 6, 1, u, 5);
-              poly(c, '#ffffff66', u - 6, 2, u - 2, -l, u, 4);
-            }
-            c.restore();
+            ores.push({ x: sx, y: sy, color: ITEMS[r].color, variant: Math.floor(noise(x, y) * 6) });
           }
         }
+      }
+      // Draw after the ground so adjacent diamonds cannot cover raised facets on rotation.
+      for (const ore of ores.sort((a, b) => a.y - b.y)) {
+        oreCluster(c, ore.x, ore.y, z, shadeHex(ore.color, -42), ore.color, ore.variant);
       }
       for (const p of trees.sort((a, b) => a.y - b.y)) {
         c.save();

@@ -52,3 +52,9 @@ blender -b --factory-startup --python-exit-code 1 -P scripts/graphics/maritime.p
 ```
 
 The orthographic camera looks down at 30 degrees. Each square render spans 15 normalized Blender units at 96 pixels per tile along the longest side, with the tile centre 11 units below its top edge. Keep these values in sync with `drawMaritimeModel`. The filenames derive from the English site keys. Frame zero is the menu image and the reduced-motion pose.
+
+## Mainland industry
+
+Open `art/Industry.blend` to inspect the eleven square plots. The quarry, extractor, cutter and crystal processor have a Lift shape key. Water intake pipes are drawn separately by the game to reach the actual shoreline. Both Blender generators use `blender_kit.py` for geometry, lighting and rendering.
+
+Run `blender -b --factory-startup --python-exit-code 1 -P scripts/graphics/industry.py` from the repository root to regenerate `public/industry` and `build/Industry.blend`. Review the scene before copying it into `art`. The orthographic span and offset correspond to the projection in `src/engine/industryModels.ts`.

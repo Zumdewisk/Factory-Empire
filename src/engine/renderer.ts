@@ -1,3 +1,4 @@
+import { industryHeight, industryImage } from './industryModels';
 import { drawEquipment, newWorkshops } from './industrial';
 import { drawCargo } from './cargo';
 import { sampleMotion, sparks } from './visualMotion';
@@ -5193,7 +5194,10 @@ function drawBuildingVisual(
   const phase = motion?.phase ?? b.craftProgress;
   const layered = !distant && (newWorkshops.has(b.defId) || b.defId === 'distribution_center');
   const machineClock=fx.reducedMotion ? 0 : b.recipeId && motion ? motion.machineTime : timeSec;
+  // Avoid caching the procedural fallback while the Blender image loads.
+  const model = industryImage(b.defId);
   const isCacheEligible =
+    (!model || model.complete) &&
     !isSelected &&
     b.id !== '__ghost__' &&
     b.constructionProgress >= 1 &&
@@ -5228,7 +5232,7 @@ function drawBuildingVisual(
           ? 168
           : b.defId === 'coal_power_plant'
           ? 136
-          : (dispW + dispH) * (TILE_H * 0.25) + 86;
+          : Math.max((dispW + dispH) * (TILE_H * 0.25) + 86, industryHeight(b.defId, dispW) + 8);
       const spriteCanvas = document.createElement('canvas');
       spriteCanvas.width = Math.max(1, Math.ceil(halfSpanX * 2 * cacheZ));
       spriteCanvas.height = Math.max(1, Math.ceil((padTop + padBot) * cacheZ));

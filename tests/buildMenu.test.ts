@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { industryFrame, industryHeight, industryModelUrl } from '../src/engine/industryModels';
 import { maritimeFrame, maritimeModelUrl } from '../src/engine/maritimeModels';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -60,6 +61,30 @@ test('each maritime site has a distinct model and every animation frame is avail
       assert.equal(file.readUInt32BE(16), sites[kind].width * 96);
       assert.equal(file.readUInt32BE(20), sites[kind].width * 96);
       assert.equal(file[25], 6, 'expected RGBA');
+    }
+  }
+});
+
+test('Blender industry models match their original footprints and have every production frame', () => {
+  const plots = [
+    ['water_pump'],
+    ['stone_quarry', 'advanced_mineral_extractor', 'stone_cutter', 'glass_factory',
+      'brickworks', 'textile_mill', 'chemical_plant', 'industrial_crusher'],
+    ['chemical_refinery', 'crystal_processor'],
+  ];
+  for (const [index, ids] of plots.entries()) {
+    const size = index + 1;
+    for (const id of ids) {
+      assert.deepEqual([BUILDINGS[id].width, BUILDINGS[id].height], [size, size], id);
+      assert.ok(industryHeight(id, size) > 0, id);
+      const frames = new Set([0, .5, .8, 1.25].map(t => industryFrame(id, t)));
+      for (const frame of frames) {
+        const file = readFileSync(new URL('../public' + industryModelUrl(id, frame), import.meta.url));
+        assert.equal(file.toString('ascii', 1, 4), 'PNG');
+        assert.equal(file.readUInt32BE(16), size * 144);
+        assert.equal(file.readUInt32BE(20), size * 144);
+        assert.equal(file[25], 6, 'expected RGBA');
+      }
     }
   }
 });

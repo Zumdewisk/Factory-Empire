@@ -1,3 +1,4 @@
+import { industryHeight, industryImage } from '../engine/industryModels';
 import React, { useLayoutEffect, useRef } from 'react';
 import { drawDetailedBuilding } from '../engine/buildingRenderer';
 import type { BuildingDef, BuildingInstance, Direction } from '../types/game';
@@ -126,21 +127,31 @@ export const BuildingModel = React.memo(function BuildingModel({
       activeTicks: 0,
       beltItems: [],
     };
-    const previous = getRenderEffectsConfig();
-    try {
-      setRenderEffectsConfig({
-        ...previous,
-        showParticlesAndSmoke: false,
-        showAnimatedMachinery: false,
-        showAmbientAnimations: false,
-      });
-      const span = def.width + def.height;
-      const roof = level > 1 ? 60 : def.id === 'wind_turbine' ? 66 : 45;
-      const z = Math.min(canvas.width / (span * 32 + 16), canvas.height / (span * 16 + roof + 12));
-      c.clearRect(0, 0, canvas.width, canvas.height);
-      drawDetailedBuilding(c, canvas.width / 2, canvas.height / 2 + z * roof * 0.5, z, b, false, 0, 0);
-    } finally {
-      setRenderEffectsConfig(previous);
+    function paint() {
+      if (!canvas || !c) return;
+      const previous = getRenderEffectsConfig();
+      try {
+        setRenderEffectsConfig({
+          ...previous,
+          showParticlesAndSmoke: false,
+          showAnimatedMachinery: false,
+          showAmbientAnimations: false,
+        });
+        const span = def.width + def.height;
+        const roof = Math.max(level > 1 ? 60 : def.id === 'wind_turbine' ? 66 : 45,
+          industryHeight(def.id, def.width) - span * 8);
+        const z = Math.min(canvas.width / (span * 32 + 16), canvas.height / (span * 16 + roof + 12));
+        c.clearRect(0, 0, canvas.width, canvas.height);
+        drawDetailedBuilding(c, canvas.width / 2, canvas.height / 2 + z * roof * 0.5, z, b, false, 0, 0);
+      } finally {
+        setRenderEffectsConfig(previous);
+      }
+    }
+    paint();
+    const image = industryImage(def.id);
+    if (image && !image.complete) {
+      image.addEventListener('load', paint);
+      return () => image.removeEventListener('load', paint);
     }
   }, [def, level, rotation, status, size]);
   if (
