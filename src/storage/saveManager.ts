@@ -575,5 +575,8 @@ export function parseImportedSaveJson(rawText: string): GameState {
   if (!validateSaveData(parsed)) {
     throw new Error('Invalid Factory Empire save JSON format.');
   }
-  return migrateGameState(parsed);
+  // A backup may predate newer progress in the original autosave slot.
+  const imported = migrateGameState(parsed);
+  imported.saveId = `save_${crypto.randomUUID()}`;
+  return imported;
 }

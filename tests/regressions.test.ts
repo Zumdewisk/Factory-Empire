@@ -219,3 +219,24 @@ test('rail sales credit refined maritime goods and exclude regular cargo', () =>
   assert.equal(m.railSales,10);
   assert.deepEqual(train.cargo,{});
 });
+
+test('importing an older JSON backup preserves newer autosaves and gives each copy its own slot', async () => {
+  const { indexedDB } = await import('fake-indexeddb');
+  Object.assign(globalThis, { indexedDB });
+  const { saveCheckpoint, loadGameFromSlot, parseImportedSaveJson } =
+    await import('../src/storage/saveManager');
+  for (const owner of [undefined, 'backup-player']) {
+    const world = game();
+    const backup = JSON.stringify(world);
+    world.economy.money = 42000;
+    const current = await saveCheckpoint(world, owner);
+    const imported = parseImportedSaveJson(backup);
+    const copy = await saveCheckpoint(imported, owner);
+    assert.equal((await loadGameFromSlot(current.meta.id)).economy.money, 42000);
+    assert.equal(copy.snapshot.economy.money, 30000);
+    assert.notEqual(copy.meta.id, current.meta.id);
+    assert.notEqual(parseImportedSaveJson(backup).saveId, imported.saveId);
+    const resumed = await loadGameFromSlot(copy.meta.id);
+    assert.equal((await saveCheckpoint(resumed, owner)).meta.id, copy.meta.id);
+  }
+});
